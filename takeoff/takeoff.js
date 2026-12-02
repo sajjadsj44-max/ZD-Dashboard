@@ -455,6 +455,8 @@ function migrate(p, rep){
     else note("Steel factors are not a table — the owner's standard used");
     if (Object.keys(o).length) p.steelF = o; else delete p.steelF; }
   if (p.cols != null) { const seen = new Set(), ids = new Set(), L = arr(p.cols) ? p.cols : []; if (!arr(p.cols)) note("Custom columns are not a list — cleared");   // custom columns: a name that cannot be used in a formula, a repeated one or garbage is left out
+    L.forEach(x => { if (!obj(x) || typeof x.name !== "string" || !colSteel(x.name)) return; const o = colKey(x.name), n = x.name.trim().slice(0, 36).trim() + "_col", re = new RegExp("(^|[^A-Za-z_])" + o + "(?![A-Za-z_])", "gi");   // a column named as a Steel factor (KG_SLAB): renamed, and the columns' formulas that read it follow
+      note("Custom column “" + x.name.trim() + "” has the name of a Steel factor (" + o + ") — renamed “" + n + "”"); x.name = n; L.forEach(y => { if (obj(y) && typeof y.formula === "string") y.formula = y.formula.replace(re, "$1" + colKey(n)); }); });
     p.cols = L.filter(x => { const ok = obj(x) && typeof x.name === "string" && colNameOk(x.name) && !seen.has(colKey(x.name)) && (x.formula == null || typeof x.formula === "string" || typeof x.formula === "number");
       if (!ok) { note("Custom column " + (obj(x) && x.name != null ? "“" + String(x.name).slice(0, 40) + "”" : "entry") + " is not usable — left out"); return false; } seen.add(colKey(x.name)); return true; }).slice(0, 40)
       .map(x => { let id = String(x.id == null || x.id === "" ? uid("X") : x.id).slice(0, 40); while (ids.has(id)) id = uid("X"); ids.add(id); return {id, name: x.name.trim(), unit: typeof x.unit === "string" ? x.unit.slice(0, 16) : "", formula: String(x.formula == null ? "" : x.formula).slice(0, 400)}; });
@@ -3678,10 +3680,14 @@ const steelHas = c => steelRows(c).length > 0;
    worked out as the bill works them — condVars, so a typical floor's × N is in once — or null when it has no steel row */
 function steelOf(c, only){
   const R = steelRows(c); if (!R.length) return null;
-  const kgR = R.filter(a => steelU(a.unit) === 1), use = kgR.length ? kgR : R, vars = condVars(c, only), ref = refOf(only), err = [], bs = []; let kg = 0;
+  const kgR = R.filter(a => steelU(a.unit) === 1), use = kgR.length ? kgR : R, vars = condVars(c, only), ref = refOf(only), err = [], bs = [], cr = rccConcRow(c), usesV = use.some(a => /(^|[^A-Za-z_])V($|[^A-Za-z_])/i.test(a.f)); let kg = 0;
+  if (usesV) bs.push("V = " + (cr ? cr.f + " (its concrete line)" : rccOwnV(c) ? "its own quantity in cft" : "no concrete") + " = " + f3(vars.V) + " cft");
   use.forEach(a => { try { const v = evalFormula(a.f, vars, ref) * (1 + (+a.w || 0) / 100) * steelU(a.unit); kg += v; bs.push((a.name || "Steel") + " = " + a.f + (+a.w ? " + " + a.w + " %" : "") + (steelU(a.unit) > 1 ? " × 1000" : "") + " (" + steelFTxt(a.f) + ")"); }
     catch (e) { err.push((a.name || "Steel") + ": " + e.message); } });
-  if (!err.length && !kg) { const need = ["T", "H"].filter(k => !vars[k] && use.some(a => new RegExp("(^|[^A-Za-z_])" + k + "($|[^A-Za-z_])", "i").test(a.f))); if (need.length && P.proj.items.some(i => i.cond === c.id && (!only || only(i)))) err.push("Steel 0 — type " + need.join(" and ") + " on the condition (Edit condition): the concrete is " + use[0].f.replace(/\*KG_[A-Za-z]+.*$/i, "")); }
+  if (!err.length && !kg && P.proj.items.some(i => i.cond === c.id && (!only || only(i)))) {
+    if (usesV && !cr && !rccOwnV(c)) err.push("Steel 0 — no concrete to read: give the condition its H and T (Edit condition) so it is billed by its volume, or a concrete line in its assembly");
+    else { const fx = use.map(a => usesV && cr ? String(a.f).replace(/(^|[^A-Za-z_])V(?![A-Za-z_])/gi, "$1(" + cr.f + ")") : String(a.f)).join(" "), need = ["T", "H"].filter(k => !vars[k] && new RegExp("(^|[^A-Za-z_])" + k + "($|[^A-Za-z_])", "i").test(fx));
+      if (need.length) err.push("Steel 0 — type " + need.join(" and ") + " on the condition (Edit condition): the concrete is " + (cr ? cr.f : use[0].f.replace(/\*KG_[A-Za-z]+.*$/i, ""))); } }
   return {m: {kind: "steel"}, rows: [], mats: [{k: "steel", n: "Reinforcement steel", q: kg, u: "kg"}, {k: "steelt", n: "Reinforcement steel", q: kg / 1000, u: "ton"}], basis: bs.join(" · ") + (bs.length ? " = " + fq(kg, "kg") + " kg" : ""), err: err.join("; "), kg};
 }
 /* the project's Steel factors: one box per element, reset to the owner's standard (kept in P.proj.steelF; the standard = none kept) */
@@ -3737,7 +3743,7 @@ function matGuess(c){
   return {kind: "none"};
 }
 function matOf(c){
-  const g = matGuess(c), m = c.mat && c.mat.kind ? c.mat : null, D = matDef();
+  const g0 = matGuess(c), g = g0.kind === "concrete" || !steelHas(c) ? g0 : {kind: "concrete", mix: "1:2:4"}, m = c.mat && c.mat.kind ? c.mat : null, D = matDef();   // (reinforced: concrete, whatever the name says — a shear wall, a water tank, stairs)
   const d = {brick: {mix: "1:4"}, block: {mix: "1:6", bs: "auto"}, plaster: {mix: "1:4", tin: 0.5}, screed: {mix: "1:4", tin: 1.5}, concrete: {mix: "1:2:4"},
     tile: {tt: "TILE-POR", ts: "24x24", bed: D.tileBed, mix: "1:4", tin: D.bedIn, wst: D.tileW}, paint: {ps: "int", coats: D.coats}}[(m || g).kind] || {};
   return m ? Object.assign({wst: 0}, d, m) : Object.assign({wst: 0}, d, g, {guessed: true});
@@ -3751,7 +3757,7 @@ function matWallT(c, m){
   return {T: d / 12, how: ' (T ' + r3(d) + '" ' + (bw ? "the block's width" : "default") + ")"};
 }
 /* materials for a net quantity Q of condition c (Q in the condition's unit) → {basis, rows: [[name, value, unit, note]], err} */
-function matCalc(c, Q, wa){   // wa: a wall in ft — its net face (wallFace), so each opening goes off at its own height
+function matCalc(c, Q, wa, only){   // wa: a wall in ft — its net face (wallFace), so each opening goes off at its own height; only: the measurements Q is of (an RCC concrete line is worked out on them)
   const m = matOf(c); if (m.kind === "none") return null;
   const out = {m, rows: [], mats: [], basis: "", err: ""}, H = +c.h || 0, wst = 1 + (+m.wst || 0) / 100, u = c.unit, faces = +c.faces || 1;
   const mat = (k, n, q, un) => out.mats.push({k, n, q, u: un}), nm = (L, v) => (L.find(x => x[0] === v) || [v, v])[1];
@@ -3795,7 +3801,10 @@ function matCalc(c, Q, wa){   // wa: a wall in ft — its net face (wallFace), s
     out.rows.push(["Area", A, "Sft", ""], ["Wet mortar", wet, "cft", "A × t"], ["Dry mortar", dry, "cft", "wet × 1.27" + (wst > 1 ? " × " + f3(wst) : "")]); mixRows(dry); return out;
   }
   // masonry and concrete: a volume. Brick and block take a default wall thickness and joint when none is given; concrete asks for T
-  const wt = m.kind === "concrete" ? {T: +c.t || 0, how: ""} : matWallT(c, m), T = wt.T;
+  const wt = m.kind === "concrete" ? {T: +c.t || 0, how: ""} : matWallT(c, m), T = wt.T, rc = m.kind === "concrete" ? rccConcRow(c) : null;
+  if (rc) { const V = Math.abs(condVars(c, only).V);   // the concrete of its RCC assembly (a column A × H, a tank's walls and slabs): the same cft as its concrete line
+    if (!(V > 0)) { out.err = "Its RCC concrete line (" + rc.f + ") comes to 0 — type the figures it reads (Edit condition)"; return out; }
+    out.basis = rc.f + " = " + f3(V) + " cft (its RCC concrete line)"; const dry = V * 1.54 * wst; out.rows.push(["Concrete", V, "cft", "its RCC concrete line"], ["Dry volume", dry, "cft", "V × 1.54" + (wst > 1 ? " × " + f3(wst) : "")]); mixRows(dry); return out; }
   let V = NaN;
   if (u === "cft") V = Q;
   else if (u === "Sft") V = T > 0 ? Q * T : NaN;
@@ -3828,8 +3837,8 @@ function matPriced(r){
 }
 const matQ = (q, u) => u === "Nos" ? fq(q, "Nos") : u === "bags" ? f2(q) : f3(q);
 /* the Materials section of the Properties box: the condition's (or one measurement's) materials, priced from Cost Control, and its settings */
-function matHtml(c, Q, own){
-  const m = matOf(c), r = matCalc(c, Q, !own && c.unit === "ft" ? wallFace(c) : null), mixes = MAT_MIXES[m.kind] || [];
+function matHtml(c, Q, own, only){
+  const m = matOf(c), r = matCalc(c, Q, !own && c.unit === "ft" ? wallFace(c) : null, only), mixes = MAT_MIXES[m.kind] || [];
   const sel = (k, opts, v) => `<select data-matk="${k}" style="min-width:0">${opts.map(o => { const [a, b] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(a)}"${String(v) === String(a) ? " selected" : ""}>${esc(b)}</option>`; }).join("")}</select>`;
   const mason = m.kind === "brick" || m.kind === "block", vol = mason || m.kind === "concrete", fin = m.kind === "plaster" || m.kind === "screed" || m.kind === "tile" || m.kind === "paint";
   const bedM = m.kind === "tile" && m.bed === "mortar", mortar = m.kind !== "none" && m.kind !== "paint" && (m.kind !== "tile" || bedM), tName = mason ? matNameIn(c) : 0;
@@ -3881,7 +3890,19 @@ function condVars(c, only){
     if (c.type === "linear" && it.kind !== "open") { const p = pitchOf(it, c); v.L += sg * nos * ((it.shape === "circle" ? Math.PI * 2 * dist(it.pts[0], it.pts[1]) : polyLen(it.pts)) / k * (p > 0 ? slopeF(p) : 1) + (it.shape === "circle" ? 0 : Math.abs(+it.rise || 0))); }   // along the slope, with any rise / drop
     if (c.type === "count") v.N += it.pts.length * nos; else if (it.kind === "shape") v.N += nos;
   });
+  v.V = rccV(c, v, only);   // V: the concrete (cft) an RCC steel line reads
   return v;
+}
+/* the concrete V (cft) of a condition, what its RCC steel line reads (V*KG_SLAB): its RCC concrete line worked out on the same figures,
+   else — no such line — its own quantity when it is billed in cft (a wall or beam in ft with H and T billed by its volume, a slab
+   measured in cft), else 0. So a figure edited in the concrete line (a stair's going) reaches the steel, and nothing is counted twice */
+function rccConcRow(c){ return ((c && c.asm) || []).find(a => a && a.rcc === "conc") || null; }
+function rccOwnV(c){ if (!c) return false; const b = billQ(c); return b ? b === "vol" : String(c.unit || "").toLowerCase() === "cft"; }   // its own bill line is in cft
+function rccV(c, v, only){
+  const cr = rccConcRow(c), busy = rccV.busy = rccV.busy || new Set();
+  if (cr) { if (busy.has(c.id)) return 0; busy.add(c.id); try { return evalFormula(cr.f || "0", v, refOf(only)); } catch (e) { return 0; } finally { busy.delete(c.id); } }   // (a line reading another condition that reads this one: 0, not a loop)
+  if (!rccOwnV(c)) return 0;
+  const q = condQ(c, billQ(c) || "q", only, v); return q && String(q.unit).toLowerCase() === "cft" ? q.v : 0;
 }
 /* an opening's face on its wall (Sft, one face): Nos × its width × its own height — no height given: the wall's (as before); at or under
    the condition's threshold: none (the house rule, as its row) */
@@ -3935,7 +3956,8 @@ function refOf(only){
    #ERR with its message on hover: it never stops the list, the sheet or the export. */
 const COL_RES = new Set(["Q", "A", "P", "PD", "D", "L", "N", "H", "T", "CEIL", "FLOOR", "ROUND", "MIN", "MAX", "ABS", "SQRT"]);
 const colKey = n => String(n == null ? "" : n).trim().replace(/\s+/g, "_").toUpperCase();
-const colNameOk = n => /^[A-Za-z][A-Za-z_ ]*$/.test(String(n || "").trim()) && String(n).trim().length <= 40 && !COL_RES.has(colKey(n)) && !/^KG_/.test(colKey(n));   // (KG_…: the Steel factors)
+const colSteel = n => STEEL_EL.some(e => colKey(n) === "KG_" + e[0]);   // a Steel factor's own name (KG_SLAB …) — "Kg steel" is not one
+const colNameOk = n => /^[A-Za-z][A-Za-z_ ]*$/.test(String(n || "").trim()) && String(n).trim().length <= 40 && !COL_RES.has(colKey(n)) && !colSteel(n);
 function colDeps(col, L){ const w = new Set(String(col.formula || "").replace(/\[[^\]]*\]\.[A-Za-z]+/g, " ").toUpperCase().match(/[A-Z_]+/g) || []); return (L || P.proj.cols || []).filter(x => w.has(colKey(x.name))); }
 const colsOf = (c, L) => (L || P.proj.cols || []).filter(x => !Array.isArray(c.cols) || c.cols.includes(x.id));
 function colVals(c, only, L, all){   // -> [{col, v, err}] for the columns c shows (all: every column); a column used by another is worked out first, a loop is an error
@@ -3999,7 +4021,7 @@ async function colsDialog(){
   const read = () => { document.querySelectorAll("#colB tr").forEach(tr => { const x = rows[+tr.dataset.r]; tr.querySelectorAll("[data-k]").forEach(inp => { x[inp.dataset.k] = inp.value.trim(); }); });
     document.querySelectorAll("#colG [data-on]").forEach(b => { const [cid, xid] = b.dataset.on.split("|"); if (b.checked) on.get(cid).add(xid); else on.get(cid).delete(xid); }); };
   const check = () => { const seen = new Set();
-    for (const x of rows) { if (!colNameOk(x.name)) return (x.name ? "“" + x.name + "”" : "A column") + ": the name is letters (and spaces), up to 40, not Q A P PD D L N H T or a function name";
+    for (const x of rows) { if (!colNameOk(x.name)) return (x.name ? "“" + x.name + "”" : "A column") + ": the name is letters (and spaces), up to 40, not Q A P PD D L N H T, a function name or a Steel factor (KG_SLAB …)";
       const k = colKey(x.name); if (seen.has(k)) return "Two columns are called " + x.name; seen.add(k); }
     for (const x of rows) { const vars = {}; ["Q", "A", "P", "PD", "D", "L", "N", "H", "T"].concat(rows.map(y => colKey(y.name))).forEach(k => { vars[k] = 1; });
       try { evalFormula(x.formula || "0", vars, () => 1); } catch (e) { if (!/not a number/.test(e.message)) return x.name + ": " + e.message; } }
@@ -4035,7 +4057,7 @@ function uiZoom(z, quiet){
   mid.forEach(([pn, x, y]) => { const st = pn.el.stage, s = pn.view.s; pn.view = {s, tx: st.clientWidth / 2 - x * s, ty: st.clientHeight / 2 - y * s}; applyView(pn); renderHi(false, pn); });
   if (!quiet) toast("Software " + Math.round(z * 100) + " %" + (cut ? " — the most this window leaves room for the drawing" : "") + " · the drawing keeps its own zoom · Shift+click Zoom in / out: 100 %", 2200);
 }
-const asmLabel = l => l.f + (l.w ? " + " + l.w + " % waste" : "") + (l.a && l.a.note ? " — " + l.a.note : "") + (l.a && steelNames(l.f).length ? " (" + steelFTxt(l.f) + ")" : "");   // (a steel line: the factor it reads now)
+const asmLabel = l => l.f + (l.w ? " + " + l.w + " % waste" : "") + (l.a && l.a.note ? " — " + l.a.note : "") + (l.a && steelNames(l.f).length ? " (" + steelFTxt(l.f) + ")" + (steelU(l.unit) === 1 ? " = " + fq(l.qty / 1000, "ton") + " ton" : "") : "");   // (a steel line: the factor it reads now, and its tons)
 /* the Workbook (workbook.js — the bill as an estimating workbook, as RIB CostX's): loaded with takeoff.js's ?v= when it is first
    opened, given the app's own figures (conditions, quantity types, bill lines, rates, the rate library, formulas, units, dialogs) */
 let WBK = null;
@@ -4084,7 +4106,7 @@ function billLines(only){   // [{c, kind:"cond"|"asm", a, name, unit, qty, rate,
   const out = [], ref = refOf(only);
   P.proj.conds.forEach(c => {
     const vars = condVars(c, only);
-    if (!P.proj.items.some(i => i.cond === c.id && (!only || only(i))) && (only || !(c.asm || []).length)) return;
+    if (!P.proj.items.some(i => i.cond === c.id && (!only || only(i))) && (only || !(c.asm || []).length || P.proj.conds.some(x => x.flpk && x.src === c.id))) return;   // (its floors' own copies carry its lines)
     const bqx = billQty(c, only, vars);   // (its bill quantity: its volume or wall area when it is billed so — billQ)
     out.push(Object.assign({c, kind: "cond", name: c.name, unit: bqx.unit, qty: bqx.qty, bq: bqx.bq, boq: c.boq || ""}, rateOf(c, bqx.unit)));
     (c.asm || []).forEach(a => { let qty = 0, err = ""; try { qty = evalFormula(a.f || "0", vars, ref) * (1 + (+a.w || 0) / 100); } catch (e) { err = e.message; }
@@ -4178,14 +4200,14 @@ function matFor(its, part){
   const by = new Map(); its.forEach(it => { const c = cond(it.cond); if (!matUse(c)) return; const q = qtyOf(it); if (q != null) by.set(c.id, (by.get(c.id) || 0) + q); });
   const ids = new Set(its.map(i => i.id)), only = i => ids.has(i.id), out = [];
   P.proj.conds.filter(c => by.has(c.id)).forEach(c => { const Q = by.get(c.id);
-    const r = part !== "steel" && matMeas(c) ? matCalc(c, Q, c.unit === "ft" ? wallFace(c, only) : null) : null; if (r) out.push({c, Q, r});
+    const r = part !== "steel" && matMeas(c) ? matCalc(c, Q, c.unit === "ft" ? wallFace(c, only) : null, only) : null; if (r) out.push({c, Q, r});
     const st = part !== "mat" ? steelOf(c, only) : null; if (st) out.push({c, Q, r: st, st: true}); });
   return out;
 }
 /* one measurement's own materials — a deduction or an opening takes its share off (negative); its reinforcement with them (part as matFor) */
 function matItem(it, part){
   const c = cond(it.cond); if (!matUse(c)) return null; const q = qtyOf(it); if (q == null || !q) return null; const one = i => i.id === it.id, s = q < 0 ? -1 : 1;
-  const r = part !== "steel" && matMeas(c) ? matCalc(c, Math.abs(q), c.unit === "ft" ? wallFace(c, one) : null) : null, st = part !== "mat" ? steelOf(c, one) : null;   // (the steel's sign is in its figures)
+  const r = part !== "steel" && matMeas(c) ? matCalc(c, Math.abs(q), c.unit === "ft" ? wallFace(c, one) : null, one) : null, st = part !== "mat" ? steelOf(c, one) : null;   // (the steel's sign is in its figures)
   if (!r && !st) return null;
   return {c, it, Q: q, r: r || st, st, mats: (r && !r.err ? r.mats.map(x => Object.assign({}, x, {q: x.q * s})) : []).concat(st && !st.err ? st.mats : [])};
 }
@@ -4296,14 +4318,17 @@ async function matWorkbook(){
   const keys = new Map(); [LC, ...GK.map(x => x.L), ...GF.map(x => x.L), ...GP.map(x => x.L)].forEach(L => L.forEach(o => { if (!o.r.err) o.r.mats.forEach(x => keys.set(x.k, x)); })); IT.forEach(x => x.mats.forEach(m => keys.set(m.k, m)));
   const cols = [...keys.values()].sort((a, b) => matOrd(a.k) - matOrd(b.k) || a.n.localeCompare(b.n)), mHdr = cols.map(x => x.n + " (" + x.u + ")"), mW = cols.map(() => 13);
   const colL = n => { let s = ""; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };   // 0 → A
-  const vq = (q, u) => +(+q).toFixed(u === "Nos" ? 0 : 3), nf = u => u === "Nos" ? "#,##0" : "#,##0.000";
+  const vq = (q, u) => u === "ton" ? +q : +(+q).toFixed(u === "Nos" ? 0 : 3), nf = u => u === "Nos" ? "#,##0" : "#,##0.000";   // (tons not rounded: they are kg ÷ 1000)
   const stl = LC.some(o => o.st), SF = steelF();
   const D = matDef(), note = P.proj.name + " · " + dmy(today()) + " · " + MAT_SRC + "; tiles and paint from the Rate Analysis items' own consumption" + (stl ? "; reinforcement = the RCC assemblies' concrete × the Steel factors (kg / cft)" : "") + " · deductions taken off · bricks, blocks and tile pieces rounded up in each group · material only";
   const head = (ws, title, hdr, widths) => { ws.columns = widths.map(w => ({width: w})); ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = {bold: true, size: 13};
     ws.getCell(2, 1).value = note; ws.getCell(2, 1).font = {size: 9, color: {argb: "FF52514E"}};
     const r = ws.getRow(3); r.values = hdr; r.height = 30; r.eachCell(c => { c.fill = HEAD; c.font = {bold: true, color: {argb: "FFFFFFFF"}}; c.alignment = {wrapText: true, vertical: "middle"}; }); };
   // a row's material cells from column `at` on; `S` adds what was written (for the cached results of the total formulas)
-  const mCells = (r, at, mats, S) => cols.forEach((x, i) => { const m = mats.find(y => y.k === x.k), c = r.getCell(at + i); c.numFmt = nf(x.u); if (m) { c.value = vq(m.q, x.u); if (S) S[i] += c.value; } });
+  const kgI = cols.findIndex(x => x.k === "steel");
+  const mCells = (r, at, mats, S) => cols.forEach((x, i) => { const m = mats.find(y => y.k === x.k), c = r.getCell(at + i); c.numFmt = nf(x.u); if (!m) return;
+    const kg = x.k === "steelt" && kgI >= 0 ? mats.find(y => y.k === "steel") : null, v = kg ? vq(kg.q, "kg") / 1000 : vq(m.q, x.u);   // tons: the row's kg cell ÷ 1000
+    c.value = kg ? {formula: colL(at - 1 + kgI) + r.number + "/1000", result: v} : v; if (S) S[i] += v; });
   const totRow = (ws, at, label, r0, r1, S, F) => { const t = ws.addRow([label]); t.font = {bold: true};
     cols.forEach((x, i) => { const L1 = colL(at - 1 + i), c = t.getCell(at + i); c.value = {formula: `SUBTOTAL(9,${L1}${r0}:${L1}${r1})`, result: vq(S[i], x.u)}; c.numFmt = nf(x.u); });
     for (let n = 1; n < at + cols.length; n++) t.getCell(n).fill = F; return t; };
@@ -4352,8 +4377,8 @@ async function matWorkbook(){
      ["Plaster / screed", "dry = A × t × 1.27"], ["Tiles", "tiles = A × (1 + waste) Sft; pieces = A × (1 + waste) ÷ ((L + j)(W + j)); adhesive " + MAT_ADH["TILE-POR"] + " kg / Sft floor (FN-500), " + MAT_ADH["TILE-CER"] + " wall (FN-505); grout " + MAT_GROUT + " kg / Sft; or a cement sand bed: A × t × 1.27"],
      ["Paint", "putty " + MAT_PUTTY + " kg / Sft (2 coats); primer " + MAT_PRIMER + " Sft / litre (1 coat); emulsion " + MAT_COVER.EMUL + ", weather shield " + MAT_COVER.WSHIELD + " Sft / litre a coat"],
      ["This project's defaults", `mortar joint: brick ${matIn(D.jBrick)}, block ${matIn(D.jBlock)} · wall T when none is given: brick ${D.tBrick}", block ${D.tBlock}" · tile joint ${matIn(D.tileJ)}, waste ${D.tileW} %, laid on ${D.tileBed === "mortar" ? "a cement sand bed " + D.bedIn + '"' : "tile adhesive"} · paint ${D.coats} finish coats`],
-     ["Reinforcement steel", "kg = the concrete (cft) of a condition's RCC assembly × its element's Steel factor, kg per cft (KG_SLAB, KG_COLUMN … in the formula, read when worked out); tons = kg ÷ 1000; a typical floor's × N in once — quantity factors, not rates"],
-     ["Steel factors (kg / cft)", STEEL_EL.map(([k, n]) => n + " " + SF[k]).join(" · ") + (P.proj.steelF ? " — this project's own (the owner's standard: " + STEEL_EL.filter(([k, , d]) => SF[k] !== d).map(([, n, d]) => n + " " + d).join(", ") + ")" : " — " + STEEL_SRC)],
+     ["Reinforcement steel", "kg = V × the element's Steel factor, kg per cft (V*KG_SLAB, V*KG_COLUMN … read when worked out) — V the concrete (cft): the RCC assembly's concrete line, or the condition's own quantity when it is billed in cft; tons = kg ÷ 1000; a typical floor's × N in once — quantity factors, not rates"],
+     ["Steel factors (kg / cft)", STEEL_EL.map(([k, n]) => n + " " + SF[k]).join(" · ") + ((dif => dif.length ? " — this project's own (the owner's standard: " + dif.map(([, n, d]) => n + " " + d).join(", ") + ")" : " — " + STEEL_SRC)(STEEL_EL.filter(([k, , d]) => SF[k] !== d)))],
      ["Groups", "each floor / page / condition worked out from the net quantity of its measurements; bricks, blocks and tile pieces rounded up in each"],
      ["Material only", "no labour, plant or overheads — they are in each item's Rate Analysis rate"]].forEach(x => { const r = ws.addRow(x); r.getCell(1).font = {bold: true}; ws.mergeCells(r.number, 2, r.number, 8); r.getCell(2).alignment = {wrapText: true}; });
     ws.addRow([]); const h = ws.addRow(["Condition", "Material", "Mix", "Thickness / T", "Joint", "Size / type", "Waste %", "Basis"]); h.eachCell(c => { c.fill = HEAD; c.font = {bold: true, color: {argb: "FFFFFFFF"}}; });
@@ -4418,42 +4443,43 @@ const ASM_BUILTIN = [
   {id: "posts", name: "Posts at a spacing along a length (linear condition) — edit 8 to your spacing in ft", rows: [{name: "Posts", unit: "Nos", f: "ceil(L/8)+1"}]}
 ].concat(rccTpls());
 /* the ready RCC assemblies, one per element of the Steel factors: concrete (Cft) from the condition's own figures, shuttering (Sft) the usual
-   QS way, steel (kg) = that concrete × the element's factor read LIVE (KG_SLAB …: a factor changed in Material › Steel factors changes
-   every steel quantity — no number is written in), and the same in tons. Each line's note says how it is worked out, to edit it. A typical
+   QS way, steel (kg) = V × the element's factor read LIVE (V*KG_SLAB — V the concrete line, or the condition's own quantity billed in cft;
+   a factor changed in Material › Steel factors changes every steel quantity — no number is written in), its tons shown beside it (not
+   a line: one billable steel line). A condition billed in cft gets no concrete line of its own: its line is the concrete (rccRows).
+   Each line's note says how it is worked out, to edit it. A typical
    floor's × N is in A, P, L and N already, so it is counted once. No BOQ item and no rate: those the QS links, with source and date. */
 function rccTpls(){
-  const T = (id, el, type, what, how, conc, cN, sh, shut, sN) => { const fe = STEEL_EL.find(e => e[0] === el), cs = /[+-]/.test(conc) ? "(" + conc + ")" : conc;
-    return {id: "rcc-" + id, el, type, name: "RCC " + what + " — concrete, shuttering, steel (" + how + ")", rows: [
-      {name: "RCC " + what + " — concrete", unit: "Cft", f: conc, note: cN},
-      {name: "RCC " + what + " — shuttering" + sh, unit: "Sft", f: shut, note: sN},
-      {name: "RCC " + what + " — reinforcement steel", unit: "kg", f: cs + "*KG_" + el, note: "concrete Cft × KG_" + el + " — " + fe[1] + ", kg per cft from Material › Steel factors"},
-      {name: "RCC " + what + " — reinforcement steel (tons)", unit: "ton", f: cs + "*KG_" + el + "/1000", note: "the kg line ÷ 1000 — price one of the two, not both"}]}; };
-  const stG = "0.833", stW = "A*sqrt(1+(H/" + stG + ")^2)";   // stairs: the going G in ft (10" here — the template says to edit it)
+  const T = (id, el, type, what, how, conc, cN, sh, shut, sN, fw, vol) => { const fe = STEEL_EL.find(e => e[0] === el);
+    return {id: "rcc-" + id, el, type, fw, vol, name: "RCC " + what + " — concrete, shuttering, steel (" + how + ")", rows: [
+      {name: "RCC " + what + " — concrete", unit: "Cft", f: conc, note: cN, rcc: "conc"},
+      {name: "RCC " + what + " — shuttering" + sh, unit: "Sft", f: shut, note: sN, rcc: "shut"},
+      {name: "RCC " + what + " — reinforcement steel", unit: "kg", f: "V*KG_" + el, note: "V the concrete (cft): its concrete line — or, with none, the condition's own quantity billed in cft — × KG_" + el + " (" + fe[1] + ", kg per cft, Material › Steel factors); tons = kg ÷ 1000, shown beside it (not a line of its own)", rcc: "steel"}]}; };
+  const G = "0.833", W = "A*sqrt(1+(H/" + G + ")^2)";   // stairs: the going G in ft (10" here — edit it in the concrete and shuttering lines; the steel reads the concrete line)
   return [
-    T("slab", "SLAB", "area", "slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T"),
-    T("beam", "SLAB", "linear", "beam", "linear condition on the centre line · H depth, T width", "L*H*T", "L × H × T — H the depth below the slab when the slab is taken over the beams", " to 2 sides and soffit", "L*(2*H+T)", "2 sides + soffit: L × (2 × H + T)"),
-    T("column", "COLUMN", "area", "column", "area condition: each column's plan · H height", "A*H", "plan A × height H", " to the column's faces", "P*H", "perimeter × height: P × H"),
-    T("raft", "RAFT", "area", "raft / footing", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T (the bottom is cast on the blinding)"),
-    T("rwall", "RWALL", "linear", "retaining wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − OA) — one face when cast against the earth"),
-    T("shear", "SHEAR", "linear", "shear / lift wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − openings OA)"),
-    T("tank", "TANK", "area", "water tank", "area condition: the tank's plan · H wall height, T thickness", "2*A*T+P*H*T", "base and top slab 2 × A × T + walls P × H × T", " to walls and top slab", "2*P*H+A", "walls both faces 2 × P × H + top slab soffit A"),
-    T("stair", "STAIR", "area", "stairs", "area condition: the flights on plan · T waist, H riser; edit " + stG + " to your going in ft", stW + "*T+A*H/2", "waist along the slope A × √(1 + (H / G)²) × T + steps A × H ÷ 2 — A on plan, H the riser, G the going (" + stG + " ft here: edit it)", " to soffit and risers", stW + "+A*H/" + stG, "soffit A × √(1 + (H / G)²) + risers A × H ÷ G (G " + stG + " ft here: edit it)"),
-    T("pool", "POOL", "area", "swimming pool", "area condition: the pool's plan · H depth, T thickness", "A*T+P*H*T", "floor A × T + walls P × H × T", " to the walls", "2*P*H", "walls both faces 2 × P × H — one face when cast against the earth"),
-    T("ramp", "RAMP", "area", "ramp", "area condition along its slope · T thickness", "A*T", "A × T (give the area its slope: A along the ramp)", " to soffit and edges", "A+P*T", "soffit A + edges P × T"),
-    T("parapet", "PARAPET", "linear", "parapet", "linear condition · H height, T thickness", "L*H*T", "L × H × T", " to both faces", "2*L*H", "both faces 2 × L × H"),
-    T("drain", "DRAIN", "linear", "drain", "linear condition along the drain · H wall height, T thickness; edit 1.5 to the clear width in ft", "L*T*(2*H+1.5+2*T)", "2 walls L × H × T + base L × (W + 2 T) × T — W the clear width, 1.5 ft here: edit it", " to both faces of the walls", "4*L*H", "both faces of both walls 4 × L × H — 2 × L × H when the outside is cast against the earth"),
-    T("lintel", "LINTEL", "linear", "lintel", "linear condition · H depth, T width", "L*H*T", "L × H × T", " to 2 sides and soffit", "L*(2*H+T)", "2 sides + soffit: L × (2 × H + T)"),
-    T("mep", "MEP", "area", "MEP pad", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T"),
-    T("counter", "COUNTER", "area", "counter slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T")];
+    T("slab", "SLAB", "area", "slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /soffit|slab/i, true),
+    T("beam", "SLAB", "linear", "beam", "linear condition on the centre line · H depth below the slab, T width", "L*H*T", "L × H × T — H = depth below the slab (the slab is taken over the beams: the label's full depth less the slab's T)", " to the sides below the slab", "2*L*H", "sides below the slab 2 × L × H; soffit is in the slab's soffit (slab taken over the beams)", /beam/i, true),
+    T("column", "COLUMN", "area", "column", "area condition: each column's plan · H height", "A*H", "plan A × height H", " to the column's faces", "P*H", "perimeter × height: P × H", /column|pillar/i, false),
+    T("raft", "RAFT", "area", "raft / footing", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T (the bottom is cast on the blinding)", /raft|footing|foundation/i, true),
+    T("rwall", "RWALL", "linear", "retaining wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − OA) — one face when cast against the earth", /wall/i, true),
+    T("shear", "SHEAR", "linear", "shear / lift wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − openings OA)", /wall/i, true),
+    T("tank", "TANK", "area", "water tank", "area condition: the tank's outer plan · H wall height, T thickness", "2*A*T+P*H*T", "base and top slab 2 × A × T + walls P × H × T — A and P the outer plan's", " to walls and top slab", "2*P*H+A", "walls both faces 2 × P × H + top slab soffit A — P and A the outer ones: the inner face (P less 8 T for a rectangle) and the inner soffit are a little less", /tank/i, false),
+    T("stair", "STAIR", "area", "stairs", "area condition: the flights on plan · T waist, H riser; edit " + G + " (the going in ft) in its concrete and shuttering lines", W + "*T+A*H/2", "waist along the slope A × √(1 + (H / G)²) × T + steps A × H ÷ 2 — A on plan, H the riser, G the going (" + G + " ft here: edit it)", " to soffit and risers", W + "+A*H/" + G, "soffit A × √(1 + (H / G)²) + risers A × H ÷ G (G " + G + " ft here: edit it as in the concrete line)", /stair/i, false),
+    T("pool", "POOL", "area", "swimming pool", "area condition: the pool's plan · H depth, T thickness", "A*T+P*H*T", "floor A × T + walls P × H × T", " to the walls", "2*P*H", "walls both faces 2 × P × H — one face when cast against the earth", /pool/i, false),
+    T("ramp", "RAMP", "area", "ramp", "area condition along its slope · T thickness", "A*T", "A × T (give the area its slope: A along the ramp)", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /ramp/i, true),
+    T("parapet", "PARAPET", "linear", "parapet", "linear condition · H height, T thickness", "L*H*T", "L × H × T", " to both faces", "2*L*H", "both faces 2 × L × H", /parapet/i, true),
+    T("drain", "DRAIN", "linear", "drain", "linear condition along the drain · H wall height, T thickness; edit 1.5 (the clear width in ft) in its concrete line", "L*T*(2*H+1.5+2*T)", "2 walls L × H × T + base L × (W + 2 T) × T — W the clear width, 1.5 ft here: edit it", " to both faces of the walls", "4*L*H", "both faces of both walls 4 × L × H — 2 × L × H when the outside is cast against the earth", /drain/i, false),
+    T("lintel", "LINTEL", "linear", "lintel", "linear condition · H depth, T width", "L*H*T", "L × H × T — L with its bearings on the walls", " to 2 sides and soffit", "L*(2*H+T)", "2 sides + soffit: L × (2 × H + T) — L takes in the bearings, where the soffit sits on the wall: for the clear span take 2 × bearing × T off", /lintel/i, true),
+    T("mep", "MEP", "area", "MEP pad", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T", /\bpad|plinth|\bmep\b/i, true),
+    T("counter", "COUNTER", "area", "counter slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /counter/i, true)];
 }
 /* the RCC assembly a condition looks like it wants, from its name, group and type — offered (Properties, the beams and slabs agents),
    never added by itself: null when none fits, it is a finish (tiles, plaster…) or it carries a steel line already */
 function rccMatch(c){
   if (!c || c.type === "count" || steelHas(c)) return null;
   const n = String(c.name || "").toLowerCase(), g = String(c.group || "").toLowerCase(), is = (rx, type) => type === c.type && rx.test(n);
-  if (/tile|plaster|paint|waterproof|screed|ceiling|formwork|shutter|\bpcc\b|lean|blinding|brick|block|steel|rebar|insulat|skirting|marble|granite|excavat|fill/.test(n)) return null;
+  if (/tile|plaster|paint|waterproof|screed|ceiling|formwork|shutter|\bpcc\b|lean|blinding|brick|block|steel|rebar|insulat|skirting|marble|granite|excavat|fill|protection/.test(n)) return null;
   const id = is(/stair/, "area") ? "stair" : is(/\bpool/, "area") ? "pool" : is(/tank/, "area") ? "tank" : is(/ramp/, "area") ? "ramp" : is(/counter/, "area") ? "counter"
-    : is(/raft|footing|\bmat\b|foundation/, "area") ? "raft" : is(/column|\bcol\b|pillar/, "area") ? "column" : is(/\bmep\b|equipment|machine pad|\bpad\b|plinth/, "area") ? "mep"
+    : is(/raft|footing|\bmat\b|foundation/, "area") ? "raft" : is(/column|\bcol\b|pillar/, "area") ? "column" : is(/\bmep\b|equipment pad|machine pad|\bpad\b|(?:pump|equipment|machine|generator|chiller|mep) plinth/, "area") ? "mep"
     : is(/slab/, "area") || (c.type === "area" && g === "slabs") ? "slab"
     : is(/lintel/, "linear") ? "lintel" : is(/retaining/, "linear") ? "rwall" : is(/shear|lift wall|core wall/, "linear") ? "shear" : is(/parapet/, "linear") ? "parapet" : is(/drain/, "linear") ? "drain"
     : is(/beam/, "linear") || (c.type === "linear" && g === "beams") ? "beam" : "";
@@ -4461,21 +4487,58 @@ function rccMatch(c){
 }
 /* a condition with its floors' own copies (floorSplitConds) — an assembly offered is added to all of them */
 const condFam = c => { const root = c.flpk && c.src ? c.src : c.id; return P.proj.conds.filter(x => x.id === root || (x.flpk && x.src === root)); };
-/* the RCC template tid added to the conditions ids (and their floors' copies) that fit its type and have no steel line yet — the user's click,
-   one undo step; no BOQ item, no rate -> how many conditions took it */
+/* what already measures the template's shuttering for c: a line of its assembly (cur: the Assembly dialog's lines while it is open) named
+   shuttering / formwork — the older "RCC slab — soffit shuttering" — or a formwork condition of the project for that element (the
+   Structural pack's "Formwork — soffit") -> its name, "" none */
+function rccFw(t, c, cur){
+  const a = (cur || (c && c.asm) || []).find(x => x && x.rcc !== "steel" && x.rcc !== "conc" && /shutter|formwork/i.test(String(x.name || "")));
+  if (a) return "its line “" + a.name + "”";
+  const fam = new Set(c ? condFam(c).map(x => x.id) : []), x = t.fw ? P.proj.conds.find(o => !fam.has(o.id) && !o.flpk && /formwork|shutter/i.test(o.name || "") && t.fw.test(o.name || "")) : null;
+  return x ? "the condition “" + x.name + "”" : "";
+}
+/* the template's lines for condition c: no concrete line when its own bill line is that concrete (in cft — a slab, beam or wall billed by
+   its volume), no shuttering line when something measures it already (rccFw); built afresh (no ids) */
+function rccRows(t, c, cur){
+  const own = rccOwnV(c) && t.vol, fw = rccFw(t, c, cur);
+  return t.rows.filter(r => !(r.rcc === "conc" && own) && !(r.rcc === "shut" && fw)).map(r => JSON.parse(JSON.stringify(r)));
+}
+/* a condition whose own bill line is in cft but is not the template's concrete (a drain, a tank, stairs, a pool, a column): billed by its
+   length (rft) or plan area (Sft) instead, so its concrete is counted once — in the concrete line */
+const rccOwnOff = (t, c) => !t.vol && rccOwnV(c);
+const rccOffBq = c => c.type === "linear" ? "len" : "sarea";
+/* what the template leaves out or changes for c, and why — said in the offer and the toast ("" nothing) */
+function rccWhy(t, c, cur){
+  const out = [], fw = rccFw(t, c, cur);
+  if (rccOwnV(c) && t.vol) out.push("no concrete line: its own line, billed in cft (" + (billQ(c) === "vol" ? (c.type === "linear" ? "L × H × T" : "A × T") : "measured in cft") + "), is the concrete — the steel reads it");
+  else if (rccOwnOff(t, c)) out.push("its own line goes to its " + (c.type === "linear" ? "length (rft)" : "plan area (Sft)") + ": its cft is not the whole " + t.name.replace(/^RCC (.+?) — .*$/, "$1") + "'s concrete — the concrete line is");
+  if (fw) out.push("no shuttering line: " + fw + " measures it");
+  if (t.id === "rcc-beam") out.push("H on a beam is its label's full depth: take the slab's T off it first (the slab is taken over the beams) — H = the depth below the slab");
+  return out.join("; ");
+}
+/* the conditions (each with its floors' own copies) the RCC template t goes to: those of ids that fit its type and have no steel line yet */
+function rccTargets(ids, t){
+  const R = new Map(); ids.map(cond).filter(Boolean).forEach(c => { const r = c.flpk && c.src ? cond(c.src) || c : c; R.set(r.id, r); });
+  return [...R.values()].filter(r => r.type === t.type && !condFam(r).some(steelHas));
+}
+/* the RCC template tid added to the conditions ids (and their floors' copies) — the user's click, one undo step; no BOQ item, no rate.
+   The lines are made once with their ids, then copied to each floor's copy (one line per item in the bill's floor columns)
+   -> how many conditions took it (their floors' copies not counted) */
 function rccApply(ids, tid){
   const t = ASM_BUILTIN.find(x => x.id === tid); if (!t || !P.proj) return 0;
-  const L = [...new Set(ids.map(cond).filter(Boolean).flatMap(condFam))].filter(c => c.type === t.type && !steelHas(c)); if (!L.length) return 0;
-  mutate(() => L.forEach(c => { c.asm = (c.asm || []).concat(t.rows.map(r => Object.assign(JSON.parse(JSON.stringify(r)), {id: uid("A")}))); }), t.name.replace(/ \(.*$/, "") + (L.length > 1 ? " — " + L.length + " conditions" : ""));
-  toast("Added to " + (L.length === 1 ? L[0].name : L.length + " conditions") + ": concrete, shuttering and steel at the " + (STEEL_EL.find(e => e[0] === t.el) || ["", "?"])[1] + " factor (" + steelF()[t.el] + " kg / cft) — the bill and the Material tab show them", 4200);
-  return L.length;
+  const R = rccTargets(ids, t); if (!R.length) return 0;
+  const why = [...new Set(R.map(r => rccWhy(t, r)).filter(Boolean))], nc = R.reduce((a, r) => a + condFam(r).length - 1, 0), el = (STEEL_EL.find(e => e[0] === t.el) || ["", "?"])[1];
+  mutate(() => R.forEach(r => { const rows = rccRows(t, r).map(x => Object.assign(x, {id: uid("A")})), off = rccOwnOff(t, r);
+    condFam(r).forEach(c => { c.asm = (c.asm || []).concat(JSON.parse(JSON.stringify(rows))); if (off) c.bq = rccOffBq(c); }); }), t.name.replace(/ \(.*$/, "") + (R.length > 1 ? " — " + R.length + " conditions" : ""));
+  toast("Added to " + (R.length === 1 ? R[0].name : R.length + " conditions") + (nc ? " (with " + (R.length === 1 ? "its" : "their") + " floors' " + nc + " own cop" + (nc === 1 ? "y" : "ies") + ")" : "") + ": " + t.name.replace(/^.* — (.*?) \(.*$/, "$1") + " at the " + el + " factor (" + steelF()[t.el] + " kg / cft) — the bill and the Material tab show them" + (why.length ? " · " + why.join(" · ") : ""), 5200);
+  return R.length;
 }
-/* the offer in the AI panel after an agent ran: a button the user clicks (never applied by itself) */
+/* the offer in the AI panel after an agent ran: a button the user clicks (never applied by itself); the factor is named, not its number (read when worked out) */
 function rccOfferLog(ids, tid){
   const t = ASM_BUILTIN.find(x => x.id === tid); if (!t || !P.proj) return null;
-  const n = new Set(ids.map(cond).filter(Boolean).flatMap(condFam).filter(c => c.type === t.type && !steelHas(c)).map(c => c.src && c.flpk ? c.src : c.id)).size; if (!n) return null;
-  const d = aiLog("bot", `Ready assembly offered: <b>${esc(t.name.replace(/ \(.*$/, ""))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (${steelF()[t.el]} kg / cft, Material › Steel factors). <button class="btn sm" data-rccadd="${esc(tid)}">Add it to ${n} condition${n === 1 ? "" : "s"}</button> <span class="small">No BOQ item or rate is linked.</span>`);
-  d.addEventListener("click", e => { const b = e.target.closest("[data-rccadd]"); if (!b || b.disabled) return; const k = rccApply(ids, tid); b.disabled = true; b.textContent = k ? "Added ✓" : "Already there"; });
+  const R = rccTargets(ids, t), n = R.length; if (!n) return null;
+  const why = [...new Set(R.map(r => rccWhy(t, r)).filter(Boolean))];
+  const d = aiLog("bot", `Ready assembly offered: <b>${esc(t.name.replace(/ \(.*$/, ""))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (Material › Steel factors). <button class="btn sm" data-rccadd="${esc(tid)}">Add it to ${n} condition${n === 1 ? "" : "s"}</button>${why.length ? `<div class="small rccwhy">${esc(why.join(" · "))}</div>` : ""} <span class="small">No BOQ item or rate is linked.</span>`);
+  d.addEventListener("click", e => { const b = e.target.closest("[data-rccadd]"); if (!b || b.disabled) return; const k = rccApply(ids, tid); b.disabled = true; b.textContent = k ? "Added to " + k + " condition" + (k === 1 ? "" : "s") + " ✓" : "Already there"; });
   return d;
 }
 async function asmDialog(c){
@@ -4505,7 +4568,7 @@ async function asmDialog(c){
     return {rows, rate: +$("crRate").value || 0, src: $("crSrc").value.trim(), date: $("crDate").value};
   });
   const tplList = () => { const own = (P.proj.asmTpl || []), oth = P.proj.conds.filter(x => x.id !== c.id && (x.asm || []).length);
-    const bi = (rcc) => ASM_BUILTIN.filter(t => /^rcc-/.test(t.id) === rcc).map(t => ({k: "b:" + t.id, name: t.name, rows: t.rows}));
+    const bi = (rcc) => ASM_BUILTIN.filter(t => /^rcc-/.test(t.id) === rcc).map(t => ({k: "b:" + t.id, name: t.name, rows: rcc ? rccRows(t, c, rows) : t.rows}));   // (an RCC one as it fits this condition: rccRows)
     return [{g: "Built-in (formulas only — no rates; edit to your spec)", L: bi(false)}, {g: "RCC — concrete, shuttering, steel (Steel factors kg / cft; no rates)", L: bi(true)}, {g: "Saved in this project", L: own.map(t => ({k: "p:" + t.id, name: t.name, rows: t.rows}))},
       {g: "Copy from another condition", L: oth.map(x => ({k: "c:" + x.id, name: x.name, rows: x.asm}))}].filter(g => g.L.length); };
   const tplFill = sel => { const g = tplList(); $("asmTpl").innerHTML = g.map(o => `<optgroup label="${esc(o.g)}">${o.L.map(t => `<option value="${esc(t.k)}">${esc(t.name)} (${t.rows.length})</option>`).join("")}</optgroup>`).join(""); if (sel) $("asmTpl").value = sel; };
@@ -4522,7 +4585,9 @@ async function asmDialog(c){
   wire();
   { const m = rccMatch(c); if (m && !rows.some(a => steelNames(a.f).length)) $("asmTpl").value = "b:" + m.id; }   // the RCC template that fits it picked in the list — added only with Add its items
   const v = await p; if (!v) return;
-  mutate(() => { c.asm = v.rows; c.rate = v.rate; c.rateSrc = v.src; c.rateDate = v.date; });
+  const off = v.rows.some(a => a.rcc === "conc") && rccOwnV(c);   // an RCC concrete line on a condition billed in cft: its own line by its length / area, so the concrete is counted once
+  mutate(() => { c.asm = v.rows; c.rate = v.rate; c.rateSrc = v.src; c.rateDate = v.date; if (off) c.bq = rccOffBq(c); });
+  if (off) toast(c.name + " is billed by its " + (c.type === "linear" ? "length (rft)" : "area (Sft)") + " now: its concrete is the RCC concrete line", 4200);
 }
 
 function dimText(r){
@@ -6998,9 +7063,9 @@ function rccPropsHtml(c){
   const nm = t => t.name.replace(/ \(.*$/, "");
   if (steelHas(c)) { const st = steelOf(c);
     return `<div class="psec">Reinforcement <button class="rn" data-act="asmOpen" data-cond="${esc(c.id)}" title="Its assembly: concrete, shuttering, steel — formulas and rates">&#9881;</button></div>`
-      + (st.err ? `<div class="small warn">${esc(st.err)}</div>` : dl([["Steel", fq(st.kg, "kg") + " kg"], ["In tons", fq(st.kg / 1000, "ton") + " ton"], ["Factor", steelFTxt(steelRows(c).map(a => a.f).join(" "))]])); }
-  const t = rccMatch(c); if (!t) return "";
-  return `<div class="psec">RCC assembly</div><div class="small rccoffer">Offered for this condition: <b>${esc(nm(t))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (${steelF()[t.el]} kg / cft) · ${esc(t.name.replace(/^.*\((.*)\)$/, "$1"))}. No BOQ item or rate is linked.
+      + (st.err ? `<div class="small warn">${esc(st.err)}</div>` : dl([["Concrete V", f3(condVars(c).V) + " cft" + (rccConcRow(c) ? " (its concrete line)" : " (its own quantity)")], ["Steel", fq(st.kg, "kg") + " kg"], ["In tons", fq(st.kg / 1000, "ton") + " ton"], ["Factor", steelFTxt(steelRows(c).map(a => a.f).join(" "))]])); }
+  const t = rccMatch(c); if (!t) return ""; const why = rccWhy(t, c);
+  return `<div class="psec">RCC assembly</div><div class="small rccoffer">Offered for this condition: <b>${esc(nm(t))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (${steelF()[t.el]} kg / cft) · ${esc(t.name.replace(/^.*\((.*)\)$/, "$1"))}.${why ? " " + esc(why.charAt(0).toUpperCase() + why.slice(1)) + "." : ""} No BOQ item or rate is linked.
     <div style="margin-top:4px"><button class="btn sm" data-act="rccAdd" data-cond="${esc(c.id)}" data-tpl="${esc(t.id)}" title="Adds its lines to this condition's assembly (and its floors' copies) — Ctrl+Z takes it back">Add to the assembly</button></div></div>`;
 }
 function itemDetailHtml(it, c, k){
@@ -7020,7 +7085,7 @@ function itemDetailHtml(it, c, k){
       ["Scale", sc ? (sc.verified ? "verified" : sc.how === "inherited" ? "inherited — not checked" : "not verified") : "not set", sc && sc.verified ? "ok" : "warn"],
       verOf(it) ? ["Verification", VER_NAMES[verOf(it)], verOk(it) ? "ok" : "warn"] : null,
       it.locked ? ["Locked", "yes"] : null, it.ai ? ["Made by", "AI assistant"] : null, it.copied ? ["Copied from", keyName(it.copied.from)] : null, it.qa === "checked" ? ["Checked", (it.qaBy || "") + (it.qaAt ? ", " + dmy(it.qaAt) : "")] : null])}
-    ${k && it.kind === "shape" ? matHtml(c, net, true) : ""}`;
+    ${k && it.kind === "shape" ? matHtml(c, net, true, i => i.id === it.id) : ""}`;
 }
 function renderProps(){
   $("bDel").disabled = !(S.sel || S.selMark || S.multi.size);
@@ -21276,7 +21341,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
     floorsOf, floorAt, floorOf, floorTotals, floorAdd, floorMove, floorRename, floorDelete, floorSetBox, floorOrder, floorSplitCounts, floorSplitConds, floorShareSet, condShort, floorTitleName, floorDetect, floorRank, keyOf, mutate, renderConds,
     floorsDialog, floorAddMany, floorNext, floorTitleIn, floorZoom, floorMenu, floorBoxStart, floorNewAsk, floorLegends, floorLegendSplit, legendFloorSet, legendFit, legendTitle, floorTitleOf,
     flRep, repOf, repFloor, floorRepSet, floorRepAsk, flRepOwn, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
-    STEEL_EL, steelF, steelOf, steelRows, steelHas, steelDialog, ASM_BUILTIN, asmDialog, rccMatch, rccApply, rccOfferLog, beamReport, slabReport, matUse, condDetailHtml,
+    STEEL_EL, steelF, steelOf, steelRows, steelHas, steelDialog, ASM_BUILTIN, asmDialog, rccMatch, rccApply, rccOfferLog, rccRows, rccOwnV, rccV, rccWhy, colNameOk, matOf, beamReport, slabReport, matUse, condDetailHtml,
     contactPop, CONTACT_NO, quickItemsDialog, quickItemsAdd, qkCat, qkNeed, qkFind, PRESETS, QK_CATS, symList, symKeep, symCount, symCountDialog, sheetLinksMake, textPartBox, hatchSig, hatchIds, hatchSplitDialog, lvParse, lvTexts, lvHere, levelsRead, levelsPlace, levelsList, cutFillDialog, validate, followLink, itemPoly, cadCompareDialog, cadCompare, cadCompareClouds, cadCompareReport, cadQtyDialog, cadTakeoff, learnStore, learnFacts, learnSkills, learnProject, learnApply, learnDialog, learnTeamLoad, learnSend, learnSkip, learnWord, learnTake, learnPrompt, roomType, rulesPrompt, isRoomArea, condPop, condUse, condBack, condMru, renderCondPick, nosSet, nosNow, nosNew, nosMenu, nosTyped, nosSelDialog, autoMenu, autoWindowUI, mineSet, tbGroups, tbPref, MINE_START, applyChestProfile,
     get SNAP_PX(){ return SNAP_PX; }, get HIT_PX(){ return HIT_PX; }};   // for tests and the console
   const last = localStorage.getItem("zdTakeoffLast");
