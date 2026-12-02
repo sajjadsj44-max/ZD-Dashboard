@@ -1279,6 +1279,198 @@ html[data-look="pro"] #ribDimLbl{color:#3f5e80}
 html[data-look="pro"] header a.back{color:#c4c9d1}
 html[data-look="classic"] header .savest:not(.bad){color:#177048}
 </style>
+<style id="zdUi2">
+/* UI-2: more room for the drawing — one row a bar. The ribbon fits itself (ribFit folds its groups to small buttons, then icons), the
+   drawing bar folds its words away when narrow, the status bar is one line under the whole window with the drawing aids and the
+   agent's Ask box, the side panels follow the window's width and are drawers below 1280 px. The looks' colours stay as they are */
+.srh{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#toast{bottom:calc(var(--sb,0px) + 12px)}
+#aiPanel{bottom:var(--sb,0px)}
+html.uiz #sBar{zoom:var(--uiz,1)}
+html.uiz #sBar #status,html.uiz #sBar #agentBar{zoom:1}
+@media (min-width:861px){
+/* the top bar: one row, a little lower (30 px controls) */
+html[data-look] body header{min-height:0;padding-top:3px;padding-bottom:3px}
+html[data-look] body header .homebtn{width:30px;height:30px}
+html[data-look] body header .homebtn svg{width:19px;height:19px}
+html[data-look] body header :is(select,input){height:26px;padding-top:2px;padding-bottom:2px}
+html[data-look] body header .projpill{padding-top:0;padding-bottom:0}
+html[data-look] body header .btn.sm{padding-top:3px;padding-bottom:3px}
+html[data-look] body header .edmode .btn{padding-top:2px;padding-bottom:2px}
+html[data-look="pro"] body header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){height:32px}
+html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:16px;height:16px}
+/* Colourful and Classic: their top bar keeps one row — up to 2000 px the project's Rename / Save, Tool Chest, Workspace and the
+   mode switch by their icons and short words; on a laptop Undo, Redo, Commands and Settings too, the search box takes what is left */
+@media (max-width:2000px){
+  html:not([data-look="pro"]) body header{gap:6px}
+  html:not([data-look="pro"]) header :is(#bToolChest,#bWs,.projpill .btn) .tl,html:not([data-look="pro"]) header .edmode .hl{display:none}
+}
+@media (max-width:1750px){html:not([data-look="pro"]) header :is(#bUndo,#bRedo) .tl{display:none}}
+@media (max-width:1500px){
+  html:not([data-look="pro"]) body header{gap:5px;padding-left:8px;padding-right:8px}
+  html:not([data-look="pro"]) header :is(#bCmd,#bSettings) .hl{display:none}
+  html:not([data-look="pro"]) header .findw{flex:1 1 140px;max-width:220px;min-width:100px}   /* (a small basis: the bar wraps by the basis, so the box shrinks before anything goes to a second row) */
+  html:not([data-look="pro"]) header .findw #findIn{width:100%;max-width:none}
+  html:not([data-look="pro"]) body header .projpill #projName{width:130px}
+  html:not([data-look="pro"]) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs,#bClaude,#bContact){padding-left:6px;padding-right:6px}
+}
+@media (max-width:1400px){
+  html:not([data-look="pro"]) header #bExport .tl,html:not([data-look="pro"]) header a.back{font-size:11.5px}
+  html[data-look="pro"] body header .projpill #projName{width:120px}
+  html:not([data-look="pro"]) body header .projpill #projName{width:112px}
+}
+/* Professional: the small tools' names under their icons from 1600 px; narrower, the icons alone (the names in their tooltips) */
+@media (max-width:1600px){html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) :is(.tl,.hl){display:none}html[data-look="pro"] body header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){min-width:30px}html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:19px;height:19px}}
+@media (max-width:1300px){
+  html[data-look] body header .projpill #projName{width:104px}
+  html[data-look] body header .findw{min-width:80px}
+  html[data-look] body header #bNewTop .tl{display:none}
+  html:not([data-look="pro"]) body header{gap:4px}
+  html:not([data-look="pro"]) body header .projpill #projName{width:96px}
+  html:not([data-look="pro"]) body header .findw{flex-basis:100px;min-width:70px}
+}
+/* a small window (below 1280 px, the side panels are drawers): the top bar by its icons, still one row */
+@media (max-width:1279px){
+  html[data-look] body header{gap:3px;padding-left:6px;padding-right:6px}
+  html[data-look] body header .projpill #projName{width:88px}
+  html[data-look] body header .findw{flex:1 1 70px;min-width:56px}
+  html[data-look] body header :is(#bNewTop,#bAdd,#bExport) .tl{display:none}
+  html[data-look] body header .savest{max-width:15px;overflow:hidden;white-space:nowrap}
+  html[data-look] body header .edmode .btn{font-size:0;gap:0}
+  html[data-look] body header .edmode .btn > svg.ic{display:inline;width:16px;height:16px}
+  html[data-look] body #tools .rtabs .rtab{padding-left:7px;padding-right:7px}
+}
+
+/* the tab row: one line, one height */
+html[data-look] body #tools .rtabs{flex-wrap:nowrap;overflow-x:clip;height:30px;box-sizing:border-box;padding-top:2px;padding-bottom:0;align-items:center}
+html[data-look] body:not(.pc-compact) #tools .rtabs{height:36px}
+html[data-look] body #tools .rtabs > :not(.sp),html[data-look] body #tools .rtabs .rtop > *{flex:none}
+html[data-look] body #tools .rtabs .rtab{align-self:flex-end}
+html[data-look] body.pc-compact #tools .rtabs .rtab{padding-top:5px;padding-bottom:5px}
+html[data-look] body #tools .rtabs .tool,html[data-look] body #tools .rtabs .rsel,html[data-look] body #tools .rtabs .uizw{margin-top:0;margin-bottom:0}
+html[data-look] body #tools .rtabs .tool.tsm{height:24px;padding-top:0;padding-bottom:0}
+
+/* the ribbon row: one height whatever the tab (60 px compact, 88 px with the group names); it never wraps — ribFit folds the groups */
+html[data-look] body #tools .rrow{flex-wrap:nowrap;overflow:hidden;height:60px;min-height:0;box-sizing:border-box;padding-top:2px;padding-bottom:1px}
+html[data-look] body:not(.pc-compact) #tools .rrow{height:88px}
+html[data-look] body.tbicons #tools .rrow{height:auto}
+html[data-look] body #tools .rrow.rscroll{overflow-x:auto}
+html[data-look] body #tools .rpanel{flex-wrap:nowrap}
+html[data-look] body #tools .rpanel > .rg{flex:none}
+html[data-look] body #tools #mineBox{flex-wrap:nowrap}
+/* a folded group: its tools three to a column */
+html[data-look] body #tools .rrow .rgb.rfold{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,minmax(0,1fr));grid-auto-columns:max-content;justify-items:start;align-items:center;column-gap:1px;row-gap:0}
+html[data-look] body #tools .rrow .tool.rsm{flex-direction:row;justify-content:flex-start;align-items:center;gap:4px;min-width:0;max-width:none;width:auto;height:19px;min-height:0;padding:0 6px 0 3px;font-size:11px;line-height:1;text-align:left;border-radius:5px;white-space:nowrap}
+html[data-look] body:not(.pc-compact) #tools .rrow .tool.rsm{height:22px}
+html[data-look] body #tools .rrow .tool.rsm .tl{display:inline;white-space:nowrap;min-width:0}
+html[data-look] body #tools .rrow .tool.rsm .ic{width:15px;height:15px}
+html[data-look] body #tools .rrow .tool.rsm kbd{display:none}
+html[data-look] body #tools .rrow .tool.rsm > .ic.ch{position:static;width:9px;height:9px;margin:0 0 0 -2px}
+html[data-look] body #tools .rrow .tool.rsm.rio{padding:0 3px}
+html[data-look] body #tools .rrow .tool.rsm.rio .tl{display:none}
+html[data-look] body #tools .rrow .rgb.rfold .rtdim{height:19px;display:inline-flex;align-items:center;gap:3px}
+/* (the old narrow-window rules hid every name: ribFit decides now) */
+@container stg (max-width:1020px){html[data-look] body #tools .rrow .tool:not(.rio) .tl{display:inline}}
+
+/* the drawing bar: one row; its words fold away as it narrows (the icons and tooltips stay), the units move to the scale window */
+#cbar{container:cbar/inline-size}
+html[data-look] body #cbar{flex-wrap:nowrap;overflow-x:clip;gap:6px 10px;padding-top:2px;padding-bottom:2px;min-height:0}
+html[data-look] body #cbar .btn.sm{height:24px;padding-top:0;padding-bottom:0;display:inline-flex;align-items:center;gap:4px}
+#cbar .btn .ic{width:15px;height:15px}
+#cbar .btn .ic.ch{width:10px;height:10px}
+#cbar #pageSel{height:24px;min-width:80px;flex:0 1 auto;padding-top:0;padding-bottom:0}
+#cbar .cgrp:first-child{flex:0 1 auto;min-width:0}
+#cbar .chip{height:24px;box-sizing:border-box;padding-top:0;padding-bottom:0}
+#cbar #scaleChip{flex:0 1 auto;min-width:60px;overflow:hidden}
+#cbar #scaleChip > span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#cbar #bSplit{gap:1px}
+@container cbar (max-width:1120px){#cbar .cbi .cbl{display:none}#cbar .cbi{padding-left:6px;padding-right:6px}}
+@container cbar (max-width:960px){#cbar #unitChip{display:none!important}}
+@container cbar (max-width:800px){#cbar #pageSel{max-width:150px}#cbar #scaleChip{max-width:200px}#cbar #bView .cbl{display:none}}
+@container cbar (max-width:640px){#cbar #pageSel{max-width:110px}#cbar #zoomPct{width:36px}#cbar #bZw{display:none}}
+
+/* the side panels' headers: one line */
+html[data-look] body .panel.right .ph{flex-wrap:nowrap;padding:5px 8px;gap:6px}
+html[data-look] body .panel.right .ph .seg{flex:none}
+html[data-look] body .panel.right .ph .ds{flex:1 1 0;min-width:0;text-align:right}
+body.rpn .panel.right .ph{gap:3px;padding-left:6px;padding-right:4px}
+body.rpn .panel.right .ph .seg .btn{padding:3px 6px;font-size:11px}
+body.rpn .panel.right .ph .hidebtn{padding:0 2px}
+html[data-look] body .panel:not(.right) .ph{flex-wrap:nowrap;padding-top:5px;padding-bottom:5px}
+body.lpn .panel:not(.right) .ph{gap:3px;padding-left:6px;padding-right:4px}
+body.lpn .panel:not(.right) .ph .seg .btn{padding:3px 5px}
+body.lpn .panel:not(.right) .ph #bNewCond{padding:3px 7px}
+body.lpn .panel:not(.right) .ph .hidebtn{padding:0 2px}
+body.lpn2 .panel:not(.right) .ph{gap:1px;padding-left:4px;padding-right:3px}
+body.lpn2 .panel:not(.right) .ph .seg .btn{padding:3px 3px;font-size:10.5px}
+body.lpn2 .panel:not(.right) .ph #bCols{display:none}   /* (Custom columns: also in the condition's menu, Settings and Ctrl+K) */
+body.lpn .panel:not(.right) .ph #bNewCond .nl,body.rpn #rFoot .nl{display:none}
+body.rpn #rFoot{flex-wrap:nowrap;gap:5px;padding:6px 8px}
+body.rpn #rFoot .btn{padding:4px 8px}
+/* the scale warning: one line a message, its Verify beside it; the whole sentence on hover, or click it */
+html[data-look] body .warnbar{padding:2px 8px;line-height:1.35}
+.warnbar .wbl{display:flex;align-items:center;gap:6px;min-height:22px;cursor:pointer}
+.warnbar .wbl + .wbl{border-top:1px dashed rgba(180,130,20,.35)}
+.warnbar .wbt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.warnbar .wbl.open .wbt{white-space:normal}
+.warnbar .wbl .btn{flex:none;padding:1px 8px;font-size:11px}
+
+/* the status bar: one line under the whole window — command line, position, what is under the pointer, the hint (cut to its room,
+   whole on hover), then the drawing aids (Ortho, Polar, Cross-hair, Snap ▾) and the takeoff agent's Ask box */
+#sBar{flex:none;display:flex;align-items:stretch;overflow-x:clip;height:26px;box-sizing:border-box;border-top:1px solid var(--line);background:#fff;position:relative;z-index:8;contain:layout style}
+html[data-look="pro"] #sBar{border-top-color:var(--edge);background:#f9fafb}
+html[data-look="colour"] #sBar{border-top-color:#e2e8f0;background:#f8fafc}
+html[data-look] body #sBar .status{flex:1 1 0;min-width:0;min-height:0;height:auto;display:flex;flex-wrap:nowrap;align-items:center;gap:12px;padding:0 4px 0 10px;border-top:0;white-space:nowrap}
+#sBar .status > span{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#sBar .status > .cmdwrap{flex:none;overflow:visible}
+#sBar .status #stPos{flex:none}
+#sBar .status #stType{max-width:min(340px,30%)}
+#sBar .status #stSnap:empty,#sBar .status #stMeas:empty,#sBar .status #stType:empty{display:none}
+#sBar .status .hint{flex:1 1 0;margin-left:0;min-width:30px}
+#sBar #cmdLine{height:20px}
+#sBar .sttg{display:flex;align-items:center;gap:1px;flex:none;margin-left:auto;position:relative;padding-left:6px;border-left:1px solid var(--line)}
+html[data-look] body #sBar .sttg .tool{height:20px;padding:0 4px;border-color:transparent;background:transparent;border-radius:4px;gap:3px;font-size:11px;box-shadow:none;margin:0}
+#sBar .sttg .tool .ic{width:15px;height:15px}
+html body #sBar .sttg :is(.tool,.tg) .tl{display:none}
+html[data-look] body #sBar .sttg .tool:hover:not(.on){background:rgba(15,41,66,.07)}
+html[data-look] body #sBar .sttg .tool.on{background:#e8f0ff;border-color:#93b4f0;color:#1d4ed8}
+#sBar .sttg .tg{height:20px;padding:0 4px;gap:3px;font-size:11px}
+#sBar .sttg .tg input{margin:0}
+#sBar #snapPop{top:auto;bottom:calc(100% + 5px);right:0}
+@media (min-width:1800px){html body #sBar .sttg :is(.tool,.tg) .tl{display:inline}}
+html[data-look] body #sBar .agentbar{flex:0 0 clamp(240px,30vw,440px);min-width:0;flex-wrap:nowrap;gap:6px;padding:0 6px 0 8px;border-top:0;border-left:1px solid var(--line)}
+#sBar .agentbar .abi .ic{width:15px;height:15px}
+html[data-look] body #sBar .agentbar input{flex:1 1 auto;min-width:0;height:20px;padding:0 10px;font-size:11.5px;border-radius:10px}
+html[data-look] body #sBar .agentbar .btn.pri{width:20px;height:20px;font-size:10px;line-height:1;flex:none}
+#sBar .agentbar .agStop{height:20px;padding:0 6px;flex:none}
+#sBar .agentbar .agch{display:none}
+@media (min-width:1800px){html[data-look] body #sBar .agentbar{flex-basis:clamp(440px,40vw,780px)}#sBar .agentbar .agch{display:flex;flex-wrap:nowrap;gap:4px}#sBar .agentbar .agch .btn{height:20px;padding:0 7px;font-size:11px}}
+html[data-look] body.pc-ui-status-off #sBar .agentbar{flex:1 1 auto;border-left:0}
+body.pc-ui-status-off.pc-ui-agent-off #sBar{display:none}
+
+/* below 1280 px the side panels are drawers over the drawing: closed until opened by the edge buttons ⟩ ⟨ (or anything that shows a
+   panel), closed again by the drawing, the ribbon or a bar */
+body.pdrw .app{position:relative}
+body.pdrw .app > aside.panel{position:absolute;top:0;bottom:0;z-index:9;max-width:80vw;box-shadow:0 10px 32px rgba(15,41,66,.3)}
+body.pdrw .app > aside.panel:not(.right){left:0}
+body.pdrw .app > aside.panel.right{right:0}
+body.pdrw .openp{padding:16px 4px;font-size:14px}
+/* the software zoomed (A+): a bar that no longer fits wraps rather than hide its end (Select, Pan, A−, Ortho, Snap stay in reach) */
+html.uiz[data-look] body #tools .rtabs{flex-wrap:wrap;height:auto;min-height:30px;overflow-x:visible}
+html.uiz[data-look] body #cbar{flex-wrap:wrap;overflow-x:visible}
+html.uiz #sBar{flex-wrap:wrap;height:auto;min-height:26px}
+html.uiz[data-look] body #sBar .status{flex:1 1 auto;flex-wrap:wrap}
+}
+/* a phone: the status bar wraps under the page, the Ask box on its own line */
+@media (max-width:860px){
+#sBar{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);background:#fff}
+#sBar .status{flex:1 1 100%;min-width:0}
+#sBar .sttg{display:inline-flex;align-items:center;gap:2px;position:relative}
+#sBar #snapPop{top:auto;bottom:calc(100% + 5px);right:0}
+#sBar .agentbar{flex:1 1 100%;flex-wrap:nowrap}
+#sBar .agentbar input{min-width:0}
+}
+</style>
 </head>
 <body>
 <header>
@@ -1328,16 +1520,10 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
         <button class="tool tsm" id="bDel" title="Delete the selected measurement, count point or markup (Delete)" disabled><svg class="ic"><use href="#i-trash"/></svg><span class="tl">Delete</span></button>
         <span class="rsel"><button class="tool tsm" data-tool="select" title="Select / edit (V): click, or drag a box — left→right selects what is wholly inside, right→left what it touches. Drag a selected object to move it, Ctrl+drag to copy. Right-click for more."><svg class="ic"><use href="#i-select"/></svg><span class="tl">Select</span> <kbd>V</kbd></button><button class="tool tsm" data-tool="cadsel" title="Select AutoCAD objects (Shift+V) — on a DWG / DXF: click an object, Shift+click adds or takes out, drag a box (left→right: wholly inside, right→left: touching), Ctrl+A all. Then take off, count, select similar, quick select, layer off or isolate."><svg class="ic"><use href="#i-cadsel"/></svg><span class="tl">CAD pick</span></button><button class="tool tsm" data-tool="match" title="Match properties: select an object first, then start Match, or start Match and click a source. Click compatible targets to apply its condition, colour, label and takeoff properties; geometry stays unchanged. Press Esc to finish."><svg class="ic"><use href="#i-match"/></svg><span class="tl">Match</span></button><button class="tool tsm" data-tool="lasso" title="Lasso select (Shift+O): drag a free shape round the objects"><svg class="ic"><use href="#i-lasso"/></svg><span class="tl">Lasso</span></button><button class="tool tsm" data-tool="pan" title="Pan (H or hold Space)"><svg class="ic"><use href="#i-pan"/></svg><span class="tl">Pan</span> <kbd>H</kbd></button></span>
         <span class="uizw" role="group" aria-label="Interface size"><button class="tool tsm" id="bTZo" title="Interface size — smaller: the ribbon, the panels and the bars, as Ctrl + mouse wheel over them (the drawing keeps its own zoom). Shift+click: back to 100 %"><svg class="ic"><use href="#i-uiminus"/></svg><span class="tl">UI &ndash;</span></button><button class="tool tsm" id="bTZr" title="Interface size — the software at 100 %; click: back to 100 % (the drawing keeps its own zoom)"><span class="uizp" id="uiZPct">100 %</span></button><button class="tool tsm" id="bTZi" title="Interface size — bigger: the ribbon, the panels and the bars, as Ctrl + mouse wheel over them (the drawing keeps its own zoom). Shift+click: back to 100 %"><svg class="ic"><use href="#i-uiplus"/></svg><span class="tl">UI +</span></button></span>
-        <button class="tool tsm tgl" id="bOrtho" title="Ortho (F8): every point goes straight across or up / down from the last one. Holding Shift does the same for one click."><svg class="ic"><use href="#i-ortho"/></svg><span class="tl">Ortho</span></button>
-        <button class="tool tsm tgl" id="bPolar" title="Polar (F10): a point near a 15° direction from the last one (0°, 15°, 30°…) is pulled onto it. Object snap wins when it is close enough."><svg class="ic"><use href="#i-polar"/></svg><span class="tl">Polar</span></button>
-        <button class="tool tsm tgl" id="bXh" title="Cross-hair (Shift+C): hair-lines right across the whole window through the pointer (or the snap point), as AutoCAD with the cursor at 100%"><svg class="ic"><use href="#i-xh"/></svg><span class="tl">Cross-hair</span></button>
-        <label class="tg" id="snapLbl" title="Snap to drawing lines (S)"><input type="checkbox" id="snapOn" checked> <svg class="ic"><use href="#i-snap"/></svg> <span class="tl">Snap</span></label>
-        <button class="tool tsm" id="bSnapSet" title="Object snaps: endpoint, midpoint, intersection, perpendicular, nearest" aria-haspopup="true"><svg class="ic ch"><use href="#i-chev"/></svg></button>
         <button class="tool tsm" id="bRibbon" title="Collapse / expand the ribbon for a bigger drawing area (double-click a tab does the same)"><svg class="ic ch"><use href="#i-chev"/></svg><span class="tl">Ribbon</span></button>
         <button class="tool tsm" id="bCustTb" title="Customize toolbar: choose which tabs and tools are shown, icons only, reset"><svg class="ic"><use href="#i-custom"/></svg><span class="tl">Customize</span></button>
         <button class="tool tsm" id="bKeys" title="Keyboard &amp; mouse shortcuts (?)"><svg class="ic"><use href="#i-keys"/></svg><span class="tl">Keys</span></button>
         </span>
-        <div id="snapPop" aria-label="Object snaps"></div>
       </div>
       <div class="rrow">
       <div class="rpanel" data-rp="file" hidden>
@@ -1595,7 +1781,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
 <div class="app" id="app">
   <aside class="panel">
     <div class="rz" id="rzL" title="Drag to resize"></div>
-    <div class="ph"><span class="seg"><button class="btn sm on" id="tCond">Conditions</button><button class="btn sm" id="tPages" title="Every sheet in the project: search by number or title, filter, tick, edit sheet info, run OCR, and open a page">Pages</button><button class="btn sm" id="tLay">Layers</button></span><span style="flex:1"></span><button class="btn sm pri" id="bNewCond">+ New</button><button class="hidebtn" id="bCols" title="Custom columns — your own figures per condition by formula (Tiles = Q / 4 * 1.05)"><i>f</i>x</button><button class="hidebtn" id="bPanL" title="Left panel settings: tabs, sections, width, layouts">&#9881;</button><button class="hidebtn" id="hideL" title="Hide this panel">&#10216;</button></div>
+    <div class="ph"><span class="seg"><button class="btn sm on" id="tCond">Conditions</button><button class="btn sm" id="tPages" title="Every sheet in the project: search by number or title, filter, tick, edit sheet info, run OCR, and open a page">Pages</button><button class="btn sm" id="tLay">Layers</button></span><span style="flex:1"></span><button class="btn sm pri" id="bNewCond" title="New condition" aria-label="New condition">+<span class="nl"> New</span></button><button class="hidebtn" id="bCols" title="Custom columns — your own figures per condition by formula (Tiles = Q / 4 * 1.05)"><i>f</i>x</button><button class="hidebtn" id="bPanL" title="Left panel settings: tabs, sections, width, layouts">&#9881;</button><button class="hidebtn" id="hideL" title="Hide this panel">&#10216;</button></div>
     <div class="cfil" id="condFilter"><input type="search" id="condQ" placeholder="Filter conditions" aria-label="Filter conditions"><div class="ctypes" id="condTypes"></div></div>
     <div class="pb" id="condList"></div>
     <div class="pb" id="layerList" style="display:none"></div>
@@ -1614,8 +1800,8 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
   </aside>
 
   <section class="stagewrap">
-    <button class="openp" id="openL" style="display:none" title="Show the conditions panel">&#10217;</button>
-    <button class="openp" id="openR" style="display:none" title="Show the measurement sheet">&#10216;</button>
+    <button class="openp" id="openL" style="display:none" title="Show the conditions panel" aria-label="Show the conditions panel">&#10217;</button>
+    <button class="openp" id="openR" style="display:none" title="Show the measurement sheet" aria-label="Show the measurement sheet">&#10216;</button>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
       <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.8L10.5 19z"/></symbol>
       <symbol id="i-cadsel" viewBox="0 0 24 24"><path d="M3 3h7M3 3v7M21 21h-7M21 21v-7M10 9l9 5-4 1-2 4z"/></symbol>
@@ -1792,20 +1978,21 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
       <symbol id="i-feedback" viewBox="0 0 24 24"><path d="M4.5 4h15A1.5 1.5 0 0 1 21 5.5v10a1.5 1.5 0 0 1-1.5 1.5H12l-5 4v-4H4.5A1.5 1.5 0 0 1 3 15.5v-10A1.5 1.5 0 0 1 4.5 4z"/><path d="M7.5 9h9M7.5 12.5h6"/></symbol>
       <symbol id="i-modepdf" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><rect x="3" y="12" width="13" height="6.5" rx="1.2" fill="currentColor" stroke="none"/></symbol>
       <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.2c.9-3.7 3.8-5.9 7.2-5.9s6.3 2.2 7.2 5.9"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6h.01"/></symbol>
       <symbol id="i-modecad" viewBox="0 0 24 24"><path d="M4 20V4.5L19.5 20z"/><path d="M8 16v-3.5l3.5 3.5z"/><path d="M4 8h2M4 12h2"/></symbol>
     </defs></svg>
     <div class="cbar" id="cbar">
       <div class="cgrp"><button class="btn sm" id="bPrev" title="Previous page (PgUp)">&lsaquo;</button>
         <select id="pageSel" aria-label="Page"></select>
         <button class="btn sm" id="bNext" title="Next page (PgDn)">&rsaquo;</button>
-        <button class="btn sm" id="bSheet" title="Sheet info: sheet no., title, revision, building and floor of this page">&#9432; Sheet</button></div>
+        <button class="btn sm cbi" id="bSheet" title="Sheet info: sheet no., title, revision, building and floor of this page" aria-label="Sheet info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span class="cbl">Sheet</span></button></div>
       <div class="cgrp"><button class="btn sm" id="bZo" title="Zoom out (-)">&minus;</button>
         <span id="zoomPct">—</span>
         <button class="btn sm" id="bZi" title="Zoom in (+)">+</button>
         <button class="btn sm" id="bFit" title="Fit page (F)">Fit</button>
         <button class="btn sm" id="bZw" title="Zoom window (Z) — drag a box round the part to see">&#11034;</button></div>
       <div class="cgrp">
-  <div class="vieww"><button class="btn sm" id="bView" title="View: the same switches as the View tab, in the same order — fit width, full screen, markups, dimensions, labels, cut-outs, legend, minimap, dimmer, background, faint lines, line weights, monochrome, PDF B/W, the PDF's layers" aria-haspopup="true" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg>View<span class="vdot" title="Something is switched off or dimmed"></span><svg class="ic ch" aria-hidden="true"><use href="#i-chev"/></svg></button>
+  <div class="vieww"><button class="btn sm" id="bView" title="View: the same switches as the View tab, in the same order — fit width, full screen, markups, dimensions, labels, cut-outs, legend, minimap, dimmer, background, faint lines, line weights, monochrome, PDF B/W, the PDF's layers" aria-haspopup="true" aria-expanded="false" aria-label="View"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg><span class="cbl">View</span><span class="vdot" title="Something is switched off or dimmed"></span><svg class="ic ch" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <div id="viewPop" aria-label="View">
       <span class="vh">Zoom</span>
       <button class="btn sm vbt" id="bFitW" title="Fit the page width to the window (Shift+F)"><svg class="ic" aria-hidden="true"><use href="#i-fitwidth"/></svg>Fit width <kbd>Shift</kbd>+<kbd>F</kbd></button>
@@ -1826,7 +2013,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
       <button class="btn sm tg2 vbt" id="bPdfBw" title="PDF-style black and white — white working area with all CAD lines black"><svg class="ic" aria-hidden="true"><use href="#i-pagebw"/></svg>PDF B/W</button>
       <button class="btn sm vbt" id="bLayers" title="The PDF's own CAD layers: switch them on / off to clean the drawing"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>PDF layers…</button>
     </div></div>
-  <div class="splitw"><button class="btn sm" id="bSplit" title="Split window (Ctrl+\): the drawing in two windows with their own zoom, or two projects side by side · F6 switches window" aria-haspopup="true" aria-expanded="false" aria-label="Split window">&#9707;&#9662;</button>
+  <div class="splitw"><button class="btn sm" id="bSplit" title="Split window (Ctrl+\): the drawing in two windows with their own zoom, or two projects side by side · F6 switches window" aria-haspopup="true" aria-expanded="false" aria-label="Split window"><svg class="ic" aria-hidden="true"><use href="#i-splitv"/></svg><svg class="ic ch" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <div id="splitPop" aria-label="Split window">
       <span class="vh">Windows</span>
       <span class="seg"><button class="btn sm tg2" id="spV" title="Two windows side by side">&#9707; Side by side</button><button class="btn sm tg2" id="spH" title="Two windows one above the other">&#9708; Stacked</button></span>
@@ -1842,8 +2029,8 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
       <button class="btn sm dng" id="spClose" title="Back to one window — the one you are working in stays">Close split</button>
     </div></div></div>
       <div class="sp"></div>
-      <button class="btn sm" id="bCompare" title="Overlay another revision in colour to see what changed">&#9681; Compare</button>
-      <button class="btn sm" id="bTypical" title="Copy this page's takeoff to other pages (typical floors)">&#10697; Typical</button>
+      <button class="btn sm cbi" id="bCompare" title="Compare — overlay another revision in colour to see what changed" aria-label="Compare"><svg class="ic" aria-hidden="true"><use href="#i-compare"/></svg><span class="cbl">Compare</span></button>
+      <button class="btn sm cbi" id="bTypical" title="Typical — copy this page's takeoff to other pages (typical floors)" aria-label="Typical"><svg class="ic" aria-hidden="true"><use href="#i-typical"/></svg><span class="cbl">Typical</span></button>
       <span class="chip bad" id="scaleChip" title="Page scale — click to set or check"><i></i><span>Scale not set</span></span>
       <span class="chip" id="unitChip" title="Units of every figure — click to change: feet (ft, Sft, cft) ↔ metres (m, m², m³). Kept in feet underneath, so nothing changes but how it reads" style="display:none"><span>ft · Sft · cft</span></span>
     </div>
@@ -1862,20 +2049,32 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
     </div>
     </div></div>
     <div id="mkList" class="mkl" style="display:none" aria-label="Markups list"></div>
-    <div class="status" id="status"><span class="cmdwrap"><label for="cmdLine">Command:</label><input type="text" id="cmdLine" autocomplete="off" spellcheck="false" placeholder="l, tr, f 0.5, ro 37, pol 8, qs… Enter" title="Command line — type an AutoCAD alias or a command's name and Enter (Enter alone repeats the last one, ↑ ↓ history, Esc leaves). Press : on the drawing to type here."><span class="cmdsay" id="cmdSay"></span></span><span id="stPos">—</span><span id="stSnap"></span><span id="stType" style="cursor:pointer;color:var(--navy);font-weight:600" role="button" tabindex="0"></span><span id="stMeas"></span><span class="hint" id="stHint"></span></div>
   </section>
 
   <aside class="panel right">
     <div class="rz" id="rzR" title="Drag to resize"></div>
     <div class="warnbar" id="warnbar"></div>
-    <div class="ph"><h3>Measurement sheet</h3><span class="seg"><button class="btn sm on" id="vSheet">Sheet</button><button class="btn sm" id="vBill">Bill</button><button class="btn sm" id="vMat" title="Materials of the takeoff by floor, page, measurement or condition">Material</button><button class="btn sm" id="vWb" title="Workbook — the bill as an estimating workbook (as CostX): sections, live-linked quantities, rates from Rate Analysis or build-ups, markups, revisions, Excel">Workbook</button></span><span class="ds" id="shInfo" style="font-size:10.5px;color:var(--muted)"></span><button class="hidebtn" id="bPanR" title="Right panel settings: tabs, sections, width, layouts">&#9881;</button><button class="hidebtn" id="hideR" title="Hide this panel">&#10217;</button></div>
+    <div class="ph"><h3 class="srh">Measurement sheet</h3><span class="seg"><button class="btn sm on" id="vSheet">Sheet</button><button class="btn sm" id="vBill">Bill</button><button class="btn sm" id="vMat" title="Materials of the takeoff by floor, page, measurement or condition">Material</button><button class="btn sm" id="vWb" title="Workbook — the bill as an estimating workbook (as CostX): sections, live-linked quantities, rates from Rate Analysis or build-ups, markups, revisions, Excel">Workbook</button></span><span class="ds" id="shInfo" style="font-size:10.5px;color:var(--muted)"></span><button class="hidebtn" id="bPanR" title="Right panel settings: tabs, sections, width, layouts">&#9881;</button><button class="hidebtn" id="hideR" title="Hide this panel">&#10217;</button></div>
     <div id="shBar"><input type="search" id="shQ" placeholder="Search the sheet — room, item, BOQ, page…" aria-label="Search the measurement sheet"><select id="shSort" aria-label="Sort the measurements" title="Order of the measurements inside each condition (the totals do not change)"><option value="order">Drawing order</option><option value="page">By page</option><option value="qty">Largest first</option><option value="name">Name A–Z</option></select></div>
     <div id="qaBar"></div>
     <div class="pb" id="sheet"></div>
     <div class="pb" id="bill" style="display:none"></div>
     <div class="pb" id="matv" style="display:none"></div>
-    <div class="rfoot" id="rFoot"><button class="btn" data-rvf="prev">&larr; Prev</button><button class="btn" data-rvf="next">Next unchecked &rarr;</button><span class="sp"></span><button class="btn pri" data-rvf="checkpage">&#10003; Check this page</button></div>
+    <div class="rfoot" id="rFoot"><button class="btn" data-rvf="prev">&larr; Prev</button><button class="btn" data-rvf="next" title="Next unchecked measurement">Next<span class="nl"> unchecked</span> &rarr;</button><span class="sp"></span><button class="btn pri" data-rvf="checkpage" title="Check this page">&#10003; Check<span class="nl"> this page</span></button></div>
   </aside>
+</div>
+<div class="sbar" id="sBar">
+  <div class="status" id="status"><span class="cmdwrap"><label for="cmdLine">Command:</label><input type="text" id="cmdLine" autocomplete="off" spellcheck="false" placeholder="l, tr, f 0.5, ro 37, pol 8, qs… Enter" title="Command line — type an AutoCAD alias or a command's name and Enter (Enter alone repeats the last one, ↑ ↓ history, Esc leaves). Press : on the drawing to type here."><span class="cmdsay" id="cmdSay"></span></span><span id="stPos">—</span><span id="stSnap"></span><span id="stType" style="cursor:pointer;color:var(--navy);font-weight:600" role="button" tabindex="0"></span><span id="stMeas"></span><span class="hint" id="stHint"></span>
+      <div class="sttg" id="stTools" role="group" aria-label="Drawing aids">
+        <button class="tool tsm tgl" id="bOrtho" title="Ortho (F8): every point goes straight across or up / down from the last one. Holding Shift does the same for one click."><svg class="ic"><use href="#i-ortho"/></svg><span class="tl">Ortho</span></button>
+        <button class="tool tsm tgl" id="bPolar" title="Polar (F10): a point near a 15° direction from the last one (0°, 15°, 30°…) is pulled onto it. Object snap wins when it is close enough."><svg class="ic"><use href="#i-polar"/></svg><span class="tl">Polar</span></button>
+        <button class="tool tsm tgl" id="bXh" title="Cross-hair (Shift+C): hair-lines right across the whole window through the pointer (or the snap point), as AutoCAD with the cursor at 100%"><svg class="ic"><use href="#i-xh"/></svg><span class="tl">Cross-hair</span></button>
+        <label class="tg" id="snapLbl" title="Snap to drawing lines (S)"><input type="checkbox" id="snapOn" checked> <svg class="ic"><use href="#i-snap"/></svg> <span class="tl">Snap</span></label>
+        <button class="tool tsm" id="bSnapSet" title="Object snaps: endpoint, midpoint, intersection, perpendicular, nearest" aria-haspopup="true"><svg class="ic ch"><use href="#i-chev"/></svg></button>
+        <div id="snapPop" aria-label="Object snaps"></div>
+      </div></div>
+  <div id="agentBar" class="agentbar"><span class="abi" aria-hidden="true"><svg class="ic"><use href="#i-agent"/></svg></span><input type="text" id="agIn" placeholder="Ask the takeoff agent — e.g. measure every bedroom, or: the lounge outline is wrong, redo it" autocomplete="off" aria-label="Ask the takeoff agent"><button class="btn sm pri" id="agGo" title="Send to the takeoff agent (needs the Claude API key; the free agents on the right need none)">&#10148;</button><button class="btn sm dng agStop" type="button" style="display:none" title="Stop the agent (Esc) — it stops after the room or page it is on; what it did so far stays (Ctrl+Z takes it back)">■ Stop</button>
+    <span class="agch"><button class="btn sm" data-agx="agFull" title="Full takeoff — free, no API key">&#9889; Full takeoff</button><button class="btn sm" data-agx="agRooms" title="Rooms — auto-trace every named room">&#127968; Rooms</button><button class="btn sm" data-agx="agTags" title="Doors / windows — every tag on the page">&#128682; Doors / windows</button><button class="btn sm" data-agx="agFin" title="Finishes — plaster, paint, skirting, ceiling">&#127912; Finishes</button><button class="btn sm" data-agx="agCheck" title="Check — rooms not measured, double counts, tags not counted">&#9989; Check</button></span></div>
 </div>
 
 <div id="start"><div class="wrap">
@@ -1904,13 +2103,11 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
     <div class="aib"><span class="small">Free agents — no API key, no cost:</span><button class="btn sm pri" id="agFull" title="Full takeoff (free, no API key): rooms, walls, doors / windows and finishes in one run — this page, every page of the PDF or the whole project; one Ctrl+Z takes it back">&#9889; Full takeoff</button><button class="btn sm pri" id="agRooms" title="Rooms agent (free, instant): auto-trace every room named on this page and check it against its written size">&#127968; Rooms</button><button class="btn sm pri" id="agUnit" title="Apartment agent (free): every room of one apartment by its number, e.g. 107, with the apartment total">&#127970; Apartment</button><button class="btn sm pri" id="agWalls" title="Walls agent (free, instant): find walls from their two parallel face lines and mark them on the centre line">&#129521; Walls</button><button class="btn sm" id="agBeams" title="Beams agent (free, instant): every beam's centre line from its two edge lines — face to face of columns, walls and beams, one line a span, by width, with its beam mark">&#127959; Beams</button><button class="btn sm" id="agSlabs" title="Slab agent (free, instant): every slab's outline on the outer face of its beams, columns and walls, with its duct boxes, lift shafts, stair openings and voids deducted">&#9638; Slabs</button><button class="btn sm" id="agBlock" title="Block masonry (free, instant): every 4&quot; and 8&quot; wall by block — 4&quot;x8&quot;x12&quot;, 8&quot;x8&quot;x12&quot; internal, 8&quot;x8&quot;x16&quot; external — with door, window and beam deductions and the number of blocks">&#129521; Block masonry</button><button class="btn sm pri" id="agTags" title="Doors / windows agent (free): every door, window and ventilator tag (D1, D-1, DR-01, DOOR 1, SD2, W1, WN-2, KW1, V1 …) on this page, this PDF or the whole project — schedule tables read for sizes and checked against the count; optional door-swing count">&#128682; Doors / windows</button><button class="btn sm pri" id="agFin" title="Finishes agent (free): each room's wall plaster / paint as Nos × L × H with every door and window its own deduction row, skirting less doors, ceiling">&#127912; Finishes</button><button class="btn sm pri" id="agCheck" title="Checker (free): rooms not measured, areas measured twice, double counts, tags not counted, counts against the schedule — each with Show / Fix">&#9989; Check</button><button class="btn sm" id="aiDetails" title="Read this page's text — rooms, sizes, tags, levels — and list tasks">&#128203; Details</button></div>
     <div class="aib"><span class="small">Claude.ai chat:</span><button class="btn sm" id="aiCopy" title="Copy the view and instructions for your own Claude.ai chat — no API key">Copy for Claude</button><button class="btn sm" id="aiImport" title="Paste Claude.ai's reply to draw the measurements">&#8615; Import from Claude</button></div></div>
 </aside>
-<div id="agentBar" class="agentbar"><span class="abi" aria-hidden="true"><svg class="ic"><use href="#i-agent"/></svg></span><input type="text" id="agIn" placeholder="Ask the takeoff agent — e.g. measure every bedroom, or: the lounge outline is wrong, redo it" autocomplete="off" aria-label="Ask the takeoff agent"><button class="btn sm pri" id="agGo" title="Send to the takeoff agent (needs the Claude API key; the free agents on the right need none)">&#10148;</button><button class="btn sm dng agStop" type="button" style="display:none" title="Stop the agent (Esc) — it stops after the room or page it is on; what it did so far stays (Ctrl+Z takes it back)">■ Stop</button>
-  <span class="agch"><button class="btn sm" data-agx="agFull" title="Full takeoff — free, no API key">&#9889; Full takeoff</button><button class="btn sm" data-agx="agRooms" title="Rooms — auto-trace every named room">&#127968; Rooms</button><button class="btn sm" data-agx="agTags" title="Doors / windows — every tag on the page">&#128682; Doors / windows</button><button class="btn sm" data-agx="agFin" title="Finishes — plaster, paint, skirting, ceiling">&#127912; Finishes</button><button class="btn sm" data-agx="agCheck" title="Check — rooms not measured, double counts, tags not counted">&#9989; Check</button></span></div>
 <div id="toast"></div>
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-02k"></script>
+<script type="module" src="takeoff.js?v=2026-12-02b"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with

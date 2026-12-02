@@ -1092,7 +1092,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tkqa-"));
     // calibrate on the 10'-0" scale bar (no snap on a scan: zoomed in on each end)
     const bar = [[FX.OX, FX.OY + 47.05 * 18], [FX.OX + 180, FX.OY + 47.05 * 18]];
     await page.keyboard.press("k");
-    for (const p of bar) { await T(([x, y]) => { const S = zdTakeoff.S, st = document.getElementById("stage"), s = 8; S.view = {s, tx: st.clientWidth / 2 - x * s, ty: st.clientHeight / 2 - y * s}; zdTakeoff.applyView(); }, p); await wait(120); await click(p[0], p[1]); }
+    for (const p of bar) { await T(([x, y]) => { const S = zdTakeoff.S, st = document.getElementById("stage"), s = 8; S.view = {s, tx: st.clientWidth / 2 - x * s, ty: st.clientHeight / 2 - y * s}; zdTakeoff.applyView(); zdTakeoff.renderHi(true); }, p);
+      // the click snaps to the scan's ink as drawn sharp at this zoom: wait for that drawing (else the picture of the view before is read, and the scale
+      // found depends on the size of the drawing area)
+      await page.waitForFunction(() => { const S = zdTakeoff.S, r = S.rendered; return !zdTakeoff.ACT.hiWait && r && Math.abs(r.s - S.view.s) < 1e-9 && Math.abs(r.tx - S.view.tx) < 0.5 && Math.abs(r.ty - S.view.ty) < 0.5; }, null, {timeout: 15000});
+      await click(p[0], p[1]); }
     await page.waitForSelector("#dlgLen"); await page.fill("#dlgLen", "10'-0\""); await page.click("#dlgOk"); await wait(200); await page.keyboard.press("f");
     calc("scan calibrated on its 10'-0\" bar (1/4\" = 18 pt per ft)", 18, await T(() => zdTakeoff.P.proj.scales[zdTakeoff.S.key].ptPerFt), 0.1, "pt / ft");
     const cf = await newCond("Floor area"); await T(id => { zdTakeoff.S.cond = id; zdTakeoff.setTool("auto"); }, cf);

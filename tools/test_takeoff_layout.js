@@ -226,13 +226,13 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   for (const look of ["pro", "colourful", "classic"]) {
     await T(l => zdTakeoff.setSave({look: l}), look); await wait(250);
     const r = await T(() => { const vis = e => e.offsetParent !== null && e.getBoundingClientRect().width > 0;
-      const tabs = [...document.querySelectorAll("#tools .rtab")].filter(vis).map(e => e.getBoundingClientRect()), tops = [...document.querySelectorAll("#topTools .tool, #snapLbl")].filter(vis).map(e => e.getBoundingClientRect());
+      const tabs = [...document.querySelectorAll("#tools .rtab")].filter(vis).map(e => e.getBoundingClientRect()), tops = [...document.querySelectorAll("#topTools .tool")].filter(vis).map(e => e.getBoundingClientRect());
       const all = tabs.concat(tops); const probe = document.createElement("i"); probe.style.background = "var(--blue)"; document.body.appendChild(probe); const blue = getComputedStyle(probe).backgroundColor; probe.remove();
       const ft = document.querySelector('#tools .rtab[data-rtab="file"]');
       return {n: tabs.length, spread: Math.round(Math.max(...all.map(b => b.top + b.height / 2)) - Math.min(...all.map(b => b.top + b.height / 2))), h: Math.round(document.querySelector(".rtabs").getBoundingClientRect().height),
         hdr: Math.round(document.querySelector("header").getBoundingClientRect().height), inbox: !!document.querySelector("#bChat .tl") && document.querySelector("#bChat .tl").offsetParent !== null, fileBg: getComputedStyle(ft).backgroundColor, blue}; });
     ok(r.n === 10 && r.spread <= 6 && r.h <= 44, look + ": the ten tabs and the top strip on one line (" + r.h + " px high)");
-    ok(r.inbox && (look !== "pro" || r.hdr < 60), look + ": Inbox keeps its name in the top bar" + (look === "pro" ? ", still one row" : " (two rows in this look, as before)") + " (" + r.hdr + " px high)");
+    ok(r.inbox && r.hdr < 46, look + ": Inbox keeps its name in the top bar, still one row (" + r.hdr + " px high)");
     if (look === "classic") ok(r.fileBg === r.blue, "classic: the File tab in Classic's own blue, the ribbon's accent there (" + r.fileBg + ")");
     if (look === "pro") await shot("tabs-1366");
   }
@@ -240,7 +240,7 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   const rowsBad = [], linesBad = [];
   for (const t of ["file", "mine", "takeoff", "auto", "modify", "markup", "review", "costing", "material", "view"]) {
     await ribTo(t);
-    const r = await T(t => { const pn = document.querySelector(`#tools .rpanel[data-rp="${t}"]`), B = [...pn.querySelectorAll(".tool")].filter(b => b.offsetParent);
+    const r = await T(t => { const pn = document.querySelector(`#tools .rpanel[data-rp="${t}"]`), B = [...pn.querySelectorAll(".tool")].filter(b => b.offsetParent && !b.classList.contains("rsm"));   // (a group the ribbon folded to small buttons stacks them three high: tests/test_takeoff_fit.js checks those)
       const rows = new Set(B.map(b => Math.round(b.getBoundingClientRect().top / 8))).size;
       const tall = B.map(b => b.querySelector(".tl")).filter(Boolean).filter(l => { const s = getComputedStyle(l), lh = parseFloat(s.fontSize) * 1.15; return l.getBoundingClientRect().height > lh * 2 + 2; }).map(l => l.textContent);
       const over = B.filter((b, i) => i && b.getBoundingClientRect().left < B[i - 1].getBoundingClientRect().right - 1 && Math.abs(b.getBoundingClientRect().top - B[i - 1].getBoundingClientRect().top) < 4).map(b => (b.querySelector(".tl") || {}).textContent);
