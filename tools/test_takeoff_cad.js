@@ -21,7 +21,9 @@
    drawing's LWDISPLAY says, LWT per drawing; text in its own font at AutoCAD's widths (Times New Roman, ROMANS, Swiss Condensed),
    a boxed MTEXT wrapping as AutoCAD's, a leader's own arrowhead from its dimension overrides (make_zd_text.lsp); the second DWG
    reader (ACadSharp as WebAssembly, takeoff/dwg) — the worker hands it the DWG through the page, it reads the drawing as LibreDWG
-   does, a drawing LibreDWG reads wrong is read again by it, whole, and its frame is gone afterwards. */
+   does, a drawing LibreDWG reads wrong is read again by it, whole, and its frame is gone afterwards; what the readers used to
+   lose — an arc length dimension by both readers and an arrayed block (MINSERT) by LibreDWG (make_zd_lost.lsp), a table saved by
+   AutoCAD 2018 (make_zd_table.lsp: read by the second reader, which places it), a raster image's and an OLE object's frame. */
 const path = require("path"), fs = require("fs"), os = require("os");
 let pw;
 try { pw = require("playwright"); } catch (e) { pw = require("/opt/node22/lib/node_modules/playwright"); }
@@ -402,6 +404,70 @@ const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 1e-6 : t);
     return {lib: pick(await C.cadRead(u8.slice(), "zd_test_2018.dwg")), net: pick(await C.cadRead(u8.slice(), "zd_test_2018.dwg", {reader: "acadsharp"}))}; }, fx("zd_test_2018.dwg"));
   ok(ed.lib.e && ed.net.e && ed.lib.e.every((v, i) => near(v, ed.net.e[i], 1e-6)), "the second reader's ellipse is LibreDWG's — centre, axis, ratio, start and end, not a full circle → " + JSON.stringify(ed));
   ok(ed.lib.mv > 0 && near(ed.net.mv, ed.lib.mv, 1e-6), "and its dimension measures as LibreDWG's (" + ed.net.mv + ")");
+
+  console.log("what the readers used to lose: arc length dimensions, tables, raster images, OLE objects, traces, regions, PDF underlays");
+  /* made by AutoCAD from make_zd_lost.lsp: an arc length dimension (DIMARC, 157.08") — LibreDWG's converter dropped it without a
+     word (53 in the Grande Palladium drawing, 59 in the JADE plans) and the second reader's was skipped: both draw it from its
+     block; a 10" square block inserted as an array (MINSERT: 2 rows 20" apart, 3 columns 30" apart, at 400,0) — LibreDWG dropped
+     those too (20 in the NSIT sections): six squares */
+  const lost = rd => T(async ([b64, rd]) => { const u8 = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), r = await zdTakeoff.cadWorker(u8.buffer, "zd_lost_2018.dwg", null, rd), pg = r.scene.pages[0], m = pg.map, k = 72 * m.uIn / m.den;
+    const di = pg.ents.findIndex(e => e.t === "DIMENSION"), ii = pg.ents.findIndex(e => e.t === "INSERT"); let np = 0; const sq = [];
+    for (let i = 0; i < pg.n; i++) { if (di >= 0 && pg.ent[i] === di) np++; if (ii >= 0 && pg.ent[i] === ii) sq.push([Math.round(m.x0 + (pg.bb[4 * i] - m.ox) / k), Math.round(m.y1 - (pg.bb[4 * i + 3] - m.oy) / k)]); }
+    return {rdr: r.scene.rdr, ents: r.scene.stats.ents, dims: pg.ents.filter(e => e.t === "DIMENSION").length, np, txt: pg.tS.filter(s => /157\.0/.test(s)), sq: sq.sort((a, b) => a[1] - b[1] || a[0] - b[0]), skipped: r.scene.stats.skipped}; }, [fx("zd_lost_2018.dwg"), rd]);
+  const ad1 = await lost(""), ad2 = await lost("acadsharp"), SQ = JSON.stringify([[400, 0], [430, 0], [460, 0], [400, 20], [430, 20], [460, 20]]);
+  ok(!ad1.rdr && ad1.ents === 3 && ad1.dims === 1 && ad1.np >= 5 && ad1.txt.length === 1, "LibreDWG: the arc length dimension is read and drawn from its block — its lines and its 157.08 text → " + JSON.stringify(ad1));
+  ok(JSON.stringify(ad1.sq) === SQ, "LibreDWG: the block inserted as an array (MINSERT), 2 rows x 3 columns: six squares where AutoCAD draws them → " + JSON.stringify(ad1.sq));
+  ok(ad2.rdr === "ACadSharp" && ad2.dims === 1 && ad2.np >= 5 && ad2.txt.length === 1 && JSON.stringify(ad2.sq) === SQ && !Object.keys(ad2.skipped).length, "the second reader: the same arc length dimension, drawn, not skipped, and the same six squares → " + JSON.stringify(ad2));
+  /* make_zd_table.lsp: a 2 x 2 table saved by AutoCAD 2018 at 300,0 (2 1/2" cells). LibreDWG reads its grid but not where it sits,
+     and ACadSharp's DXF writer leaves tables out: the drawing is read by the second reader, which hands the table over as an insert
+     of its own *T block — its grid drawn at 300..305 */
+  const tb = await T(async b64 => { const u8 = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), r = await zdTakeoff.cadWorker(u8.buffer, "zd_table_2018.dwg", null, ""), pg = r.scene.pages[0], m = pg.map, k = 72 * m.uIn / m.den, X = x => m.ox + (x - m.x0) * k;
+    let grid = 0; for (let i = 0; i < pg.n; i++) if (pg.bb[4 * i] >= X(299.9) && pg.bb[4 * i + 2] <= X(305.1)) grid++;
+    return {rdr: r.scene.rdr, grid, skipped: r.scene.stats.skipped}; }, fx("zd_table_2018.dwg"));
+  ok(tb.rdr === "ACadSharp" && tb.grid >= 6 && !tb.skipped.ACAD_TABLE, "a table saved by AutoCAD 2018 is read by the second reader, which places it: its grid drawn where AutoCAD has it → " + JSON.stringify(tb));
+  const tl = await T(async b64 => { const C = await import("./cad.js?v=zd-table-lib"), u8 = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const md = await C.cadRead(u8, "zd_table_2018.dwg", {net: () => Promise.reject(new Error("no second reader here"))}), sc = C.cadScene(md);
+    return {rdr: md.rdr || "", ents: sc.stats.ents, skipped: sc.stats.skipped}; }, fx("zd_table_2018.dwg"));
+  ok(!tl.rdr && tl.ents === 2 && tl.skipped.ACAD_TABLE === 1, "…and when the second reader cannot, LibreDWG's read is kept and the table is said to be not shown, not lost without a word → " + JSON.stringify(tl));
+  /* a raster image's picture is a file of its own, never in the DWG, and an OLE object (an Excel table pasted in) is not drawn: their
+     frames are, as AutoCAD draws an image it cannot find — 4 x 2 pixels of 10" at 0,-100 (40" x 20"); the same image clipped to a
+     triangle (pixel corners from the picture's top left) at 100,-100; an OLE frame 200,-60 to 260,-100 */
+  const img = (h, x, clip) => ["0", "IMAGE", "5", h, "8", "0", "100", "AcDbEntity", "100", "AcDbRasterImage", "90", "0", "10", x, "20", "-100", "30", "0", "11", "10", "21", "0", "31", "0", "12", "0", "22", "10", "32", "0",
+    "13", "4", "23", "2", "340", "0", "70", "7", "280", clip ? "1" : "0", "281", "50", "282", "50", "283", "0", ...(clip ? ["71", "2", "91", "3", "14", "-0.5", "24", "-0.5", "14", "3.5", "24", "-0.5", "14", "-0.5", "24", "1.5"] : ["71", "1", "91", "2", "14", "-0.5", "24", "-0.5", "14", "3.5", "24", "1.5"])];
+  const dxfImg = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1018", "9", "$INSUNITS", "70", "1", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES",
+    "0", "LINE", "5", "A0", "8", "0", "10", "0", "20", "0", "30", "0", "11", "300", "21", "0", "31", "0", ...img("A1", "0", false), ...img("A2", "100", true),
+    "0", "OLE2FRAME", "5", "A3", "8", "0", "100", "AcDbEntity", "100", "AcDbOle2Frame", "70", "2", "3", "Excel", "10", "200", "20", "-60", "30", "0", "11", "260", "21", "-100", "31", "0", "71", "2", "72", "0", "90", "0", "1", "OLE",
+    "0", "ENDSEC", "0", "EOF", ""].join("\n");
+  await page.setInputFiles("#fileIn", {name: "zd_images.dxf", mimeType: "application/dxf", buffer: Buffer.from(dxfImg, "utf8")});
+  await page.waitForFunction(() => { const Z = zdTakeoff, F = Z.P.proj.files.find(x => x.name === "zd_images.dxf"); return F && Z.S.fileId === F.id && Z.S.cadSc && Z.S.cadSc[F.id]; }, null, {timeout: 60000}); await wait(300);
+  const fr = await T(() => { const Z = zdTakeoff, F = Z.P.proj.files.find(x => x.name === "zd_images.dxf"), sc = Z.S.cadSc[F.id], pg = sc.pages[0], m = pg.map, k = 72 * m.uIn / m.den, out = {};
+    for (let i = 0; i < pg.n; i++) { const r = pg.ents[pg.ent[i]]; if (!r || !/IMAGE|OLE2FRAME/.test(r.t)) continue; const P = [];
+      for (let q = pg.q0[i]; q < pg.q0[i + 1]; q += 2) P.push([+(m.x0 + (pg.xy[q] - m.ox) / k).toFixed(2), +(m.y1 - (pg.xy[q + 1] - m.oy) / k).toFixed(2)]);
+      out[r.hd || r.h] = P; }
+    return {out, skipped: sc.stats.skipped}; });
+  const eqP = (P, Q) => P && P.length === Q.length && P.every((p, i) => near(p[0], Q[i][0], 0.05) && near(p[1], Q[i][1], 0.05));
+  ok(eqP(fr.out.A1, [[0, -80], [40, -80], [40, -100], [0, -100]]), "a raster image: its frame drawn, 40\" x 20\" at 0,-100 → " + JSON.stringify(fr.out.A1));
+  ok(eqP(fr.out.A2, [[100, -80], [140, -80], [100, -100]]), "a clipped image: its clip outline (a triangle), pixel corners from the picture's top left → " + JSON.stringify(fr.out.A2));
+  ok(eqP(fr.out.A3, [[200, -60], [260, -60], [260, -100], [200, -100]]), "an OLE object (an Excel table pasted in): its frame → " + JSON.stringify(fr.out.A3));
+  ok(fr.skipped["IMAGE picture (frame shown)"] === 2 && fr.skipped["OLE2FRAME content (frame shown)"] === 1, "…and their contents said to be not shown → " + JSON.stringify(fr.skipped));
+  /* make_zd_more.lsp: a TRACE (a filled band 100,0 to 140,20) and a REGION — neither reader had a case for a TRACE, and the first
+     dropped a region (as a PDF underlay, a 3D surface…) without a word: the band is drawn as the SOLID it is, the region said to be
+     not shown. The DXF reader passes over kinds it has no parser for — TRACE, PDFUNDERLAY: the same */
+  const mo = rd => T(async ([b64, rd]) => { const u8 = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), r = await zdTakeoff.cadWorker(u8.buffer, "zd_more_2018.dwg", null, rd), pg = r.scene.pages[0], m = pg.map, k = 72 * m.uIn / m.den;
+    const si = pg.ents.findIndex(e => e.t === "SOLID"), P = new Set();
+    for (let i = 0; i < pg.n; i++) if (si >= 0 && pg.ent[i] === si) for (let q = pg.q0[i]; q < pg.q0[i + 1]; q += 2) P.add(Math.round(m.x0 + (pg.xy[q] - m.ox) / k) + "," + Math.round(m.y1 - (pg.xy[q + 1] - m.oy) / k));
+    return {rdr: r.scene.rdr, ents: r.scene.stats.ents, P: [...P].sort(), skipped: r.scene.stats.skipped}; }, [fx("zd_more_2018.dwg"), rd]);
+  const mo1 = await mo(""), mo2 = await mo("acadsharp"), BAND = JSON.stringify(["100,0", "100,20", "140,0", "140,20"]);
+  ok(!mo1.rdr && JSON.stringify(mo1.P) === BAND && mo1.skipped.REGION === 1, "LibreDWG: a TRACE drawn as a filled band at 100..140 x 0..20, and the region said to be not shown → " + JSON.stringify(mo1));
+  ok(mo2.rdr === "ACadSharp" && JSON.stringify(mo2.P) === BAND, "the second reader: the same band → " + JSON.stringify(mo2));
+  const dxfMore = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1018", "9", "$INSUNITS", "70", "1", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES",
+    "0", "LINE", "5", "B0", "8", "0", "10", "0", "20", "0", "30", "0", "11", "300", "21", "0", "31", "0",
+    "0", "TRACE", "5", "B1", "8", "0", "100", "AcDbEntity", "100", "AcDbTrace", "10", "100", "20", "0", "30", "0", "11", "140", "21", "0", "31", "0", "12", "100", "22", "20", "32", "0", "13", "140", "23", "20", "33", "0",
+    "0", "PDFUNDERLAY", "5", "B2", "8", "0", "100", "AcDbEntity", "100", "AcDbUnderlayReference", "340", "0", "10", "200", "20", "0", "30", "0", "41", "1", "42", "1", "43", "1", "50", "0", "280", "2",
+    "0", "ENDSEC", "0", "EOF", ""].join("\r\n");
+  const dm = await T(async txt => { const C = await import("./cad.js?v=zd-more-dxf"), md = await C.cadRead(new TextEncoder().encode(txt), "zd_more.dxf"), sc = C.cadScene(md);
+    return {types: md.ents.map(e => e.t), skipped: sc.stats.skipped}; }, dxfMore);
+  ok(dm.types.includes("SOLID") && dm.skipped.PDFUNDERLAY === 1 && !dm.skipped.TRACE, "a DXF: the TRACE read as a band, the PDF underlay (its PDF is a file of its own) said to be not shown → " + JSON.stringify(dm));
 
   ok(!errors.length, "no page errors" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
   await browser.close();
