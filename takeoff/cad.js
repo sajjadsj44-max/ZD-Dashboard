@@ -12,7 +12,7 @@
    exact and needs no calibration. */
 const LDWG = "https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@0.7.14/dist/libredwg-web.js";
 const LDXF = "https://cdn.jsdelivr.net/npm/@mlightcad/dxf-json@1.2.8/dist/esm/bundle.mjs";
-export const CAD_VER = 13;         // the scene's version: a drawing stored by an older one is read again from its DWG / DXF (13: the second DWG reader leaves the paper-space layouts' objects unread — a drawing it ran out of memory on, kept as LibreDWG's partial read, is read again whole; 12: the second DWG reader's ellipses as ellipses, not full circles, and its dimensions' measured lengths; 11: a DWG LibreDWG read in part read again whole by the second DWG reader, ACadSharp; 10: each object's handle kept apart (hd) — a text's h is its height — for DWG compare; 9: justified text at a 0,0 point and backwards / upside-down text on its point; 8: lengths inside blocks stretched more one way measured as drawn; 7: text in its style's / \f font — Times for serif, condensed narrower — and LWDISPLAY; 6: the objects inside blocks, each its own record for CAD pick; 5: a multileader's text height from a DXF's CONTEXT_DATA 41; 4: a multileader's text at its own height, not scaled twice; MTEXT sized by its leading \H; 3: a dimension's or block's points on Defpoints go with its layer; 2: MTEXT centred in its box by \pxqc; text in a capitals-only font in capitals)
+export const CAD_VER = 14;         // the scene's version: a drawing stored by an older one is read again from its DWG / DXF (14: arc length dimensions drawn (the first DWG reader dropped them, the second skipped them); arrays of blocks (MINSERT) and traces drawn; objects no block holds left out; a raster image's and an OLE object's frame drawn; the second DWG reader's tables; kinds a reader cannot draw (regions, PDF underlays) named as not shown; 13: the second DWG reader leaves the paper-space layouts' objects unread — a drawing it ran out of memory on, kept as LibreDWG's partial read, is read again whole; 12: the second DWG reader's ellipses as ellipses, not full circles, and its dimensions' measured lengths; 11: a DWG LibreDWG read in part read again whole by the second DWG reader, ACadSharp; 10: each object's handle kept apart (hd) — a text's h is its height — for DWG compare; 9: justified text at a 0,0 point and backwards / upside-down text on its point; 8: lengths inside blocks stretched more one way measured as drawn; 7: text in its style's / \f font — Times for serif, condensed narrower — and LWDISPLAY; 6: the objects inside blocks, each its own record for CAD pick; 5: a multileader's text height from a DXF's CONTEXT_DATA 41; 4: a multileader's text at its own height, not scaled twice; MTEXT sized by its leading \H; 3: a dimension's or block's points on Defpoints go with its layer; 2: MTEXT centred in its box by \pxqc; text in a capitals-only font in capitals)
 export const INK = -1;             // colour 7 (and true black or white): white on a black background, black on white
 export const isCadName = n => /\.(dwg|dxf)$/i.test(String(n || ""));
 const CAPS_FONT = /^(technic_|techb___|techl___|coprgt[bl]?|copperplate[\w ]*|stencil|engr|castelar|felixti|alger)\.(ttf|otf)$/i;   // fonts with capitals only (their small letters are small capitals)
@@ -172,6 +172,27 @@ function dwgLib(fresh){
       lib[k] = function(){ try { return f.apply(this, arguments); } catch (e) { return {success: false, data: undefined}; } }; });
     Object.getOwnPropertyNames(pr).filter(k => /^dwg_ptr_to_\w+_array$/.test(k) && typeof pr[k] === "function").forEach(k => { const f = pr[k];
       lib[k] = function(ptr, size){ if (!ptr || !(size >= 0 && size <= 4e6)) return []; try { return f.call(this, ptr, size); } catch (e) { return []; } }; });
+    /* the reader's converter has no case for an arc length dimension (or a large radial one), nor for a block inserted as an array
+       (MINSERT), and drops them without a word — 53 arc dimensions in the Grande Palladium drawing, 59 in the JADE plans, 20 arrayed
+       blocks in the NSIT sections: an arc dimension is handed over as an aligned dimension (the same common fields, its own block,
+       drawn as AutoCAD draws it), an array as an insert (whose reading takes its columns and rows); a TRACE (a filled band) as the
+       SOLID whose fields it has. What it still has no case for (a region, a PDF underlay, a 3D surface…) is counted (modelReach) */
+    const T = m.Dwg_Object_Type || {}, AS = new Map([[T.DWG_TYPE_ARC_DIMENSION, T.DWG_TYPE_DIMENSION_ALIGNED], [T.DWG_TYPE_LARGE_RADIAL_DIMENSION, T.DWG_TYPE_DIMENSION_ALIGNED],
+      [T.DWG_TYPE_MINSERT, T.DWG_TYPE_INSERT], [T.DWG_TYPE_TRACE, T.DWG_TYPE_SOLID]].filter(([a, b]) => a != null && b != null)), ft = lib.dwg_object_get_fixedtype, ga = lib.dwg_entity_insert_get_attribs;
+    if (typeof ft === "function") {
+      lib.zdType = o => ft.call(lib, o);
+      lib.zdName = t => { const k = String(T[t] || "type " + t).replace(/^DWG_TYPE_/, ""); return k === "POLYLINE_PFACE" ? "polyface mesh" : k === "POLYLINE_MESH" ? "polygon mesh" : k; };
+      lib.zdShown = new Set(("3DFACE 3DSOLID ARC ARCALIGNEDTEXT ATTDEF CIRCLE DIMENSION_ALIGNED DIMENSION_LINEAR DIMENSION_ANG3PT DIMENSION_ANG2LN DIMENSION_DIAMETER " +
+        "DIMENSION_ORDINATE DIMENSION_RADIUS ELLIPSE HATCH IMAGE INSERT LEADER LINE LWPOLYLINE MLINE MULTILEADER MTEXT OLE2FRAME OLEFRAME POINT POLYLINE_2D POLYLINE_3D " +
+        "PROXY_ENTITY RAY SECTIONOBJECT SHAPE SOLID SPLINE TABLE TEXT TOLERANCE VIEWPORT WIPEOUT XLINE UNKNOWN_ENT").split(" ").map(k => T["DWG_TYPE_" + k]).concat([...AS.keys()]).filter(v => v != null));
+    }
+    let mins = false;   // (the object just handed over is an array: the insert's own attribute walk reads an INSERT's layout — out of bounds on a MINSERT — so an array's attributes are read by name)
+    if (AS.size && typeof ft === "function" && typeof ga === "function") {
+      lib.dwg_object_get_fixedtype = function(o){ const t = ft.call(this, o); mins = t === T.DWG_TYPE_MINSERT; return AS.has(t) ? AS.get(t) : t; };
+      lib.dwg_entity_insert_get_attribs = function(e){ if (!mins) return ga.call(this, e); mins = false;
+        try { const n = +lib.dwg_dynapi_entity_data(e, "num_owned") || 0, p = n > 0 && n < 1e5 ? lib.dwg_dynapi_entity_data(e, "attribs") : 0;
+          return p ? lib.dwg_ptr_to_object_ref_ptr_array(p, n).map(r => r && lib.dwg_ref_get_object(r)).filter(Boolean) : []; } catch (er) { return []; } };
+    }
     return {m, lib}; })()
     .catch(e => { dwgP = null; throw new Error("the DWG reader could not be loaded — check the internet connection (" + (e && e.message || e) + ")"); }));
 }
@@ -206,8 +227,8 @@ const dxfSize = (c, u, i) => c >= 310 && c <= 319 || c === 1004 ? 1 + u[i] : c >
   : c >= 60 && c <= 79 || c >= 170 && c <= 179 || c >= 270 && c <= 289 || c >= 370 && c <= 389 || c >= 400 && c <= 409 || c >= 1060 && c <= 1070 ? 2
   : c >= 90 && c <= 99 || c >= 420 && c <= 429 || c >= 440 && c <= 459 || c === 1071 ? 4
   : c >= 10 && c <= 59 || c >= 110 && c <= 149 || c >= 160 && c <= 169 || c >= 210 && c <= 239 || c >= 460 && c <= 469 || c >= 1010 && c <= 1059 ? 8 : -1;   // (-1: a string, to its 0)
-const NET_KEEP = {ELLIPSE: ["AcDbEllipse", [100, 10, 20, 30, 11, 21, 31, 210, 220, 230, 40, 41, 42]],
-  DIMENSION: ["AcDbDimension", [100, 280, 2, 10, 20, 30, 11, 21, 31, 70, 71, 72, 42, 1, 53, 51, 210, 220, 230, 3]]};
+const NET_DIM = ["AcDbDimension", [100, 280, 2, 10, 20, 30, 11, 21, 31, 70, 71, 72, 42, 1, 53, 51, 210, 220, 230, 3]];
+const NET_KEEP = {ELLIPSE: ["AcDbEllipse", [100, 10, 20, 30, 11, 21, 31, 210, 220, 230, 40, 41, 42]], DIMENSION: NET_DIM, ARC_DIMENSION: NET_DIM};
 const latin = (u, i, j) => String.fromCharCode.apply(null, Array.from(u.subarray(i, Math.min(j, i + 40))));
 export function netDxfFix(u8){
   if (!/^AutoCAD Binary DXF/.test(head(u8, 18))) return u8;
@@ -313,9 +334,12 @@ async function readDwg(u8, say, net){
   let md = null, e1 = null;
   try { md = await readLibre(u8, ver); } catch (e) { e1 = e; }
   const lost = md ? md.bogus || 0 : 0, blank = md && !md.ents.length && u8.length > 2e5;   // (a real-sized drawing with nothing in model space: read wrong, not empty — the ARX 11th floor plan, 52 MB, came out so)
-  if (md && !blank && !(lost > 50 && lost > 0.1 * (lost + md.ents.length))) return md;
+  /* a table (a door / window schedule) saved by AutoCAD 2010 or later: LibreDWG reads its grid but not where it sits nor which
+     block draws it — the drawing is read by the second reader, which places it (kept unless it read clearly less) */
+  const tabs = md ? [md.ents, ...[...md.blocks.values()].map(b => b.ents)].reduce((a, L) => a + L.filter(e => e.t === "ACAD_TABLE" && !e.bh && !e.n).length, 0) : 0;
+  if (md && !blank && !(lost > 50 && lost > 0.1 * (lost + md.ents.length)) && !tabs) return md;
   dwgP = null; dwgUsed = false;   // (LibreDWG's memory let go before the second reader takes its own)
-  try { const m2 = await readDwgNet(u8, say, net); if (!md || m2.ents.length > md.ents.length) return m2; }
+  try { const m2 = await readDwgNet(u8, say, net); if (!md || m2.ents.length > md.ents.length || tabs && m2.ents.length >= 0.98 * md.ents.length) return m2; }
   catch (e2) {
     if (!md || lost > 9 * md.ents.length) throw new Error((md ? "this DWG came out unreadable in the browser's DWG reader (" + lost.toLocaleString() + " of its objects could not be read)" : e1.message) +
       ", and the second DWG reader could not read it either (" + e2.message + ") — start the AutoCAD helper on this computer (it opens the DWG in AutoCAD, whole — set it up once with tools\\cad-bridge-setup.cmd) and add it again, or in AutoCAD use SAVEAS → DXF and add the .dxf");
@@ -335,10 +359,10 @@ async function readLibre(u8, ver){
     try { if (ptr) (oom && W.dwg_abandon ? W.dwg_abandon(ptr) : lib.dwg_free(ptr)); } catch (e) {}
     throw new Error(oom ? "the drawing is too big for this browser's memory" : "the DWG could not be read" + (VERS[ver] ? " (AutoCAD " + VERS[ver] + " format)" : "") + (err ? " — reader error " + err : ""));
   }
-  let db, st = {};
-  try { const r = typeof lib.convertEx === "function" ? lib.convertEx(ptr) : {database: lib.convert(ptr)}; db = r.database; st = r.stats || {}; }
+  let db, st = {}, mr = {reach: null, miss: {}};
+  try { mr = modelReach(lib, ptr); const r = typeof lib.convertEx === "function" ? lib.convertEx(ptr) : {database: lib.convert(ptr)}; db = r.database; st = r.stats || {}; }
   finally { try { lib.dwg_free(ptr); } catch (e) {} }
-  const md = normDwg(db); md.ver = ver; md.unk = st.unknownEntityCount || 0; md.warn = err;
+  const md = normDwg(db, mr.reach); md.ver = ver; md.unk = st.unknownEntityCount || 0; md.warn = err; md.miss = mr.miss;
   if (md.bogus > 50 && md.bogus > 0.1 * (md.bogus + md.ents.length)) return md;   // (read wrong, or in part: the second reader is tried — no second read here)
   const ovr = e => e.t === "LEADER" && e.dso;   // (LibreDWG's DXF of the drawing — a second read — only for leaders with overrides, and not for a big drawing)
   if (u8.length < 1.2e7 && typeof lib.dwg_write_dxf === "function" && (md.ents.some(ovr) || [...md.blocks.values()].some(b => b.ents.some(ovr)))) {
@@ -349,17 +373,67 @@ async function readLibre(u8, ver){
   }
   return md;
 }
+/* the objects model space owns — its own chain, as AutoCAD lists them — by handle; null unless the chain is read whole (as many as
+   its block says it owns). The reader also hands over, as model space's, objects no block's chain reaches (left over in the file;
+   AutoCAD never shows them): the Askari-11 finishes drawing gained 2,260 — its dimensions' pieces a second time, 687 loose points.
+   miss: model space's objects of a kind the converter has no case for, by kind — named as not shown (they were dropped unsaid) */
+function modelReach(lib, ptr){
+  const out = {reach: null, miss: {}};
+  try {
+    const ms = lib.dwg_model_space_object(ptr), L = ms ? lib.dwg_getall_entities_in_model_space(ptr) : null; if (!L || !L.length) return out;
+    if (lib.zdShown) for (const o of L) { const t = lib.zdType(o); if (!lib.zdShown.has(t)) { const k = lib.zdName(t); out.miss[k] = (out.miss[k] || 0) + 1; } }
+    const tio = lib.dwg_object_to_object_tio(ms), n = tio ? +lib.dwg_dynapi_entity_data(tio, "num_owned") : 0;
+    if (!(n > 0) || L.length !== n) return out;   // (a chain read in part, or none: nothing left out)
+    const S = new Set();
+    for (const o of L) { const e = lib.dwg_object_to_entity(o), h = e && lib.dwg_object_entity_get_handle_object(e); if (!h || h.value == null) return out; S.add(h.value.toString(16).toUpperCase()); }
+    out.reach = S;
+  } catch (e) {}
+  return out;
+}
+/* the DXF reader has no parser for some kinds of object and passes over them without a word (a PDF underlay, a 3D surface, a
+   TRACE…): each kind in the ENTITIES and BLOCKS sections is counted, and those it did not read are named as not shown. A TRACE (a
+   filled band: a SOLID's fields) is renamed SOLID, to be read as one — in place in a binary DXF (the same length; on a copy unless
+   the bytes are the reader's own) */
+const DXF_PART = new Set(["SECTION", "ENDSEC", "BLOCK", "ENDBLK", "SEQEND", "VERTEX", "ATTRIB", "VIEWPORT", "EOF"]);
+function dxfKinds(src, own){   // src: a DXF's text, or a binary DXF's bytes -> {K: kind -> count, src: with TRACE renamed}
+  /* (only a name an object kind can have: in the second reader's DXF an OLE object's picture data reads as tags of no meaning —
+     "StaticDib", "0", "A"… — which the DXF reader passes over as it does) */
+  const K = new Map(), add = (v, sec) => { if ((sec === "ENTITIES" || sec === "BLOCKS") && !DXF_PART.has(v) && /^(?=[0-9_]*[A-Z])[A-Z0-9_]{3,}$/.test(v)) K.set(v, (K.get(v) || 0) + 1); };
+  let sec = "";
+  if (typeof src === "string") {
+    const re = /(?:^|\n)[ \t]*0\r?\n([A-Z_][A-Z0-9_]*)(?=[ \t]*\r?\n)/g; let m;   // (the line's end left for the next one: ENDSEC, then SECTION)
+    while ((m = re.exec(src))) { const v = m[1];
+      if (v === "SECTION") { const s = /^[ \t]*\r?\n[ \t]*2\r?\n([A-Z]+)/.exec(src.slice(re.lastIndex, re.lastIndex + 40)); sec = s ? s[1] : ""; } else if (v === "ENDSEC") sec = ""; else add(v, sec); }
+    if (K.has("TRACE")) src = src.replace(/(\n[ \t]*0\r?\n)TRACE(?=[ \t]*\r?\n)/g, "$1SOLID");
+    return {K, src};
+  }
+  const u8 = src, n = u8.length, tr = []; let i = 22, want = false;
+  while (i + 1 < n) {
+    const c = u8[i] | u8[i + 1] << 8, sz = dxfSize(c, u8, i += 2);
+    if (sz >= 0) { i += sz; continue; }
+    const j = u8.indexOf(0, i); if (j < 0) break;
+    if (c === 0) { const v = latin(u8, i, j); want = v === "SECTION"; if (v === "ENDSEC") sec = ""; else if (!want) { add(v, sec); if (v === "TRACE" && sec) tr.push(i); } }
+    else if (c === 2 && want) { sec = latin(u8, i, j); want = false; }
+    i = j + 1;
+  }
+  const out = tr.length && !own ? u8.slice() : u8; tr.forEach(p => out.set([83, 79, 76, 73, 68], p));   // ("SOLID")
+  return {K, src: out};
+}
 async function readDxf(u8, fix){   // fix(dx): what a DXF's writer left out, put back before it is read (ACadSharp's)
   const M = await dxfLib(), P = new M.DxfParser();
-  let dx;
-  if (/^AutoCAD Binary DXF/.test(head(u8, 18))) dx = P.parseBuffer(u8);
-  else { let t; try { t = new TextDecoder("utf-8", {fatal: true}).decode(u8); } catch (e) { t = new TextDecoder("windows-1252").decode(u8); } dx = P.parseSync(t);
+  let dx, k;
+  if (/^AutoCAD Binary DXF/.test(head(u8, 18))) { k = dxfKinds(u8, !!fix); dx = P.parseBuffer(k.src); }
+  else { let t; try { t = new TextDecoder("utf-8", {fatal: true}).decode(u8); } catch (e) { t = new TextDecoder("windows-1252").decode(u8); } k = dxfKinds(t); t = k.src; dx = P.parseSync(t);
     if (dx && /\nMULTILEADER\r?\n/.test(t)) { const H = mlHeights(t), fix = L => (L || []).forEach(e => { const h = e && e.type === "MULTILEADER" && H.get(String(e.handle).toUpperCase()); if (h) e.textHeight = h; });
       if (H.size) { fix(dx.entities); Object.values(dx.blocks || {}).forEach(b => fix(b && b.entities)); } }
     if (dx && /\nLEADER\r?\n/.test(t)) dx.zdLdr = dxfLeaders(t); }
   if (!dx || !Array.isArray(dx.entities)) throw new Error("the DXF could not be read");
   if (fix) fix(dx);
-  const md = normDxf(dx); if (dx.zdLdr) md.ldr = dx.zdLdr; return md;
+  const got = new Set(), see = L => (L || []).forEach(e => { if (e) got.add(e.type); });
+  see(dx.entities); Object.values(dx.blocks || {}).forEach(b => see(b && b.entities));
+  const md = normDxf(dx); if (dx.zdLdr) md.ldr = dx.zdLdr;
+  md.miss = {}; k.K.forEach((n, t) => { if (!got.has(t) && t !== "TRACE") md.miss[t] = n; });
+  return md;
 }
 /* from a DXF's text: its dimension styles (name -> {asz DIMASZ, dsc DIMSCALE, blk DIMLDRBLK's block handle}) and each leader's style and
    its own overrides (handle -> {st, asz, dsc, blk}: ACAD DSTYLE xdata) — what sizes and shapes a leader's arrowhead, as AutoCAD draws it */
@@ -415,7 +489,7 @@ function addStyle(md, t){   // a text style -> {font (its file), wf (width facto
   md.styles.set(k, {font: String(t.font || ""), wf: +t.widthFactor > 0 ? +t.widthFactor : 1}); if (t.handle) md.styleH.set(String(t.handle).toUpperCase(), k);
 }
 function addLtype(md, t){ const k = String(t && t.name || "").toUpperCase(); if (k) md.ltypes.set(k, (t.pattern || []).map(p => +p.elementLength || 0)); }
-function normDwg(db){
+function normDwg(db, reach){   // reach: the handles model space's own chain holds (modelReach) — the others left out of it
   const H = db.header || {}, md = model("DWG", k => H[k]), T = db.tables || {};
   ((T.LAYER || {}).entries || []).forEach(l => { const ci = Math.abs(+l.colorIndex || 0), aci = ci >= 1 && ci <= 255;
     addLayer(md, l.name, aci ? aciRgb(ci) : typeof l.color === "number" ? tcol(l.color) : INK, aci ? ci : 0, l.off || +l.colorIndex < 0, l.frozen, l.plotFlag !== 0, lwDwg(l.lineweight), l.lineType); });
@@ -425,7 +499,9 @@ function normDwg(db){
   ((T.BLOCK_RECORD || {}).entries || []).forEach(b => { const k = String(b.name || "").toUpperCase(); if (b.handle) { md.bh.set(String(b.handle), k); if (/^\*PAPER_SPACE/.test(k)) paper.add(String(b.handle)); }
     if (k && !/^\*(MODEL|PAPER)_SPACE/.test(k)) md.blocks.set(k, {name: b.name, base: P2(b.basePoint), ents: normList(b.entities, true, {bogus: 0, real: 0})}); });
   // the reader lists the layouts' objects (title blocks, viewports) with the model's: only model space is drawn, as AutoCAD's zoom extents
-  md.ents = normList((db.entities || []).filter(e => !(e && paper.has(String(e.ownerBlockRecordSoftId)))), true, st); md.bogus = st.bogus;   // (objects that came out empty: readDwg judges)
+  const all = (db.entities || []).filter(e => !(e && paper.has(String(e.ownerBlockRecordSoftId)))), mine = reach ? all.filter(e => !e || e.type === "ATTRIB" || reach.has(String(e.handle))) : all;
+  md.left = all.length - mine.length;   // (objects no chain reaches, left out — AutoCAD does not show them)
+  md.ents = normList(mine, true, st); md.bogus = st.bogus;   // (objects that came out empty: readDwg judges)
   return md;
 }
 function normDxf(dx){
@@ -489,7 +565,17 @@ function norm(e, dwg){
     case "INSERT": o.n = String(e.name || ""); o.p = P2(e.insertionPoint); o.sx = +e.xScale || 1; o.sy = +e.yScale || 1; o.rot = A(e.rotation);
       o.nc = Math.max(1, +e.columnCount || 1); o.nr = Math.max(1, +e.rowCount || 1); o.cs = +e.columnSpacing || 0; o.rs = +e.rowSpacing || 0;
       o.att = dwg ? arr(e.attribs).map(a => safeNorm(a, true)).filter(a => a.t === "ATTRIB") : []; break;
+    case "ARC_DIMENSION": case "LARGE_RADIAL_DIMENSION": o.t = "DIMENSION";   // (an arc length dimension: a dimension like the others, its block drawn as theirs)
+    // falls through
     case "DIMENSION": o.n = String(e.name || ""); o.p = P2(e.insertionPoint); o.mv = +e.measurement || 0; o.tx = String(e.text || ""); o.ex = null; break;   // its block is drawn in world coordinates
+    case "IMAGE": {   // a raster image: its picture is a file of its own, not in the DWG — its frame is drawn, as AutoCAD draws an image it cannot find
+      const u = P2(e.uPixel), v = P2(e.vPixel), z = e.imageSize || {}, W = +z.x || 0, H = +z.y || 0, p = P2(e.position), C = arr(e.clippingBoundaryPath);
+      const at = q => { const x = (+q[0] || 0) + 0.5, y = H - (+q[1] || 0) - 0.5; return [p[0] + u[0] * x + v[0] * y, p[1] + u[1] * x + v[1] * y]; };   // (clip points: pixels from the picture's top left)
+      let B = (e.isClipped ?? e.clipping) && C.length >= 2 ? C.map(q => [+q.x || 0, +q.y || 0]) : [[-0.5, -0.5], [W - 0.5, H - 0.5]];
+      if (B.length === 2) B = [B[0], [B[1][0], B[0][1]], B[1], [B[0][0], B[1][1]]];
+      o.fr = W > 0 && H > 0 ? B.map(at) : []; o.ex = null; break; }
+    case "OLE2FRAME": { const a = P2(e.upperLeftCorner || e.leftUpPoint), b = P2(e.lowerRightCorner || e.rightDownPoint);   // an object pasted in (an Excel table…): its frame
+      o.fr = a[0] !== b[0] && a[1] !== b[1] ? [a, [b[0], a[1]], b, [a[0], b[1]]] : []; o.ex = null; break; }
     case "ACAD_TABLE": { const d = P2n(e.directionVector); o.n = String(e.name || ""); o.bh = e.blockRecordHandle ? String(e.blockRecordHandle) : ""; o.p = P2(e.startPoint); o.rot = d ? Math.atan2(d[1], d[0]) : 0; break; }
     case "HATCH": o.solid = +e.solidFill === 1 || /^_?SOLID$/i.test(e.patternName || ""); o.style = +e.hatchStyle || 0; o.name = String(e.patternName || "");
       o.loops = arr(e.boundaryPaths).map(b => hatchLoop(b, dwg)).filter(l => l.pts.length >= 3);
@@ -668,7 +754,7 @@ const inPoly = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < 
 const MAX_OP = 1.6e7, MAX_HATCH = 2e6;   // (a whole working plan saved as DXF needs some 5.4 million; a 50 MB drawing, as binary DXF, 11 million)
 export function cadScene(md, opt){
   opt = opt || {};
-  const T0 = Date.now(), skipped = {}, missing = {}; let bad = 0, trunc = false, hatchSegs = 0, junk = 0;
+  const T0 = Date.now(), skipped = Object.assign({}, md.miss), missing = {}; let bad = 0, trunc = false, hatchSegs = 0, junk = 0;   // (md.miss: kinds its reader passed over)
   const LAY = [], LIX = new Map();
   md.lorder.forEach(k => { LIX.set(k, LAY.length); LAY.push(md.layers.get(k)); });
   const lay = name => { const k = String(name || "0").toUpperCase(); let i = LIX.get(k); if (i === undefined) { i = LAY.length; LIX.set(k, i); LAY.push({name: String(name || "0"), c: INK, aci: 7, off: false, frozen: false, plot: true, lw: -3, lt: "CONTINUOUS"}); } return i; };
@@ -833,7 +919,11 @@ l => { const lw = LW(l), nat = emW(l, F.f) * em; L.push({l, f: F.f, lw, wf: nat 
           m = m0; e.att.forEach(a => ent(a, Object.assign({}, child, {d: cx.d + 1})));
           break; }
         case "DIMENSION": block(e.n, [1, 0, 0, 1, e.p[0], e.p[1]], {L: r.nm, c: r.c, lw: r.lw, lt: r.lt, sc: cx.sc, d: cx.d + 1}); break;
-        case "ACAD_TABLE": { const cr = Math.cos(e.rot), sr = Math.sin(e.rot); block(md.bh.get(e.bh) || e.n, [cr, sr, -sr, cr, e.p[0], e.p[1]], {L: r.nm, c: r.c, lw: r.lw, lt: r.lt, sc: cx.sc, d: cx.d + 1}); break; }
+        case "IMAGE": case "OLE2FRAME": { const k = e.t === "IMAGE" ? "IMAGE picture (frame shown)" : "OLE2FRAME content (frame shown)"; skipped[k] = (skipped[k] || 0) + 1;
+          if (e.fr.length >= 3) { beg(); lines(e.fr); cl(); end(0, r.li, stroke()); } break; }
+        case "ACAD_TABLE": { const cr = Math.cos(e.rot), sr = Math.sin(e.rot), bn = md.bh.get(e.bh) || e.n;
+          if (!bn) { skipped.ACAD_TABLE = (skipped.ACAD_TABLE || 0) + 1; break; }   // (where it sits unread: said, not lost without a word)
+          block(bn, [cr, sr, -sr, cr, e.p[0], e.p[1]], {L: r.nm, c: r.c, lw: r.lw, lt: r.lt, sc: cx.sc, d: cx.d + 1}); break; }
         case "HATCH": {
           let L = e.loops; if (!L.length) break; if (e.style === 2) { const o = L.filter(l => l.flag & 17); if (o.length) L = o; }
           const fill = (c, a) => { beg(); L.forEach(l => { const p = l.pts; mv(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) ln(p[i][0], p[i][1]); cl(); }); end(2, r.li, style(c, -3, 0, null, a), 2); };
@@ -961,7 +1051,7 @@ l => { const lw = LW(l), nat = emW(l, F.f) * em; L.push({l, f: F.f, lw, wf: nat 
   pg.map = {den, x0: B[0], y1: B[3], ox, oy, w: W, h: H, uIn};
   return {ver: CAD_VER, fmt: md.fmt, dver: md.ver, rdr: md.rdr || "", lwd: !!md.lwd, units, uIn, assumed, unitHow: unitFix || (md.units ? "" : inf ? inf.how : ""), unitFix: !!unitFix, unitName: units ? UNIT_NAME[units] : md.metric ? "millimetres (assumed)" : "inches (assumed)", metric: !!md.metric,
     layers: LAY.map(l => ({name: l.name, c: l.c, aci: l.aci, off: l.off, frozen: l.frozen, plot: l.plot, lw: l.lw, lt: l.lt})), pages: [pg],
-    stats: {ents: md.ents.length, prims: n, texts: tn, segs: nO, skipped, missing, far, junk: junk + (md.bogus || 0), trunc, bad, unk: md.unk || 0, warn: md.warn || 0, ms: Date.now() - T0}};
+    stats: {ents: md.ents.length, prims: n, texts: tn, segs: nO, skipped, missing, far, junk: junk + (md.bogus || 0), trunc, bad, unk: md.unk || 0, warn: md.warn || 0, left: md.left || 0, ms: Date.now() - T0}};
 }
 
 /* ------------------------------------------------------------------ the vector PDF (every AutoCAD layer an optional-content layer) */

@@ -53,6 +53,7 @@ public static partial class ZdDwg
             Step("read");
             var doc = Read();
             foreach (var b in doc.BlockRecords) ents += b.Entities.Count;
+            try { Tables(doc); } catch (Exception) { }
             try { dropped = Prune(doc); } catch (Exception) { dropped = -1; }
             GC.Collect();   // (the reader's own objects and the blocks left out, gone before the DXF is written)
             Step("dxf");
@@ -76,6 +77,32 @@ public static partial class ZdDwg
             using (var w = new DxfWriter(o, doc, true)) w.Write();
             o.Flush();
         }
+    }
+
+    /* ACadSharp reads an AutoCAD table (ACAD_TABLE) but its DXF writer leaves it out ("not implemented"): a door / window schedule
+       drawn as a table was lost. AutoCAD keeps each table drawn in a block of its own (*T…), so each goes into the DXF as a plain
+       insert of that block — at the table's point, along its direction, on its layer, in its colour — which the takeoff draws as
+       AutoCAD shows the table. (The table stays too — the writer passes over it. new Insert(block) would copy the block, so the
+       insert is made bare and pointed at the table's own block: ACadSharp keeps both internal, and is never trimmed.) -> how many */
+    static readonly System.Reflection.PropertyInfo InsBlock = typeof(Insert).GetProperty("Block");
+    static int Tables(CadDocument doc)
+    {
+        int n = 0;
+        foreach (var br in doc.BlockRecords.ToList())
+            foreach (var t in br.Entities.OfType<TableEntity>().ToList())
+            {
+                if (t.Block == null || t.IsInvisible) continue;
+                var d = t.HorizontalDirection;
+                var ins = (Insert)Activator.CreateInstance(typeof(Insert), true);
+                InsBlock.SetValue(ins, t.Block);
+                ins.InsertPoint = t.InsertPoint; ins.Normal = t.Normal;
+                ins.Rotation = d.X != 0 || d.Y != 0 ? Math.Atan2(d.Y, d.X) : t.Rotation;
+                ins.Color = t.Color; ins.LineWeight = t.LineWeight; ins.LineTypeScale = t.LineTypeScale;
+                br.Entities.Add(ins);
+                ins.Layer = t.Layer; ins.LineType = t.LineType;   // (once in the document: its layer and linetype are the document's own)
+                n++;
+            }
+        return n;
     }
 
     /* the blocks the drawing draws: those its model space inserts, and theirs; dimensions' blocks, multileaders' arrowheads and
