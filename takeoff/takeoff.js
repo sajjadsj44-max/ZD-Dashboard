@@ -504,6 +504,7 @@ function migrate(p, rep){
       if (f.r == null) f.r = null;
       else if (!(arr(f.r) && f.r.length === 4 && f.r.every(x => isFinite(num(x))))) { note("The boundary of floor folder “" + s + "” on " + k + " is broken — cleared, the folder is kept (draw its boundary again)"); f.r = null; }
       else { const r = f.r.map(num); f.r = [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]; }
+      if (f.n != null) { const n = num(f.n); if (Number.isInteger(n) && n >= 2 && n <= 999) f.n = n; else { if (!(n === 1)) note("The repeat count of floor folder “" + s + "” on " + k + " is not a whole number from 1 to 999 — counted once"); delete f.n; } }   // a typical floor's × N (none: once)
       return true; });
     if (!p.floors[k].length) delete p.floors[k]; }); }
   const pgOk = k => { if (typeof k !== "string") return false; const m = /^(.+):(\d+)$/.exec(k), f = m && p.files.find(x => x.id === m[1]); return !!f && +m[2] >= 1 && +m[2] <= f.pages; };   // a page of this project
@@ -3581,12 +3582,12 @@ const pitchText = p => +p > 0 ? pitchIn(p) + " (" + (Math.atan(+p) * 180 / Math.
 /* rows of one measurement on the sheet. Every quantity = product of the dimensions as printed (rounded: 3 dp of feet, or of metres
    — to the mm — in a project in metres; rD / rA), so the sheet re-measures from its own figures in either. A slope is one more printed factor F (× slope 1.1180); a run's rise / drop
    (it.rise, ft, − for a drop) is its own row, its vertical length added once. */
-function rowsOf(it, k){
+function rowsOf(it, k, one){   // one: a single floor — a typical floor folder's × N (r.T) left out (the labels on the drawing, the geometry checks)
   const c = cond(it.cond); if (!c || (!k && c.type !== "count")) return [];
   const nos = +it.nos || 1, sign = it.kind === "shape" ? 1 : -1, ft = p => [p[0] / k, p[1] / k];
   const p = c.type !== "count" && it.kind !== "open" ? pitchOf(it, c) : 0, F = p > 0 ? slopeF(p) : null;
   const R = (o) => Object.assign({it: it.id, sign, nos: null, A: null, L: null, W: null, H: null, F, unit: c.unit, below: false}, o);
-  const qty = r => r.sign * [r.nos, r.A, r.L, r.W, r.H, r.F].filter(v => v != null).reduce((a, v) => a * v, 1);
+  const qty = r => r.sign * [r.nos, r.A, r.L, r.W, r.H, r.F, r.T].filter(v => v != null).reduce((a, v) => a * v, 1);
   let rows = [];
   if (c.type === "count") rows = [R({nos: it.pts.length * nos, desc: "count"})];
   else if (it.shape === "circle") {   // Nos × π/4 × D² (area) or Nos × π × D (length) — the diameter on the sheet
@@ -3621,6 +3622,7 @@ function rowsOf(it, k){
     if (it.kind === "ded") { const tot = rows.reduce((a, r) => a + Math.abs(qty(r)), 0) / nos; if (tot <= (+c.dedMin || 0)) rows.forEach(r => { r.below = true; }); }   // (each one against the threshold, not Nos × it)
     if (crossed(it)) rows.forEach(r => { r.bad = "crosses"; });   // its sides cross: no quantity (the area by coordinates is not the area drawn)
   }
+  const rp = one ? 1 : repOf(it); if (rp > 1) rows.forEach(r => { r.T = rp; });   // in a typical floor folder (× N floors): one more printed factor, after the threshold test (that is per floor)
   rows.forEach(r => { r.qty = r.below || r.bad ? 0 : qty(r); });
   return rows;
 }
@@ -3826,10 +3828,10 @@ function condVars(c, only){
   const v = {Q: 0, A: 0, P: 0, PD: 0, D: 0, L: 0, N: 0, OA: 0, H: +c.h || 0, T: +c.t || 0};
   P.proj.items.filter(i => i.cond === c.id && (!only || only(i))).forEach(it => {
     const k = qScale(it); if (!k || crossed(it)) return;   // (an outline crossing itself: none of its figures — area, perimeter, count; a count needs no scale)
-    const rows = rowsOf(it, k), sg = it.kind === "shape" ? 1 : -1, nos = +it.nos || 1;
+    const rows = rowsOf(it, k), sg = it.kind === "shape" ? 1 : -1, rp = repOf(it), nos = (+it.nos || 1) * rp;   // (rp: a typical floor folder's × N, on every figure)
     rows.forEach(r => { v.Q += r.qty; if (r.below) return;
-      if (c.type === "area") v.A += r.sign * (r.nos || 1) * (r.A != null ? r.A : (r.L || 0) * (r.W || 0)) * (r.F || 1); });   // (a sloped area: along the slope, as its quantity)
-    if (c.type === "linear" && it.kind === "open") v.OA += openArea(it, k, c);   // the openings' faces (each its width × its own height) for the wall area and volume
+      if (c.type === "area") v.A += r.sign * (r.nos || 1) * (r.A != null ? r.A : (r.L || 0) * (r.W || 0)) * (r.F || 1) * (r.T || 1); });   // (a sloped area: along the slope, as its quantity)
+    if (c.type === "linear" && it.kind === "open") v.OA += openArea(it, k, c) * rp;   // the openings' faces (each its width × its own height) for the wall area and volume
     if (c.type === "area" && it.kind === "shape") { const per = itemPerimFt(it, k), dr = Math.min(per, doorsOn(it).ft); v.P += nos * per; v.D += nos * dr; v.PD += nos * (per - dr); }
     if (c.type === "linear" && it.kind !== "open") { const p = pitchOf(it, c); v.L += sg * nos * ((it.shape === "circle" ? Math.PI * 2 * dist(it.pts[0], it.pts[1]) : polyLen(it.pts)) / k * (p > 0 ? slopeF(p) : 1) + (it.shape === "circle" ? 0 : Math.abs(+it.rise || 0))); }   // along the slope, with any rise / drop
     if (c.type === "count") v.N += it.pts.length * nos; else if (it.kind === "shape") v.N += nos;
@@ -4054,20 +4056,30 @@ function renderBill(){
   const el = $("bill"); if (!P.proj) { el.innerHTML = ""; return; }
   const money = v => v ? f2(v) : "—", sp = S.billSplit = S.billSplit == null ? pref("tkBillSplit") === "1" : S.billSplit, nc = 4;
   const splitLn = a => `<div class="ds msplit"><span title="Material incl. wastage">M ${money(a[0])}</span><span>L ${money(a[1])}</span><span title="Plant / equipment">E ${money(a[2])}</span><span title="Access, transport, overheads and profit">OH&amp;P ${money(a[3])}</span></div>`;
-  const bar = `<div class="billbar"><label class="small">Group <select id="billGrp"><option value="">— none —</option><option value="floor"${S.billGrp === "floor" ? " selected" : ""}>by building / floor</option><option value="file"${S.billGrp === "file" ? " selected" : ""}>by drawing (PDF)</option><option value="sheet"${S.billGrp === "sheet" ? " selected" : ""}>by sheet / page</option></select></label>
+  const bar = `<div class="billbar"><label class="small">Group <select id="billGrp"><option value="">— none —</option><option value="floor"${S.billGrp === "floor" ? " selected" : ""}>by building / floor</option><option value="file"${S.billGrp === "file" ? " selected" : ""}>by drawing (PDF)</option><option value="sheet"${S.billGrp === "sheet" ? " selected" : ""}>by sheet / page</option><option value="fcols"${S.billGrp === "fcols" ? " selected" : ""}>floors as columns (one line per item)</option></select></label>
     <label class="small pk" title="Split every amount into material, labour, equipment and OH / profit — from each line's Rate Analysis built-up rate"><input type="checkbox" id="billSplit"${sp ? " checked" : ""}> M / L / E split</label><span style="flex:1"></span>
     <button class="btn sm" data-bact="mat" title="Cement, sand, crush, bricks and blocks for the whole takeoff, priced from the Cost Control rate library">Materials</button><button class="btn sm" data-bact="open" title="Door and window marks with their sizes">Opening schedule</button><button class="btn sm" data-bact="rev" title="Old revision against new: quantity and cost variance">Revision compare</button></div>`;
+  if (S.billGrp === "fcols") {   // one line per item, a column per floor (× N of a typical floor already in) and the total
+    const F = billFloorCols(); if (!F.rows.length) { el.innerHTML = bar + '<div class="empty">Nothing measured yet — the bill lists every item with its quantity on each floor here.</div>'; return; }
+    let n = 0; const nC = F.cols.length;
+    const head = `<tr><th>Item</th>${F.cols.map(c => `<th class="n fh" title="${esc(c.adj ? "Some items' formula is not a plain sum (a ceil, a fixed number …): the bill works it on the whole quantity, which differs from its floors added — the difference is here, so every total is the bill's" : c.name + (c.rep ? " — typical floor, every quantity " + c.rep : ""))}">${esc(c.name)}${c.rep ? `<div class="ds">${esc(c.rep)}</div>` : ""}</th>`).join("")}<th class="n">Total</th><th>Unit</th><th class="n">Rate</th><th class="n">Amount PKR</th></tr>`;
+    const body = F.rows.map(r => { const l = r.l, amt = r.tot * r.rate;
+      return `<tr class="${l.kind === "cond" ? "ch2" : "it"}" data-fcrow="${esc(r.k)}"><td>${l.kind === "asm" ? "↳ " : `${++n}. <span class="sw" style="background:${l.c.color}"></span>`}${r.boq ? `<span class="boq">${esc(r.boq)}</span> ` : ""}${esc(r.name)}</td>`
+        + r.q.map((v, j) => `<td class="n">${v ? (F.cols[j].adj && v > 0 ? "+" : "") + fq(v, r.unit) : "—"}</td>`).join("") + `<td class="n ft">${fq(r.tot, r.unit)}</td><td>${esc(uL(r.unit))}</td><td class="n">${r.rate ? f2(uR(r.rate, r.unit)) : "—"}</td><td class="n">${r.rate ? f2(amt) : "—"}</td></tr>`; }).join("");
+    el.innerHTML = bar + `<div class="flcolw"><table class="sh flcols"><thead>${head}</thead><tbody>${body}<tr class="tot"><td>Grand total</td>${"<td></td>".repeat(nC + 3)}<td class="n">${f2(F.amt)}</td></tr></tbody></table></div><div class="small" style="padding:6px 8px">One line per item: each floor's own copy of a condition is added into its item. Typical floors are counted × N in their column. The totals are the bill's.${F.cols.some(c => c.adj) ? " Formula on the whole: an item whose formula is not a plain sum (a ceil, a fixed number) comes out different floor by floor — the difference to the bill's figure." : ""}</div>`;
+    return;
+  }
   const groups = S.billGrp === "floor" ? floorGroups() : S.billGrp === "file" ? P.proj.files.map(f => ({name: f.name.replace(/\.pdf$/i, ""), only: it => it.file === f.id}))   // Forma inventory: group by document
     : S.billGrp === "sheet" ? allPages().map(o => { const sh = (P.proj.sheets || {})[o.key] || {}; return {name: [sh.no, sh.title, o.f.name.replace(/\.pdf$/i, "") + " p." + o.i].filter(Boolean).join(" · "), only: it => it.file === o.f.id && it.page === o.i}; }) : [{name: "", only: null}];
   let all = 0, any = false, h = ""; const AC = [0, 0, 0, 0];
   groups.forEach(g => {
     const L = billLines(g.only); if (!L.length) return; any = true;
-    let tot = 0, n = 0; const GC = [0, 0, 0, 0];
-    if (g.name) h += `<tr class="grp"><td colspan="${nc}">${esc(g.name)}</td></tr>`;
+    let tot = 0, n = 0; const GC = [0, 0, 0, 0], RN = repNotes(g.only);   // (RN: the typical floors each line takes in)
+    if (g.name) h += `<tr class="grp"><td colspan="${nc}">${esc(g.name)}${S.billGrp === "floor" && g.only ? esc((x => x ? " " + x : "")(flGrpRep(g.only))) : ""}</td></tr>`;
     L.forEach(l => {
       const amt = l.qty * l.rate, cp = compOf(l), ca = cp ? [cp.mat, cp.lab, cp.eqp, cp.oth].map(v => v * l.qty) : null; tot += amt; if (ca) ca.forEach((v, i) => { GC[i] += v; });
       h += `<tr class="${l.kind === "cond" ? "ch2" : "it"}"><td>${l.kind === "asm" ? "↳ " : `${++n}. <span class="sw" style="background:${l.c.color}"></span>`}${l.boq ? `<span class="boq">${esc(l.boq)}</span> ` : ""}${esc(l.name)}${l.kind === "cond" ? ` <button class="rn" data-asm="${esc(l.c.id)}" title="Items this condition drives, and rates">&#9881; Assembly</button>` : ""}
-        <div class="ds">${l.kind === "asm" ? (l.err ? '<span style="color:var(--red)">' + esc(l.err) + "</span>" : "= " + esc(asmLabel(l))) : l.bq ? "measured · " + esc(QT_NAMES[l.bq].toLowerCase()) + " = " + (l.bq === "vol" ? "L × H × T" : "L × H" + ((+l.c.faces || 1) > 1 ? " × " + l.c.faces + " faces" : "")) : "measured"} · ${rateNote(l)}${sp && l.rate > 0 && !cp ? " · typed rate — no split" : ""}</div>${sp && ca ? splitLn(ca) : ""}</td>
+        <div class="ds">${l.kind === "asm" ? (l.err ? '<span style="color:var(--red)">' + esc(l.err) + "</span>" : "= " + esc(asmLabel(l))) : l.bq ? "measured · " + esc(QT_NAMES[l.bq].toLowerCase()) + " = " + (l.bq === "vol" ? "L × H × T" : "L × H" + ((+l.c.faces || 1) > 1 ? " × " + l.c.faces + " faces" : "")) : "measured"}${l.kind === "cond" && RN.get(l.c.id) ? " · incl. typical " + esc(RN.get(l.c.id)) : ""} · ${rateNote(l)}${sp && l.rate > 0 && !cp ? " · typed rate — no split" : ""}</div>${sp && ca ? splitLn(ca) : ""}</td>
         <td class="n">${fq(l.qty, l.unit)}<div class="ds">${esc(uL(l.unit))}</div></td><td class="n">${l.rate ? f2(uR(l.rate, l.unit)) : "—"}</td><td class="n">${l.rate ? f2(amt) : "—"}</td></tr>`;
     });
     all += tot; GC.forEach((v, i) => { AC[i] += v; });
@@ -4130,7 +4142,7 @@ function matGroups(by, pageOnly){
   if (pageOnly) its = its.filter(it => it.file === S.fileId && it.page === S.pageNo);
   if (by === "kind") { const K = new Map(); its.forEach(it => { const k = matOf(cond(it.cond)).kind; if (!K.has(k)) K.set(k, []); K.get(k).push(it); });
     return MAT_KINDS.filter(([k]) => K.has(k)).map(([k, n]) => ({name: n, key: k, its: K.get(k)})); }
-  if (by === "floor") return floorGroups().map(g => ({name: g.name, its: its.filter(g.only)})).filter(g => g.its.length);
+  if (by === "floor") return floorGroups().map(g => ({name: g.name + (x => x ? " " + x : "")(flGrpRep(g.only)), key: g.name, its: its.filter(g.only)})).filter(g => g.its.length);   // (a typical floor: "… ×8", its quantities × 8)
   if (by === "page") { const fo = new Map(P.proj.files.map((f, i) => [f.id, i])), pg = new Map();
     its.forEach(it => { const k = keyOf(it.file, it.page); if (!pg.has(k)) pg.set(k, {name: pageName(it), key: k, f: fo.has(it.file) ? fo.get(it.file) : 1e9, p: it.page, its: []}); pg.get(k).its.push(it); });
     return [...pg.values()].sort((a, b) => a.f - b.f || a.p - b.p); }
@@ -4264,7 +4276,7 @@ async function matWorkbook(){
   // By measurement: every measurement with its own materials (deductions negative); the total follows the filter
   { const ws = wb.addWorksheet("By measurement", {views: [{state: "frozen", ySplit: 3}]}), at = 8, S = cols.map(() => 0);
     head(ws, "MATERIALS BY MEASUREMENT — " + P.proj.name, ["S.No", "Drawing page", "Location", "Condition", "Measurement", "Qty", "Unit"].concat(mHdr), [6, 26, 24, 32, 24, 13, 7].concat(mW));
-    IT.forEach((x, i) => { const r = ws.addRow([i + 1, pageName(x.it), locText(locOf(x.it)), x.c.name, (x.Q < 0 ? "Ded. " : "") + (x.it.label || kindName(x.it, x.c)) + (x.r.err ? " — " + x.r.err : ""), vq(x.Q, ""), uL(x.c.unit)]);
+    IT.forEach((x, i) => { const r = ws.addRow([i + 1, pageName(x.it), locTextN(x.it), x.c.name, (x.Q < 0 ? "Ded. " : "") + (x.it.label || kindName(x.it, x.c)) + (x.r.err ? " — " + x.r.err : ""), vq(x.Q, ""), uL(x.c.unit)]);
       r.getCell(6).numFmt = qFmt(x.c.unit); if (x.r.err) r.getCell(5).fill = YEL; mCells(r, at, x.mats, S); });
     totRow(ws, at, "Total (of the rows shown)", 4, ws.rowCount, S, SUB); filt(ws, at - 1 + cols.length); }
 
@@ -4305,6 +4317,40 @@ async function exportMatExcel(){
 function floorGroups(){   // one group per building / floor found, plus the measurements with no floor — floors in their order (floorSort)
   const keyL = it => { const L = locOf(it); return [L.bldg, L.floor].filter(Boolean).join(" · "); }, names = floorSort(P.proj.items.map(it => { const L = locOf(it); return {n: [L.bldg, L.floor].filter(Boolean).join(" · "), b: L.bldg, f: L.floor}; }));
   return names.map(n => ({name: n || "No floor given", only: it => keyL(it) === n}));
+}
+/* a floor group's typical repeat as its column / section shows it: "×8", "×4 / ×8", "×8 (part)" when some of it is counted once ("" none) */
+function flGrpRep(only){
+  if (!flRepAny()) return ""; const s = new Set(); let one = false;
+  P.proj.items.forEach(it => { if (only && !only(it)) return; const n = repOf(it); if (n > 1) s.add(n); else one = true; });
+  return s.size ? "×" + [...s].sort((a, b) => a - b).join(" / ×") + (one ? " (part)" : "") : "";
+}
+/* the typical floors each condition's quantity takes in (some of the measurements: only) -> Map(condition id -> "Typical 3rd–10th ×8"), in one pass */
+function repNotes(only){
+  const by = new Map(); if (!flRepAny()) return by;
+  P.proj.items.forEach(it => { if (only && !only(it)) return; const f = repFloor(it); if (!f) return; const m = by.get(it.cond) || new Map(); m.set(flLow(f.name) + "|" + flRep(f), f.name + " ×" + flRep(f)); by.set(it.cond, m); });
+  return new Map([...by].map(([id, m]) => [id, [...m.values()].join(", ")]));
+}
+const repNote = (c, only) => repNotes(only).get(c.id) || "";
+/* the bill with floors as columns — one line per item (the 17-Nov layout): every bill line of every floor (floorGroups, in floor order)
+   rolled up into the row of the item it comes from — a floor's own copy of a condition (c.src) into its condition's row, an assembly
+   item into its own row — one column per floor (a typical floor's × N already in, shown in its header), "Not on a floor" when something
+   is in none, and the Total: the sum of its columns. A copy with another unit or rate than its condition keeps a row of its own, so each
+   row is priced as the bill prices it. An item whose formula is not a plain sum (ceil(L/8)+1, a fixed 1) comes out different worked out
+   floor by floor than on the whole: the difference goes in a last column "Formula on the whole", so every row's total is the bill's.
+   -> {cols: [{name, rep, none, adj}], rows: [{k, l, name, boq, unit, rate, q: [qty per column], tot, whole, adj}], amt} — whole: the
+   row's quantity in the bill as one (= tot) */
+function billFloorCols(){
+  const G = floorGroups(), fam = c => c.flpk && c.src ? c.src : c.id, rows = [], at = new Map();
+  const key = l => [fam(l.c), l.kind, l.kind === "asm" ? String(l.a.id || l.a.name || "") : "", String(l.unit), +l.rate || 0, l.bq || ""].join("|");
+  const row = l => { const k = key(l); let r = at.get(k); if (!r) { r = {k, l, name: l.kind === "cond" ? condShort(l.c) : l.name, boq: l.boq || "", unit: l.unit, rate: +l.rate || 0, q: [], tot: 0, whole: 0, seen: false}; at.set(k, r); rows.push(r); } return r; };
+  billLines().forEach(l => { row(l).whole += l.qty; });   // (the bill as one: the rows' order, and what each row's total is checked against)
+  const cols = G.map(g => ({name: g.name === "No floor given" ? "Not on a floor" : g.name, rep: flGrpRep(g.only), none: g.name === "No floor given"}));
+  G.forEach((g, j) => billLines(g.only).forEach(l => { const r = row(l); r.q[j] = (r.q[j] || 0) + l.qty; r.seen = true; }));
+  let ni = cols.findIndex(c => c.none);
+  rows.forEach(r => { if (r.seen || !r.whole) return; if (ni < 0) { ni = cols.length; cols.push({name: "Not on a floor", rep: "", none: true}); } r.q[ni] = (r.q[ni] || 0) + r.whole; });   // (an assembly item with nothing measured: as the bill has it)
+  rows.forEach(r => { for (let j = 0; j < cols.length; j++) r.q[j] = r.q[j] || 0; r.tot = r.q.reduce((a, v) => a + v, 0); r.adj = Math.abs(r.whole - r.tot) > 1e-9 * Math.max(1, Math.abs(r.whole)) ? r.whole - r.tot : 0; });
+  if (rows.some(r => r.adj)) { cols.push({name: "Formula on the whole", rep: "", adj: true}); rows.forEach(r => { r.q.push(r.adj); r.tot = r.q.reduce((a, v) => a + v, 0); }); }   // (the bill's figure less its floors added)
+  return {cols, rows, amt: rows.reduce((a, r) => a + r.tot * r.rate, 0)};
 }
 /* assembly templates that ship with the tool: formulas only, never a rate — rates come from the bill with source and date */
 const ASM_BUILTIN = [
@@ -4357,7 +4403,7 @@ async function asmDialog(c){
 
 function dimText(r){
   const parts = [r.nos, r.A, r.L, r.W, r.H].map((v, i) => v == null ? null : i === 0 ? String(v) : i === 1 ? f3(uV(v, "Sft")) + " " + uL("Sft") : uLen(v)).filter(v => v != null);
-  return parts.join(" × ") + (r.F != null ? " × slope " + r.F.toFixed(4) : "");
+  return parts.join(" × ") + (r.F != null ? " × slope " + r.F.toFixed(4) : "") + (r.T != null ? " × " + r.T + " floors" : "");   // (a typical floor folder: its own step)
 }
 
 /* ------------------------------------------------------------------ tools and pointer */
@@ -5368,8 +5414,8 @@ function hoverText(id){
   const o = objById(id); if (!o) return "";
   if (!o.cond) return MK_TYPES.has(o.type) ? mkHover(o) : (MARK_TOOLS[o.type] || (o.type === "legend" ? "Takeoff legend" : o.type)) + (o.text ? " — " + o.text : "") + (o.locked ? " · locked" : "");
   const c = cond(o.cond), k = itemScale(o); if (!c) return "";
-  const q = k ? rowsOf(o, k).reduce((a, r) => a + r.qty, 0) : null;
-  return (o.label ? o.label + " · " : "") + c.name + (q == null ? " · scale not set" : crossed(o) ? " · ⚠ crosses itself — left out of the totals" : " · " + fq(q, c.unit) + " " + uL(c.unit)) + (o.locked ? " · locked" : "");
+  const q = k ? rowsOf(o, k).reduce((a, r) => a + r.qty, 0) : null, rp = repOf(o);
+  return (o.label ? o.label + " · " : "") + c.name + (q == null ? " · scale not set" : crossed(o) ? " · ⚠ crosses itself — left out of the totals" : " · " + fq(q, c.unit) + " " + uL(c.unit) + (rp > 1 ? " (" + fq(q / rp, c.unit) + " × " + rp + " typical floors)" : "")) + (o.locked ? " · locked" : "");
 }
 /* ------------------------------------------------------------------ appearance (as Bluebeam's Properties toolbar, and more)
    Every condition has an appearance (c.ap) — line colour, opacity, style, width (screen px or paper pt), start / end heads,
@@ -5522,7 +5568,7 @@ function measSvg(it, c, o){
   if (o.sel) lzs = Math.max(lzs, LBL_SEL_Z);   // the selected object's label stays readable
   if (k && o.lbl && a.lpos !== "none" && !lenLblOff(c, o.sel || o.selMany) && (!o.screen || fit === "smart" || fs0 * lzs >= (o.lps ? LBL_PS_MIN_PX : LBL_MIN_PX))) {   // on screen smaller than that it could not be read: left out (hover still tells) — a PlanSwift tag stays down to a speck, as there
     const L = capLines(it, c, k, a), mq = +S.lbl.minQty || 0;
-    if (L.length && !(mq > 0 && !o.sel && !lo && Math.abs(rowsOf(it, k).reduce((s2, r) => s2 + r.qty, 0)) < mq)) {   // View → Labels: no label for a piece under that quantity
+    if (L.length && !(mq > 0 && !o.sel && !lo && Math.abs(rowsOf(it, k, true).reduce((s2, r) => s2 + r.qty, 0)) < mq)) {   // View → Labels: no label for a piece under that quantity
       const d = apLabelDims(L, a, lzs), sc2 = area ? polyArea(scr) : polyLen(scr);
       const big = fit === "smart" ? (area ? sc2 >= 0.45 * d.w * d.hh : sc2 >= 0.6 * Math.min(d.w, apLabelDims([L.join(" · ")], a, lzs).w)) : area ? sc2 > 2500 * lz * lz : sc2 > 60 * lz;   // smart: an object at least about as big as its label
       if (big || o.sel || !o.small || lo) {
@@ -5583,7 +5629,7 @@ const itemAreaFt = (it, k) => it.shape === "circle" ? Math.PI * Math.pow(dist(it
 const itemPerimFt = (it, k) => it.shape === "circle" ? 2 * Math.PI * dist(it.pts[0], it.pts[1]) / k : polyLen(itemPoly(it), true) / k;
 function condTotalsList(c, its){
   const a = apOf(c), T0 = {len: 0, ded: 0, area: 0, darea: 0, per: 0, n: 0, pts: 0, segs: 0, noScale: 0, crossed: 0}, out = [];
-  its.forEach(it => { const k = qScale(it); if (!k) { T0.noScale++; return; } if (crossed(it)) { T0.crossed++; return; } const poly = itemPoly(it), sgn = it.kind === "ded" || it.kind === "open" ? -1 : 1, nos = +it.nos || 1;
+  its.forEach(it => { const k = qScale(it); if (!k) { T0.noScale++; return; } if (crossed(it)) { T0.crossed++; return; } const poly = itemPoly(it), sgn = it.kind === "ded" || it.kind === "open" ? -1 : 1, nos = (+it.nos || 1) * repOf(it);   // (× N of a typical floor folder, as the quantity)
     if (sgn < 0 && c.type !== "count") { const rs = rowsOf(it, k); if (rs.length && rs.every(r => r.below)) { T0.n++; return; } }   // (at or under the threshold: not taken off, as on the sheet)
     if (c.type === "count") { T0.pts += it.pts.length * nos; return; }
     if (c.type === "area") { const A = itemAreaFt(it, k) * nos; if (sgn > 0) T0.area += A; else T0.darea += A; T0.per += itemPerimFt(it, k) * nos * (sgn > 0 ? 1 : 0); }
@@ -5597,6 +5643,7 @@ function condTotalsList(c, its){
   else out.push(["Count", String(T0.pts) + " Nos"]);
   out.push(["Quantity", fq(q.net, c.unit) + " " + uL(c.unit) + (c.unit !== "ft" && c.unit !== "Sft" && c.unit !== "cft" ? "" : a.units !== "ft" ? " (" + apQty(q.net, c.unit, a) + ")" : "")], ["Measurements", String(T0.n)]);
   if (T0.sloped) out.push(["Sloped", T0.sloped + " × √(1 + p²) in the quantity (the figures above are on plan)"]);
+  if (flRepAny()) { const tf = new Map(); its.forEach(it => { const f = repFloor(it); if (f) tf.set(flLow(f.name) + "|" + flRep(f), f.name + " ×" + flRep(f)); }); if (tf.size) out.push(["Typical floors", "incl. " + [...tf.values()].join(", ") + " — counted that many times in every figure above"]); }
   if (T0.noScale) out.push(["No scale", T0.noScale + " measurement" + (T0.noScale > 1 ? "s" : "")]);
   if (T0.crossed) out.push(["Crosses itself", T0.crossed + " outline" + (T0.crossed > 1 ? "s" : "") + " left out — fix the points"]);
   return out;
@@ -5612,6 +5659,7 @@ function itemTotalsList(it, c, k){   // one measurement's own totals, in its app
   else out.push(["Count", it.pts.length * nos + " Nos"]);
   if (it.shape === "circle") out.push(["Radius / dia", apLen(dist(it.pts[0], it.pts[1]) / k, a) + " / " + apLen(2 * dist(it.pts[0], it.pts[1]) / k, a)]);
   if (rows[0] && rows[0].F != null) out.push(["Slope", pitchText(pitchOf(it, c)) + " × " + rows[0].F.toFixed(4)]);
+  if (rows[0] && rows[0].T != null) { const tf = repFloor(it); out.push(["Typical floors", "× " + rows[0].T + (tf ? " — " + tf.name : "") + " (the figures above are one floor)"]); }
   out.push(["Quantity", fq(q, c.unit) + " " + uL(c.unit)]);
   return out;
 }
@@ -5791,9 +5839,9 @@ function loadLbl(){ let o = null; try { o = JSON.parse(pref("zdTakeoffLbl") || "
   if (o && !o.v3) Object.assign(S.lbl, {style: "ps", show: "nameqty", lenSel: true, v3: 1});   // PlanSwift's labels: switched to once for labels set before (Classic in View → Labels brings the old look back)
   if (o && !o.v4) Object.assign(S.lbl, {fit: "smart", minPx: 9, maxPx: 14, collide: "hide", declutter: true, zoom: true, lenAlong: true, shortName: true, v4: 1}); }   // the professional labels (17-Nov-2026): readable at every zoom, never on one another — switched to once
 function capLines(it, c, k, ap){
-  const o = S.lbl, out = [], u = t => o.units ? " " + t : "", rows = rowsOf(it, k), q = rows.reduce((a, r) => a + r.qty, 0), poly = itemPoly(it);
+  const o = S.lbl, out = [], u = t => o.units ? " " + t : "", rows = rowsOf(it, k, true), q = rows.reduce((a, r) => a + r.qty, 0), poly = itemPoly(it), rp = repOf(it);   // (the label is what is drawn: one floor, then "×8" for a typical floor folder)
   const own = x => x && x.ap && (x.ap.units != null || x.ap.dec != null), ps = lblPS() && !own(c) && !own(it);   // PlanSwift's figures, unless units or decimals are set on the condition / measurement
-  const A0 = ap || null, fL = v => ps ? psQty(v, "ft") : A0 ? apLen(v, A0) : uLen(v) + u(uL("ft")), fA = v => ps ? psQty(v, "Sft") : A0 ? apArea(v, A0) : fq(v, "Sft") + u(uL("Sft")), fQ = v => ps ? psQty(v, c.unit) : A0 ? apQty(v, c.unit, A0) : fq(v, c.unit) + u(uL(c.unit));
+  const A0 = ap || null, fL = v => ps ? psQty(v, "ft") : A0 ? apLen(v, A0) : uLen(v) + u(uL("ft")), fA = v => ps ? psQty(v, "Sft") : A0 ? apArea(v, A0) : fq(v, "Sft") + u(uL("Sft")), fQ = v => (ps ? psQty(v, c.unit) : A0 ? apQty(v, c.unit, A0) : fq(v, c.unit) + u(uL(c.unit))) + (rp > 1 ? " ×" + rp : "");
   const ded = it.kind === "ded", mode = ded ? (LBL_DED[o.dedShow] ? o.dedShow : "qty") : (LBL_SHOW[o.show] ? o.show : "full");
   if (mode === "off") return [];
   if (mode !== "full") { const nm = it.label || (ded ? (c.type === "area" ? "Cut-out" : "Deduction") : lblCondName(c));
@@ -5819,6 +5867,7 @@ function capLines(it, c, k, ap){
     if (o.dims && c.unit !== "ft") out.push((+c.h ? "H " + uLen(+c.h) : "") + (+c.t ? (+c.h ? " · " : "") + "T " + uLen(+c.t) : "") + ((+c.faces || 1) > 1 && c.unit === "Sft" ? " · " + c.faces + " faces" : ""));
   }
   if (!out.length && it.label) out.push(it.label);
+  if (rp > 1 && out.length && !out.some(s => String(s).includes(" ×" + rp))) out[out.length - 1] += " ×" + rp;   // (a run labelled by its length only: still shows it counts × N)
   return out.filter(Boolean);
 }
 function labelBox(p, lines, col, z){   // a caption of one or more lines centred on p (screen units × z)
@@ -5964,16 +6013,16 @@ function legendRows0(m){
   if (fl === "*") { const by = new Map(); list.forEach(it => { const n = flLow(locOf(it).floor); if (!by.has(n)) by.set(n, []); by.get(n).push(it); });
     if (by.size > 1 || !by.has("")) { const out = [], names = floorsOf(keyOf(m.file, m.page)).map(f => f.name).concat([""]);
       [...by.keys()].forEach(n => { if (!names.some(x => flLow(x) === n)) names.push(n); });
-      names.forEach(n => { const L = by.get(flLow(n)); by.delete(flLow(n)); const rs = L ? legendRowsOf(L, m).map(r => Object.assign(r, {nm: condShort(r.c)})) : []; if (rs.length) out.push({sec: n || "No floor"}, ...rs); });
+      names.forEach(n => { const L = by.get(flLow(n)); by.delete(flLow(n)); const rs = L ? legendRowsOf(L, m).map(r => Object.assign(r, {nm: condShort(r.c)})) : []; if (rs.length) out.push({sec: (n || "No floor") + flRepTag(keyOf(m.file, m.page), n)}, ...rs); });
       return out; } }
   return legendRowsOf(list, m);
 }
-const legendTitle = m => { const t = m.title || 'Takeoff Legend', f = m.scope === 'all' ? "" : String(m.floor || ""); return f && f !== "*" && !t.toLowerCase().includes(f.toLowerCase()) ? t + " — " + f : t; };
+const legendTitle = m => { const t = m.title || 'Takeoff Legend', f = m.scope === 'all' ? "" : String(m.floor || ""); const x = f && f !== "*" ? flRepTag(keyOf(m.file, m.page), f) : ""; return (f && f !== "*" && !t.toLowerCase().includes(f.toLowerCase()) ? t + " — " + f : t) + (x && !t.includes(x.trim()) ? x : ""); };   // (a typical floor: "… — Typical floor ×8")
 function legendRowsOf(list, m){   // one row per condition: its quantity, the perimeter of its areas (as P in the bill), the look its measurements have
   const map = new Map();
   list.forEach(it => { const c = cond(it.cond); if (!c) return; let q = 0, has = false, per = 0;
-    if (c.type === 'count') { q = (+it.pts?.length || 0) * Math.max(1, +it.nos || 1); has = true; }
-    else { const k = qScale(it); if (k) { q = rowsOf(it, k).reduce((a, r) => a + (+r.qty || 0), 0); has = true; if (c.type === 'area' && it.kind === 'shape') per = (+it.nos || 1) * itemPerimFt(it, k); } }
+    if (c.type === 'count') { q = (+it.pts?.length || 0) * Math.max(1, +it.nos || 1) * repOf(it); has = true; }   // (× N of a typical floor folder, as every quantity)
+    else { const k = qScale(it); if (k) { q = rowsOf(it, k).reduce((a, r) => a + (+r.qty || 0), 0); has = true; if (c.type === 'area' && it.kind === 'shape') per = (+it.nos || 1) * repOf(it) * itemPerimFt(it, k); } }
     if (!has && !q) return;
     const x = map.get(c.id) || {c, q: 0, has: false, per: 0, its: []}; x.q += q; x.has = x.has || has; x.per += per; x.its.push(it); map.set(c.id, x); });
   let rows = [...map.values()].filter(x => x.has || x.q !== 0); rows.forEach(x => { x.ap = legAp(x.c, x.its); });
@@ -6026,7 +6075,7 @@ function legVars(r){   // a row's variables (as a custom column's) and its gross
   if (r._v) return r._v;
   const ids = new Set((r.its || []).map(i => i.id)), only = it => ids.has(it.id), c = r.c, g = {ga: 0, da: 0, gl: 0, dl: 0, n: 0, ck: 0, pg: new Set()};
   (r.its || []).forEach(it => { g.pg.add(keyOf(it.file, it.page)); if (it.kind === "shape") { g.n++; if (it.qa === "checked") g.ck++; }
-    const k = qScale(it); if (!k || c.type === "count" || crossed(it)) return; const nos = +it.nos || 1, neg = it.kind === "ded" || it.kind === "open";
+    const k = qScale(it); if (!k || c.type === "count" || crossed(it)) return; const nos = (+it.nos || 1) * repOf(it), neg = it.kind === "ded" || it.kind === "open";
     if (neg) { const rs = rowsOf(it, k); if (rs.length && rs.every(r => r.below)) return; }   // (at or under the threshold: not taken off)
     if (c.type === "area") { const A = itemAreaFt(it, k) * nos; if (neg) g.da += A; else g.ga += A; }
     else { const L = (it.kind === "open" ? openW(it, k) : it.shape === "circle" ? itemPerimFt(it, k) : polyLen(it.pts) / k) * nos; if (neg) g.dl += L; else g.gl += L; } });
@@ -6710,10 +6759,10 @@ function condTreeHtml(shown){
       const T0 = floorTotals(pk), T = {}, fls = floorsOf(pk).map(x => x.name);   // (by name in any case, as floorsOf)
       Object.keys(T0).forEach(n => { const t = T[flLow(n)] = T[flLow(n)] || {}; Object.keys(T0[n]).forEach(c => { t[c] = (t[c] || 0) + T0[n][c]; }); });
       if (Object.keys(T[""] || {}).length) fls.push("");   // the page's floors, then what is in none
-      fls.forEach(fn => { const q = Object.assign({}, T[flLow(fn)] || {}), lk = "l:" + pk + "|" + flLow(fn), fo = floorNamed(pk, fn);
+      fls.forEach(fn => { const q = Object.assign({}, T[flLow(fn)] || {}), lk = "l:" + pk + "|" + flLow(fn), fo = floorNamed(pk, fn), rp = flRep(fo), dn = rp > 1 ? floorRepNos(pk, fn).length : 0;   // (a typical floor: × N, and its measurements with a Nos of their own)
         if (fn) shown.forEach(c => { if (c.flpk === pk && flLow(c.fl) === flLow(fn) && !(c.id in q)) { q[c.id] = 0; used.add(c.id); } });   // (its own conditions with nothing measured yet)
         const n = shown.filter(c => c.id in q).length;
-        h += `<div class="ctr fl" data-cgrp="${esc(lk)}" data-flpk="${esc(pk)}" data-fl="${esc(fn)}" style="padding-left:26px" title="${fn ? esc(fn) + (fo && fo.r ? " — measurements inside its boundary" : "") + " · click to fold / unfold · double-click to zoom to it · right-click or ⋯ for its menu" : "Measurements in no floor of this page · double-click to zoom to them"}"><span class="car">${off.has(lk) ? "&#9656;" : "&#9662;"}</span>${fn ? "&#128194;" : "&#9675;"} <b>${esc(fn || "No floor")}</b><span class="small">${n}</span><button class="ed" data-flmenu="1" title="Floor menu: zoom, move the selected here, rename, boundary, order, delete">&#8943;</button></div>`;
+        h += `<div class="ctr fl" data-cgrp="${esc(lk)}" data-flpk="${esc(pk)}" data-fl="${esc(fn)}" style="padding-left:26px" title="${fn ? esc(fn) + (fo && fo.r ? " — measurements inside its boundary" : "") + " · click to fold / unfold · double-click to zoom to it · right-click or ⋯ for its menu" : "Measurements in no floor of this page · double-click to zoom to them"}"><span class="car">${off.has(lk) ? "&#9656;" : "&#9662;"}</span>${fn ? "&#128194;" : "&#9675;"} <b>${esc(fn || "No floor")}</b>${rp > 1 ? `<span class="flrep" title="Typical floor: every quantity in it counts × ${rp} (⋯ → Repeats ×N…)${dn ? " — ⚠ " + dn + " with a Nos of their own too: check nothing is counted twice" : ""}">×${rp}${dn ? " ⚠" : ""}</span>` : ""}<span class="small">${n}</span><button class="ed" data-flmenu="1" title="Floor menu: zoom, move the selected here, rename, boundary, order, delete">&#8943;</button></div>`;
         if (off.has(lk)) return;
         h += shown.filter(c => c.id in q).map(c => condRowHtml(c, q[c.id], 3, pk)).join("") || '<div class="small" style="padding:2px 0 4px 56px">nothing measured on this floor yet — draw its boundary (⋯), or select measurements and right-click → Move to floor</div>'; });
     });
@@ -6748,18 +6797,19 @@ function renderSheet(){
   if (S.otherTab) msgs.unshift(`<b>⚠ This project is ${esc(S.otherTab)}.</b> Two open copies overwrite each other's work when they save — keep one open. <button class="btn sm" data-reload="1">Reload this one</button>`);
   wb.innerHTML = msgs.join("<br>"); wb.classList.toggle("on", msgs.length > 0);
   if (!P.proj.items.length) { el.innerHTML = '<div class="empty">Measurements appear here as you draw, in the house format: <b>Nos × L × W × H</b> in ' + (isM() ? "metres (m, m², m³)" : "decimal feet") + ', deductions as their own rows.</div>'; $("shInfo").textContent = ""; return; }
-  let h = '<table class="sh"><thead><tr><th>#</th><th>Description</th><th class="n">Nos × L × W × H</th><th class="n">Qty</th></tr></thead><tbody>', n = 0;
+  let h = '<table class="sh"><thead><tr><th>#</th><th>Description</th><th class="n">Nos × L × W × H</th><th class="n">Qty</th></tr></thead><tbody>', n = 0; const RN = repNotes();   // (the typical floors each condition takes in)
   P.proj.conds.forEach(c => {
     const its = shSorted(P.proj.items.filter(i => i.cond === c.id && qaFilterOk(i) && shMatch(i, c)), c); if (!its.length) return;
     const t = condTotals(c);
-    h += `<tr class="ch"><td colspan="4"><span class="sw" style="background:${c.color}"></span>${c.boq ? `<span class="boq">${esc(c.boq)}</span> ` : ""}${esc(c.name)} <span style="font-weight:400;color:var(--muted)">(${esc(uL(c.unit))})</span>${(P.proj.cols || []).length ? `<span class="ccols">${colChips(c)}</span>` : ""}</td></tr>`;
+    h += `<tr class="ch"><td colspan="4"><span class="sw" style="background:${c.color}"></span>${c.boq ? `<span class="boq">${esc(c.boq)}</span> ` : ""}${esc(c.name)} <span style="font-weight:400;color:var(--muted)">(${esc(uL(c.unit))})${RN.get(c.id) ? " · incl. typical " + esc(RN.get(c.id)) : ""}</span>${(P.proj.cols || []).length ? `<span class="ccols">${colChips(c)}</span>` : ""}</td></tr>`;
     its.forEach(it => {
-      const k = qScale(it), vp = viewportAt(it.file, it.page, it.pts[0]), lt = locText(locOf(it)), pg = pageName(it) + (vp ? " · " + vp.name : "") + (lt ? " · " + lt : "");
+      const k = qScale(it), vp = viewportAt(it.file, it.page, it.pts[0]), lt = locTextN(it), pg = pageName(it) + (vp ? " · " + vp.name : "") + (lt ? " · " + lt : "");
       if (!k) { h += `<tr class="it${it.id === S.sel ? " sel" : ""}" data-item="${esc(it.id)}"><td>${++n}</td><td>${esc(it.label || kindName(it, c))}<div class="ds">${esc(pg)} · scale not set</div></td><td class="n">—</td><td class="n">—</td></tr>`; return; }
       rowsOf(it, k).forEach((r, i) => {
         const desc = (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") : "");
         const sub = [pg, r.runs && r.runs.length > 1 ? "runs " + r.runs.map(uLen).join(" + ") : "", r.F != null ? "slope " + pitchText(pitchOf(it, c)) + " — plan × √(1 + p²) = × " + r.F.toFixed(4) : "", r.rise ? "vertical " + uLenT(r.rise) + ", added once" : "", r.how === "poly" ? "plan area of the " + r.sides + "-sided outline" : "", r.how === "circle" ? "circle, dia " + uLenT(r.D) + (c.type === "area" ? " — area = π/4 × D²" : " — length = π × D") : "",
                      c.type === "linear" && c.unit === "Sft" && (+c.faces || 1) > 1 && it.kind !== "ded" ? "Nos includes " + c.faces + " faces" : "",
+                     r.T != null ? "typical floor “" + ((repFloor(it) || {}).name || "") + "” — × " + r.T + " floors" + ((+it.nos || 1) > 1 ? " · ⚠ its own Nos " + (+it.nos) + " too — check it is not counted twice" : "") : "",
                      r.below ? "≤ " + f2(uV(+c.dedMin || 0, dedU(c))) + " " + uL(dedU(c)) + " — not deducted (house rule)" : "",
                      i === 0 && r.bad ? "⚠ OUTLINE CROSSES ITSELF — its area by coordinates is not the area drawn: left out of the total, fix the points" : ""].filter(Boolean).join(" · ");
         h += `<tr class="it${r.sign < 0 ? " ded" : ""}${r.below || r.bad ? " below" : ""}${it.id === S.sel ? " sel" : ""}" data-item="${esc(it.id)}"><td>${i === 0 ? ++n : ""}</td><td>${esc(desc)}${i === 0 ? qaBadges(it) + `<button class="rn" title="Rename (e.g. Bedroom 1)" data-rename="${esc(it.id)}">&#9998;</button>` : ""}<div class="ds">${esc(sub)}</div></td>
@@ -6817,7 +6867,7 @@ function condDetailHtml(c){
     <div class="small" style="margin-top:6px">Click a measurement to see its own details. Press <kbd>A</kbd> / <kbd>R</kbd> / <kbd>C</kbd> to measure with this condition.</div>`;
 }
 function itemDetailHtml(it, c, k){
-  const poly = itemPoly(it), rows = k ? rowsOf(it, k) : [], net = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), r0 = rows[0], pg = pageName(it), loc = locText(locOf(it)), pc = it.pts.length;
+  const poly = itemPoly(it), rows = k ? rowsOf(it, k) : [], net = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), r0 = rows[0], pg = pageName(it), loc = locTextN(it), pc = it.pts.length;
   const pz = c.type !== "count" && it.kind !== "open" ? pitchOf(it, c) : 0;
   const geom = !k ? [] : it.shape === "circle" ? [["Radius R", uLenT(dist(it.pts[0], it.pts[1]) / k)], ["Diameter D", uLenT(2 * dist(it.pts[0], it.pts[1]) / k)], ["Circumference", uLenT(polyLen(poly, true) / k)], ["Area", uArea2(polyArea(poly) / k / k)]]
     : c.type === "area" ? [["Area", crossed(it) ? "— the outline crosses itself" : f3(uV(polyArea(it.pts) / k / k, "Sft")) + " " + uL("Sft")], ["Perimeter", uLenT(polyLen(it.pts, true) / k)], ["Points", String(pc)]]
@@ -8935,7 +8985,7 @@ function exportSegmentsCsv(){
 function loadExcel(){ return window.ExcelJS ? Promise.resolve(window.ExcelJS) : new Promise((ok, bad) => { const s = document.createElement("script"); s.src = EXCELJS; s.onload = () => ok(window.ExcelJS); s.onerror = () => bad(new Error("Excel library could not be loaded (offline?) — use CSV")); document.head.appendChild(s); }); }
 function saveBlob(blob, name){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
 const fileBase = () => (P.proj.name || "takeoff").replace(/[^A-Za-z0-9]+/g, "_") + "_" + today();
-function rowDesc(x){ const {r, it, i} = x, c = cond(it.cond); return (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") + " " + uLenT(Math.abs(r.rise)) : "") + (r.F != null ? " × slope " + pitchIn(pitchOf(it, c)) + " (√(1 + p²) = " + r.F.toFixed(4) + ")" : "") + (r.below ? " (≤ " + f2(+c.dedMin || 0) + " — not deducted)" : "") + (r.bad ? " — ⚠ OUTLINE CROSSES ITSELF: its area by coordinates is not the area drawn, left out of the total until the points are fixed" : r.how === "poly" ? " (plan area, " + r.sides + "-sided outline — area in the L column)" : r.how === "circle" ? " (circle dia " + uLenT(r.D) + (r.A != null ? ", π/4 × D² — area in the L column)" : ", π × D)") : ""); }
+function rowDesc(x){ const {r, it, i} = x, c = cond(it.cond); return (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") + " " + uLenT(Math.abs(r.rise)) : "") + (r.F != null ? " × slope " + pitchIn(pitchOf(it, c)) + " (√(1 + p²) = " + r.F.toFixed(4) + ")" : "") + (r.T != null ? " × " + r.T + " floors (" + ((repFloor(it) || {}).name || "typical floor") + ")" : "") + (r.below ? " (≤ " + f2(+c.dedMin || 0) + " — not deducted)" : "") + (r.bad ? " — ⚠ OUTLINE CROSSES ITSELF: its area by coordinates is not the area drawn, left out of the total until the points are fixed" : r.how === "poly" ? " (plan area, " + r.sides + "-sided outline — area in the L column)" : r.how === "circle" ? " (circle dia " + uLenT(r.D) + (r.A != null ? ", π/4 × D² — area in the L column)" : ", π × D)") : ""); }
 async function exportExcel(){
   busy("Building Excel…");
   try {
@@ -8948,7 +8998,7 @@ async function exportExcel(){
     ws.mergeCells("A2:I2"); ws.getCell("A2").value = "PDF takeoff · " + dmy(today()) + (isM() ? " · metres (m, m², m³)" : " · decimal feet") + " · Qty = Nos × L × W × H (blank = not used) · deductions as negative rows";
     ws.getCell("A2").font = {size: 9, color: {argb: "FF52514E"}};
     ws.mergeCells("A3:I3"); ws.getCell("A3").value = "Blue = measured / input · green = formula · grey = totals · yellow = check (see Assumptions)"; ws.getCell("A3").font = {size: 9, color: {argb: "FF52514E"}};
-    const SR = sheetRows(), anyF = SR.some(g => g.rows.some(x => x.r.F != null));   // a slope: its factor in column L, inside the row's PRODUCT
+    const SR = sheetRows(), anyF = SR.some(g => g.rows.some(x => x.r.F != null)), RNx = repNotes();   // a slope: its factor in column L, inside the row's PRODUCT
     if (anyF) { ws.getColumn(12).width = 10; ws.getCell("A2").value += " · sloped rows × slope √(1 + p²) in column L"; }
     /* a wall measured in ft whose condition has a height or thickness (its Properties): W = its thickness, H = its height on every row,
        its Qty still its length (Nos × L), and its wall area (Nos × L × H × faces) and volume (Nos × L × W × H) in two columns of their
@@ -8956,13 +9006,16 @@ async function exportExcel(){
     const wallWH = c => c.type === "linear" && c.unit === "ft" && (+c.h > 0 || +c.t > 0), anyW = SR.some(g => wallWH(g.c)), cA = anyF ? 13 : 12, cV = cA + 1;
     if (anyW) { ws.getColumn(cA).width = 14; ws.getColumn(cV).width = 14;
       ws.getCell("A2").value += " · a wall in " + uL("ft") + ": W its thickness, H its height (its Properties), Qty its length; wall area and volume in columns " + xlLetter(cA) + "–" + xlLetter(cV); }
+    const anyT = SR.some(g => g.rows.some(x => x.r.T != null)), cT = anyW ? cV + 1 : cA, LT = xlLetter(cT);   // a typical floor folder's × N: its own input column, inside the row's PRODUCT
+    if (anyT) { ws.getColumn(cT).width = 10; ws.getCell("A2").value += " · a typical floor folder's × N floors in column " + LT; }
     const hr = ws.getRow(4); hr.values = ["S.No", "Description", "Drawing / page", "Nos", "L (" + uL("ft") + ") / Area", "W (" + uL("ft") + ")", "H (" + uL("ft") + ")", "Qty", "Unit", "Location", "QA"].concat(anyF ? ["Slope ×"] : []);
     if (anyW) { if (!anyF) hr.getCell(12).value = ""; hr.getCell(cA).value = "Wall area (" + uL("Sft") + ")"; hr.getCell(cV).value = "Volume (" + uL("cft") + ")"; }
+    if (anyT) { for (let n = 12; n < cT; n++) if (hr.getCell(n).value == null) hr.getCell(n).value = ""; hr.getCell(cT).value = "Floors ×"; }
     hr.font = {bold: true, color: {argb: "FFFFFFFF"}}; hr.eachCell(c => { c.fill = HEAD; });
     let row = 5, sn = 0; const totals = [];
     for (const g of SR) {
       const ww = wallWH(g.c), faces = +g.c.faces || 1;
-      const head = ws.getRow(row); head.values = ["", (g.c.boq ? g.c.boq + " — " : "") + g.c.name + " (" + uL(g.c.unit) + ")" + (ww ? " — " + [+g.c.h > 0 ? "H " + uLenT(+g.c.h) : "", +g.c.t > 0 ? "T " + uLenT(+g.c.t) : "", faces > 1 ? faces + " faces" : ""].filter(Boolean).join(", ") : g.c.type === "linear" && g.c.unit !== "ft" ? " — H " + uLenT(+g.c.h) + (g.c.t ? ", T " + uLenT(+g.c.t) : "") + ((+g.c.faces || 1) > 1 ? ", " + g.c.faces + " faces" : "") : g.c.unit === "cft" ? " — T " + uLenT(+g.c.t) : "")];
+      const head = ws.getRow(row); head.values = ["", (g.c.boq ? g.c.boq + " — " : "") + g.c.name + " (" + uL(g.c.unit) + ")" + (ww ? " — " + [+g.c.h > 0 ? "H " + uLenT(+g.c.h) : "", +g.c.t > 0 ? "T " + uLenT(+g.c.t) : "", faces > 1 ? faces + " faces" : ""].filter(Boolean).join(", ") : g.c.type === "linear" && g.c.unit !== "ft" ? " — H " + uLenT(+g.c.h) + (g.c.t ? ", T " + uLenT(+g.c.t) : "") + ((+g.c.faces || 1) > 1 ? ", " + g.c.faces + " faces" : "") : g.c.unit === "cft" ? " — T " + uLenT(+g.c.t) : "") + (RNx.get(g.c.id) ? " — incl. typical " + RNx.get(g.c.id) : "")];
       head.font = {bold: true}; for (let n = 1; n <= 9; n++) head.getCell(n).fill = GREY;
       const first = ++row;
       g.rows.forEach(x => {
@@ -8979,16 +9032,17 @@ async function exportExcel(){
           if (v != null) { cell.fill = BLUE; cell.numFmt = j === 0 ? "0.###" : "0.000"; cell.protection = {locked: false}; }
         });
         if (r.F != null) { const fc = rr.getCell(12); fc.value = r.F; fc.fill = BLUE; fc.numFmt = "0.0000"; fc.protection = {locked: false}; }   // √(1 + p²) as an input cell, live in the PRODUCT
-        const q = rr.getCell(8), cols = ww ? `D${row}:E${row}` : `D${row}:G${row}`;   // (a wall in ft: its Qty its length — W and H not in it)
-        q.value = r.below || r.bad ? {formula: "0", result: 0} : {formula: (r.sign < 0 ? "-" : "") + (r.F != null ? `PRODUCT(${cols},L${row})` : `PRODUCT(${cols})`), result: uV(r.qty, r.unit)};
+        if (r.T != null) { const tc = rr.getCell(cT); tc.value = r.T; tc.fill = BLUE; tc.numFmt = "0"; tc.protection = {locked: false}; }   // × N floors as an input cell, live in the PRODUCT
+        const q = rr.getCell(8), cols = ww ? `D${row}:E${row}` : `D${row}:G${row}`, tT = r.T != null ? "*" + LT + row : "";   // (a wall in ft: its Qty its length — W and H not in it)
+        q.value = r.below || r.bad ? {formula: "0", result: 0} : {formula: (r.sign < 0 ? "-" : "") + "PRODUCT(" + [cols].concat(r.F != null ? ["L" + row] : [], r.T != null ? [LT + row] : []).join(",") + ")", result: uV(r.qty, r.unit)};
         q.fill = r.below || r.bad ? YELLOW : GREEN; q.numFmt = qFmt(r.unit);
         if (ww) {   // its wall area and volume, as its Properties work them out (on plan: no slope)
-          const n0 = r.sign * (r.nos || 1) * (uX(r.L, "ft") || 0), neg = r.sign < 0 ? "-" : "";
-          if (H != null) { const c2 = rr.getCell(cA); c2.value = {formula: `${neg}D${row}*E${row}*G${row}` + (faces > 1 ? "*" + faces : ""), result: n0 * uX(H, "ft") * faces}; c2.fill = GREEN; c2.numFmt = qFmt("Sft"); }
-          if (H != null && W != null) { const c3 = rr.getCell(cV); c3.value = {formula: `${neg}D${row}*E${row}*F${row}*G${row}`, result: n0 * uX(W, "ft") * uX(H, "ft")}; c3.fill = GREEN; c3.numFmt = qFmt("cft"); }
+          const n0 = r.sign * (r.nos || 1) * (uX(r.L, "ft") || 0) * (r.T || 1), neg = r.sign < 0 ? "-" : "";   // (× N floors of a typical floor folder too)
+          if (H != null) { const c2 = rr.getCell(cA); c2.value = {formula: `${neg}D${row}*E${row}*G${row}` + (faces > 1 ? "*" + faces : "") + tT, result: n0 * uX(H, "ft") * faces}; c2.fill = GREEN; c2.numFmt = qFmt("Sft"); }
+          if (H != null && W != null) { const c3 = rr.getCell(cV); c3.value = {formula: `${neg}D${row}*E${row}*F${row}*G${row}` + tT, result: n0 * uX(W, "ft") * uX(H, "ft")}; c3.fill = GREEN; c3.numFmt = qFmt("cft"); }
         }
         rr.getCell(9).value = uL(r.unit);
-        if (i === 0) { rr.getCell(10).value = locText(locOf(it)); rr.getCell(11).value = QA_NAMES[it.qa || ""] + (it.qa === "checked" ? " — " + it.qaBy + ", " + dmy(it.qaAt) : "") + (it.ai && it.qa !== "checked" ? " · AI-generated" : "") + (it.copied && it.qa !== "checked" ? " · copied, not checked" : "") + (verOf(it) ? " · " + VER_NAMES[verOf(it)] : "");
+        if (i === 0) { rr.getCell(10).value = locTextN(it); rr.getCell(11).value = QA_NAMES[it.qa || ""] + (it.qa === "checked" ? " — " + it.qaBy + ", " + dmy(it.qaAt) : "") + (it.ai && it.qa !== "checked" ? " · AI-generated" : "") + (it.copied && it.qa !== "checked" ? " · copied, not checked" : "") + (verOf(it) ? " · " + VER_NAMES[verOf(it)] : "");
           if (it.qa !== "checked") rr.getCell(11).fill = YELLOW; }
         if (r.sign < 0) rr.font = {color: {argb: "FFB32D2D"}};
         row++;
@@ -9030,8 +9084,28 @@ async function exportExcel(){
     const lc = wb.addWorksheet("By location");
     lc.columns = [{header: "Building / floor", width: 26}, {header: "BOQ code", width: 13}, {header: "Item", width: 46}, {header: "Qty", width: 13}, {header: "Unit", width: 8}, {header: "Rate PKR", width: 13}, {header: "Amount PKR", width: 15}];
     lc.getRow(1).font = {bold: true, color: {argb: "FFFFFFFF"}}; lc.getRow(1).eachCell(c2 => { c2.fill = HEAD; });
-    floorGroups().forEach(g => billLines(g.only).forEach(l => { const r = lc.addRow([g.name, l.boq || "", (l.kind === "asm" ? "   " : "") + l.name, +uV(l.qty, l.unit).toFixed(isM() ? 6 : 3), uL(l.unit), uX(l.rate, l.unit, 1) || 0, {formula: `D${lc.rowCount + 1}*F${lc.rowCount + 1}`, result: l.qty * (l.rate || 0)}]);
-      r.getCell(4).numFmt = "#,##0.000"; r.getCell(6).numFmt = "#,##0.00"; r.getCell(7).numFmt = "#,##0.00"; }));
+    floorGroups().forEach(g => { const gn = g.name + (x => x ? " " + x : "")(flGrpRep(g.only)); billLines(g.only).forEach(l => { const r = lc.addRow([gn, l.boq || "", (l.kind === "asm" ? "   " : "") + l.name, +uV(l.qty, l.unit).toFixed(isM() ? 6 : 3), uL(l.unit), uX(l.rate, l.unit, 1) || 0, {formula: `D${lc.rowCount + 1}*F${lc.rowCount + 1}`, result: l.qty * (l.rate || 0)}]);
+      r.getCell(4).numFmt = "#,##0.000"; r.getCell(6).numFmt = "#,##0.00"; r.getCell(7).numFmt = "#,##0.00"; }); });
+    { const F = billFloorCols();   // one line per item with floors as columns (as the Bill's "floors as columns"): the Total a live SUM over its floors
+      if (F.rows.length) {
+        const fc = wb.addWorksheet("By floor (columns)", {views: [{state: "frozen", ySplit: 1}], pageSetup: {paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0}});
+        const nC = F.cols.length, c0 = 4, cT = c0 + nC, X = xlLetter;
+        fc.columns = [{width: 6}, {width: 13}, {width: 46}].concat(F.cols.map(c => ({width: Math.max(12, Math.min(28, (c.name + (c.rep ? " " + c.rep : "")).length + 3))})), [{width: 14}, {width: 8}, {width: 13}, {width: 15}]);
+        const hr = fc.getRow(1); hr.values = ["S.No", "BOQ code", "Item"].concat(F.cols.map(c => c.name + (c.rep ? " " + c.rep : "")), ["Total", "Unit", "Rate PKR", "Amount PKR"]);
+        hr.font = {bold: true, color: {argb: "FFFFFFFF"}}; hr.alignment = {wrapText: true, vertical: "middle"}; hr.eachCell(c2 => { c2.fill = HEAD; });
+        let sn = 0;
+        F.rows.forEach(r => { const n = fc.rowCount + 1, rr = fc.getRow(n), U = r.unit, qs = r.q.map(v => +uV(v, U).toFixed(9));
+          rr.getCell(1).value = r.l.kind === "cond" ? ++sn : ""; rr.getCell(2).value = r.boq; rr.getCell(3).value = (r.l.kind === "asm" ? "   " : "") + r.name;
+          qs.forEach((v, j) => { const cl = rr.getCell(c0 + j); cl.value = v; cl.numFmt = qFmt(U); });
+          const tc = rr.getCell(cT); tc.value = {formula: `SUM(${X(c0)}${n}:${X(cT - 1)}${n})`, result: qs.reduce((a, v) => a + v, 0)}; tc.numFmt = qFmt(U); tc.fill = GREEN;
+          rr.getCell(cT + 1).value = uL(U);
+          const rc = rr.getCell(cT + 2); rc.value = uX(r.rate, U, 1) || 0; rc.numFmt = "#,##0.00"; rc.fill = BLUE;
+          const ac = rr.getCell(cT + 3); ac.value = {formula: `${X(cT)}${n}*${X(cT + 2)}${n}`, result: r.tot * r.rate}; ac.numFmt = "#,##0.00"; ac.fill = GREEN;
+          if (r.l.kind === "cond") rr.font = {bold: true}; });
+        const n = fc.rowCount + 1, tr = fc.getRow(n); tr.getCell(3).value = "Total";
+        tr.getCell(cT + 3).value = {formula: n > 2 ? `SUM(${X(cT + 3)}2:${X(cT + 3)}${n - 1})` : "0", result: F.amt}; tr.getCell(cT + 3).numFmt = "#,##0.00"; tr.font = {bold: true}; for (let j = 1; j <= cT + 3; j++) tr.getCell(j).fill = GREY;
+        fc.addRow([]); fc.addRow(["", "", "One line per item: each floor's own copy of a condition is added into its item; a typical floor (× N in its header) is counted N times in its column. Total = SUM of the floor columns" + (F.cols.some(c => c.adj) ? " and of “Formula on the whole” (an item whose formula is not a plain sum, e.g. a ceil, worked out on the whole bill less its floors added)" : "") + " — the Bill sheet's quantity."]);
+      } }
     if ((P.proj.openings || []).length) {
       const os = wb.addWorksheet("Openings");
       os.columns = [{header: "Mark", width: 10}, {header: "Type", width: 10}, {header: "Width " + uL("ft"), width: 11}, {header: "Height " + uL("ft"), width: 11}, {header: "Area " + uL("Sft"), width: 11}, {header: "Placed", width: 9}];
@@ -9097,7 +9171,8 @@ function exportCsv(){
   const rows = [["S.No", "Condition", "Description", "Drawing / page", "Nos", "L (" + uL("ft") + ") / Area (" + uL("Sft") + ")", "W (" + uL("ft") + ")", "H (" + uL("ft") + ")", "Qty", "Unit", "BOQ code", "Location", "QA"]];
   let sn = 0; const SR = sheetRows(), anyF = SR.some(g => g.rows.some(x => x.r.F != null)); if (anyF) rows[0].push("Slope ×");   // a slope's factor: its own last column
   const anyV = P.proj.items.some(i => verOf(i)); if (anyV) rows[0].push("Verification");   // how far each outline is proved (a traced / imported takeoff)
-  SR.forEach(g => { g.rows.forEach(x => { const r = x.r; rows.push([x.i === 0 ? ++sn : "", g.c.name, rowDesc(x), pageName(x.it), r.nos ?? "", r.bad ? "" : r.A != null ? f3(uV(r.A, "Sft")) : r.L == null ? "" : uLen(r.L), r.bad || r.W == null ? "" : uLen(r.W), r.bad || r.H == null ? "" : uLen(r.H), qCsv(uV(r.qty, r.unit), r.unit), uL(r.unit), g.c.boq || "", x.i === 0 ? locText(locOf(x.it)) : "", x.i === 0 ? QA_NAMES[x.it.qa || ""] + (x.it.ai && x.it.qa !== "checked" ? " · AI" : "") + (x.it.copied && x.it.qa !== "checked" ? " · copied" : "") : ""].concat(anyF ? [r.F != null ? r.F.toFixed(4) : ""] : []).concat(anyV ? [x.i === 0 && verOf(x.it) ? VER_NAMES[verOf(x.it)] : ""] : [])); });
+  const anyT = SR.some(g => g.rows.some(x => x.r.T != null)); if (anyT) rows[0].push("Floors ×");   // a typical floor folder's × N: in the Qty, and its own column
+  SR.forEach(g => { g.rows.forEach(x => { const r = x.r; rows.push([x.i === 0 ? ++sn : "", g.c.name, rowDesc(x), pageName(x.it), r.nos ?? "", r.bad ? "" : r.A != null ? f3(uV(r.A, "Sft")) : r.L == null ? "" : uLen(r.L), r.bad || r.W == null ? "" : uLen(r.W), r.bad || r.H == null ? "" : uLen(r.H), qCsv(uV(r.qty, r.unit), r.unit), uL(r.unit), g.c.boq || "", x.i === 0 ? locTextN(x.it) : "", x.i === 0 ? QA_NAMES[x.it.qa || ""] + (x.it.ai && x.it.qa !== "checked" ? " · AI" : "") + (x.it.copied && x.it.qa !== "checked" ? " · copied" : "") : ""].concat(anyF ? [r.F != null ? r.F.toFixed(4) : ""] : []).concat(anyV ? [x.i === 0 && verOf(x.it) ? VER_NAMES[verOf(x.it)] : ""] : []).concat(anyT ? [r.T != null ? r.T : ""] : [])); });
     rows.push(["", g.c.name, "Total " + g.c.name, "", "", "", "", "", qCsv(uV(g.t.net, g.c.unit), g.c.unit), uL(g.c.unit), g.c.boq || "", "", ""]); });
   const t = rows.map(r => r.map(v => { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(",")).join("\r\n");
   saveBlob(new Blob(["﻿" + t], {type: "text/csv;charset=utf-8"}), fileBase() + "_Measurement.csv");
@@ -9153,7 +9228,7 @@ function pageOverlaySvg0(file, page, sc, W, H, legend){
     const c = cond(it.cond); if (!c) return;
     const k = qScale(it), rows = k ? rowsOf(it, k) : [], q = rows.reduce((a, r) => a + r.qty, 0), col = c.color, ded = it.kind === "ded";
     tot[c.id] = (tot[c.id] || 0) + q; (its[c.id] = its[c.id] || []).push(it);
-    if (c.type === "area" && it.kind === "shape" && k && !crossed(it)) per[c.id] = (per[c.id] || 0) + (+it.nos || 1) * itemPerimFt(it, k);   // (as P in the bill)
+    if (c.type === "area" && it.kind === "shape" && k && !crossed(it)) per[c.id] = (per[c.id] || 0) + (+it.nos || 1) * repOf(it) * itemPerimFt(it, k);   // (as P in the bill)
     if (c.type === "count") { h.push(countSvg(c, it.pts, T, z, -1)); return; }
     if (it.kind === "open") { const a = T(it.pts[0]), b = T(it.pts[1]); h.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#d03b3b" stroke-width="${4 * z * wz}" stroke-linecap="round"/>`); return; }
     h.push(measSvg(it, c, {T, z, lz: o.z > 0 ? z : z * lblPageK(file, page), lps: lblPS() && !(o.z > 0), wz, sp: sc, k, lbl: lblOn, seg: lblOn && S.lbl.seg, small: false, lblOut: LBX}));   // (a plot gives its labels' size on paper)
@@ -10869,7 +10944,7 @@ function nosSet(n){ S.nosNext = Math.max(1, Math.min(100000, Math.round(+n || 1)
 function nosMenu(){
   const r = ribAnchor("rbNos").getBoundingClientRect(), n = nosNow();
   ctxShow([{h: "Nos for each new measurement", s: "areas, runs, cut-outs, openings · a count stays one a click"}].concat([1, 2, 3, 4, 5, 6, 8, 10, 12].map(k => ({t: "× " + k + (k === 1 ? " — each counts once" : ""), on: n === k, fn: () => nosSet(k)})),
-    [{t: "Other…", fn: async () => { const v = await ask("Nos for each new measurement", `<div class="fg"><label>Nos</label><input type="number" id="nosIn" min="1" max="100000" step="1" value="${n}"></div><p class="small" style="margin-top:6px">e.g. 8 for a typical floor measured once for 8 floors. Counts are not multiplied.</p>`, "Set", () => { const x = Math.round(+$("nosIn").value); return x >= 1 && x <= 100000 ? x : "A whole number, 1 or more"; }, "nosIn"); if (v) nosSet(v); }},
+    [{t: "Other…", fn: async () => { const v = await ask("Nos for each new measurement", `<div class="fg"><label>Nos</label><input type="number" id="nosIn" min="1" max="100000" step="1" value="${n}"></div><p class="small" style="margin-top:6px">e.g. 8 for a typical floor measured once for 8 floors. Counts are not multiplied. For a whole typical floor, give its floor folder <b>Repeats ×N</b> instead (its ⋯ menu in the By page tree) — not both.</p>`, "Set", () => { const x = Math.round(+$("nosIn").value); return x >= 1 && x <= 100000 ? x : "A whole number, 1 or more"; }, "nosIn"); if (v) nosSet(v); }},
       {sep: 1}, {t: "Set Nos of the selection…", fn: nosSelDialog, dis: !selIds().size}]), r.left, r.bottom + 4);
 }
 function nosTyped(buf){   // *3 + Enter while drawing: this shape gets Nos 3 (finished at once when it can be)
@@ -11779,7 +11854,7 @@ function reportPrint(){
   const row = c => { const t = condTotals(c), n = P.proj.items.filter(i => i.cond === c.id).length; return n ? `<tr><td><span class="sw" style="background:${c.color}"></span>${c.boq ? esc(c.boq) + " · " : ""}${esc(c.name)}</td><td class="n">${n}</td><td class="n">${fq(t.gross, c.unit)}</td><td class="n">${t.ded ? "−" + fq(t.ded, c.unit) : ""}</td><td class="n"><b>${fq(t.net, c.unit)}</b></td><td>${esc(uL(c.unit))}</td></tr>` : ""; };
   const pages = allPages().filter(o => P.proj.items.some(i => i.file === o.f.id && i.page === o.i)).map(o => { const sh = (P.proj.sheets || {})[o.key] || {}, n = P.proj.items.filter(i => i.file === o.f.id && i.page === o.i), st = scaleState(P.proj.scales[o.key]);
     return `<tr><td>${esc(sh.no || "")}</td><td>${esc(sh.title || "")}</td><td>${esc(o.f.name.replace(/\.pdf$/i, ""))} p.${o.i}</td><td>${esc([sh.bldg, sh.floor].filter(Boolean).join(" · "))}</td><td class="n">${n.length}</td><td class="n">${n.filter(i => i.qa === "checked").length}</td><td>${esc(st.t)}</td></tr>`; }).join("");
-  const fl = floorGroups(), byFloor = fl.length > 1 ? fl.map(g => `<tr class="g"><td colspan="3">${esc(g.name)}</td></tr>` + billLines(g.only).filter(l => l.kind === "cond").map(l => `<tr><td>${esc(l.name)}</td><td class="n">${fq(l.qty, l.unit)}</td><td>${esc(uL(l.unit))}</td></tr>`).join("")).join("") : "";
+  const fl = floorGroups(), byFloor = fl.length > 1 ? fl.map(g => `<tr class="g"><td colspan="3">${esc(g.name + (x => x ? " " + x : "")(flGrpRep(g.only)))}</td></tr>` + billLines(g.only).filter(l => l.kind === "cond").map(l => `<tr><td>${esc(l.name)}</td><td class="n">${fq(l.qty, l.unit)}</td><td>${esc(uL(l.unit))}</td></tr>`).join("")).join("") : "";
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(P.proj.name)} — takeoff report</title><style>
     body{font:12px "Segoe UI",Arial,sans-serif;color:#1e2b3a;margin:24px}h1{font-size:20px;color:#0f2942;margin:0 0 4px}h2{font-size:14px;color:#0f2942;margin:22px 0 6px;border-bottom:2px solid #0f2942;padding-bottom:3px}
     table{width:100%;border-collapse:collapse}th{background:#12263f;color:#fff;font-size:10.5px;text-align:left;padding:5px 6px}td{padding:4px 6px;border-bottom:1px solid #e3e8ef;vertical-align:top}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -11814,8 +11889,8 @@ function reportBuild(o){   // -> {o, cols, groups: [{name, rows | sub: [{name, r
   const pgOrd = new Map(allPages().map((x, n) => [x.key, n])), cOrd = new Map(P.proj.conds.map((c, n) => [c.id, n])), recs = [];
   P.proj.items.forEach(it => { const c = cond(it.cond), k = c && qScale(it); if (!k) return;   // no page scale: left out, as on the measurement sheet (counts need none)
     const R = rowsOf(it, k), key = keyOf(it.file, it.page), L = locOf(it), r = rateOf(c, c.unit);
-    recs.push({it, c, key, qty: R.reduce((a, x) => a + x.qty, 0), nos: c.type === "count" ? R.reduce((a, x) => a + (+x.nos || 0), 0) : +it.nos || 1, lbl: it.label || kindName(it, c) + (it.kind === "ded" ? " (deduction)" : ""),
-      floor: [L.bldg, L.floor].filter(Boolean).join(" · ") || repPage(key), fb: L.bldg, ff: L.floor, rate: !r.na && r.rate > 0 ? r.rate : 0});
+    recs.push({it, c, key, qty: R.reduce((a, x) => a + x.qty, 0), nos: c.type === "count" ? R.reduce((a, x) => a + (+x.nos || 0) * (x.T || 1), 0) : +it.nos || 1, lbl: (it.label || kindName(it, c) + (it.kind === "ded" ? " (deduction)" : "")) + (R[0] && R[0].T ? " × " + R[0].T + " floors" : ""),
+      floor: [L.bldg, L.floor].filter(Boolean).join(" · ") || repPage(key), fb: L.bldg, ff: L.floor, rp: R[0] && R[0].T || 1, rate: !r.na && r.rate > 0 ? r.rate : 0});
     const x = recs[recs.length - 1]; x.qty = uV(x.qty, c.unit); x.rate = uR(x.rate, c.unit); });   // in the project's units (the amount is the same)
   let flOrd = null; const flO = x => { if (!flOrd) flOrd = new Map(floorSort(recs.map(y => ({n: y.floor, b: y.fb, f: y.ff}))).map((n, i) => [n, i])); return flOrd.get(x.floor); };   // floors in their order (floorSort), pages after
   const byOrd = (a, b) => typeof a.ord === "number" && typeof b.ord === "number" ? a.ord - b.ord : String(a.ord).localeCompare(String(b.ord), undefined, {numeric: true});
@@ -11828,8 +11903,10 @@ function reportBuild(o){   // -> {o, cols, groups: [{name, rows | sub: [{name, r
         return line(g.recs[0].c, {page: ks.length === 1 ? repPage(ks[0]) : ks.length + " pages", lbl: "", nos: g.recs.reduce((a, x) => a + x.nos, 0), qty: g.recs.reduce((a, x) => a + x.qty, 0), rate: g.recs[0].rate, n: g.recs.length}); })
     : L.slice().sort((a, b) => cOrd.get(a.c.id) - cOrd.get(b.c.id) || pgOrd.get(a.key) - pgOrd.get(b.key)).map(x => line(x.c, {page: repPage(x.key), lbl: x.lbl, nos: x.nos, qty: x.qty, rate: x.rate, n: 1}));
   const sum = (rows, g) => { const us = [...new Set(rows.map(r => r.unit))]; return Object.assign(g, {unit: us.length === 1 ? us[0] : null, qty: us.length === 1 ? rows.reduce((a, r) => a + r.qty, 0) : null, amt: rows.reduce((a, r) => a + (r.amt || 0), 0), n: rows.reduce((a, r) => a + r.n, 0)}); };
-  const groups = split(recs, lv[0]).map(g => { if (!lv[1]) { const rows = rowsOfG(g.recs); return sum(rows, {name: g.name, rows}); }
-    const sub = split(g.recs, lv[1]).map(s => { const rows = rowsOfG(s.recs); return sum(rows, {name: s.name, rows}); }); return sum(sub.flatMap(s => s.rows), {name: g.name, sub}); });
+  const rpTag = L => { const s = new Set(L.map(x => x.rp).filter(n => n > 1)); return s.size ? " ×" + [...s].sort((a, b) => a - b).join(" / ×") + (L.some(x => x.rp === 1) ? " (part)" : "") : ""; };   // a typical floor's group: "… ×8"
+  const gN = g => o.grp === "floor" ? g.name + rpTag(g.recs) : g.name;
+  const groups = split(recs, lv[0]).map(g => { if (!lv[1]) { const rows = rowsOfG(g.recs); return sum(rows, {name: gN(g), rows}); }
+    const sub = split(g.recs, lv[1]).map(s => { const rows = rowsOfG(s.recs); return sum(rows, {name: s.name, rows}); }); return sum(sub.flatMap(s => s.rows), {name: gN(g), sub}); });
   const byCond = P.proj.conds.map(c => { const L = recs.filter(x => x.c === c); return L.length ? {c, unit: uL(c.unit), qty: L.reduce((a, x) => a + x.qty, 0), amt: L.reduce((a, x) => a + (x.rate ? x.qty * x.rate : 0), 0), n: L.length, rate: L[0].rate} : null; }).filter(Boolean);
   const us = [...new Set(groups.map(g => g.unit))], gunit = us.length === 1 ? us[0] : null;   // the grand total's quantity: only when every group is in one unit ("mixed units" otherwise)
   return {o, cols, groups, byCond, amt: byCond.reduce((a, x) => a + x.amt, 0), n: recs.length, gunit, gqty: gunit ? groups.reduce((a, g) => a + g.qty, 0) : null};
@@ -12077,6 +12154,7 @@ function doorsOn(it){
 const LOC_KEYS = ["bldg", "floor", "zone", "room"], LOC_NAMES = {bldg: "Building", floor: "Floor", zone: "Zone / Apt", room: "Room"};
 function locOf(it){ const pk = keyOf(it.file, it.page), sh = (P.proj.sheets || {})[pk] || {}; return {bldg: it.bldg || sh.bldg || "", floor: floorName(it, pk) || sh.floor || "", zone: it.zone || "", room: it.room || ""}; }
 const locText = L => [L.bldg, L.floor, L.zone, L.room].filter(Boolean).join(" · ");
+const locTextN = it => { const L = locOf(it), n = repOf(it); return locText(n > 1 ? Object.assign({}, L, {floor: L.floor + " ×" + n}) : L); };   // as shown: "Typical 3rd–10th ×8"
 function locValues(k){ const s = new Set(); P.proj.items.forEach(it => { const v = locOf(it)[k]; if (v) s.add(v); }); Object.values(P.proj.sheets || {}).forEach(sh => { if (sh[k]) s.add(sh[k]); });
   if (k === "floor") Object.values(P.proj.floors || {}).forEach(L => (L || []).forEach(f => { if (f && f.name) s.add(f.name); }));   // (floor folders, empty ones too)
   return [...s].sort(); }
@@ -12115,6 +12193,46 @@ function floorName(it, pk){
   return flGrp(it, floorPt(it));
 }
 const floorOf = it => locOf(it).floor;
+/* typical floors: a floor folder standing for N floors — a "Typical 3rd–10th" plan measured once counts × 8. f.n is a whole number 2…999
+   (none: once). Every quantity of what is in the folder (areas, lengths, counts, deductions, openings) counts N times: rowsOf carries N on
+   each of its rows as one more printed factor T (the sheet's "… × 8 floors", Excel's "Floors ×" column), condVars and the totals the same,
+   so the conditions list, the bill, the Workbook links, the legends, the materials, the report and the exports all have it. The labels on
+   the drawing show what is drawn (one floor) with "×8"; the geometry checks look at one floor. */
+const FL_REP_MAX = 999;
+function flRep(f){ const n = f ? +f.n : 1; return Number.isInteger(n) && n >= 2 && n <= 999 ? n : 1; }   // (999 = FL_REP_MAX, written out: called before that line runs is safe)
+function repFloor(it){   // the typical floor folder (× N, N > 1) a measurement is in, or null
+  const pk = flPk(it), L = floorList(pk); if (!L.length || !L.some(f => flRep(f) > 1)) return null;
+  const n = locOf(it).floor, f = n ? floorNamed(pk, n) : null; return f && flRep(f) > 1 ? f : null;
+}
+function repOf(it){ const f = repFloor(it); return f ? flRep(f) : 1; }
+function flRepTag(pk, name){ const n = name ? flRep(floorNamed(pk, name)) : 1; return n > 1 ? " ×" + n : ""; }   // " ×8" after a typical floor's name
+function flRepAny(){ return !!(P.proj && P.proj.floors) && Object.values(P.proj.floors).some(L => (L || []).some(f => flRep(f) > 1)); }
+/* N read from a typical floor's name — "Typical 3rd to 10th" or "1st–8th floor" -> 8 (0: none) */
+function flRangeN(name){ const m = /(\d{1,3})\s*(?:st|nd|rd|th)?\s*(?:floors?\s*)?(?:to|[-–—~])\s*(\d{1,3})\s*(?:st|nd|rd|th)?/i.exec(String(name || "")); if (!m) return 0; const a = +m[1], b = +m[2]; return b > a && b - a + 1 <= FL_REP_MAX ? b - a + 1 : 0; }
+/* the measurements of a floor with a Nos of their own above 1 — in a × N folder they count N × Nos (maybe twice by mistake) */
+const floorNosOwn = (pk, name) => floorItems(pk, name).filter(it => (+it.nos || 1) > 1);
+const floorRepNos = (pk, name) => flRep(floorNamed(pk, name)) > 1 ? floorNosOwn(pk, name) : [];
+/* a floor's repeat set (1: counted once again); a floor met only on its measurements becomes a folder -> true, or why not (a string) */
+function floorRepSet(pk, name, n){
+  pk = pk || S.key; const nm = flName(name); if (!pk) return "Open a page first"; if (!nm) return "Give the floor a name";
+  n = +n; if (!(Number.isInteger(n) && n >= 1 && n <= FL_REP_MAX)) return "Repeats: a whole number from 1 to " + FL_REP_MAX;
+  if (flRep(floorNamed(pk, nm)) === n) return true;
+  mutate(() => { P.proj.floors = P.proj.floors || {}; const L = P.proj.floors[pk] = P.proj.floors[pk] || []; let f = L.find(x => flLow(x.name) === flLow(nm)); if (!f) L.push(f = {id: uid("FL"), name: nm, r: null}); if (n > 1) f.n = n; else delete f.n; },
+    n > 1 ? "“" + nm + "” repeats × " + n : "“" + nm + "” counted once");
+  return true;
+}
+async function floorRepAsk(pk, name){
+  pk = pk || S.key; const cur = flRep(floorNamed(pk, name)), g = flRangeN(name), own = floorNosOwn(pk, name);
+  const body = `<p><b>${esc(name)}</b> on ${esc(keyName(pk))} — a typical floor measured once that stands for several floors. Everything in it (areas, lengths, counts, deductions and openings) counts this many times: in the conditions list, the measurement sheet (as its own <b>× N floors</b> step), the bill, Excel, the legends, the materials and the report. The labels on the drawing keep showing one floor, with ×N.</p>
+    <div class="grid" style="margin-top:8px"><div class="fg"><label>Repeats — number of floors</label><input type="number" id="flRepN" min="1" max="${FL_REP_MAX}" step="1" value="${cur > 1 ? cur : g || 1}"></div></div>
+    <p class="small" style="margin-top:6px">1 = counted once (as before).${g && cur < 2 ? " Read from its name: " + g + " floors." : ""}</p>
+    ${own.length ? `<p class="warn small" style="margin-top:6px">⚠ ${own.length} measurement${own.length > 1 ? "s" : ""} in this floor also ha${own.length > 1 ? "ve" : "s"} a Nos of ${own.length > 1 ? "their" : "its"} own above 1 (${esc(own.slice(0, 4).map(i => (i.label || kindName(i, cond(i.cond) || {})) + " ×" + i.nos).join(", "))}${own.length > 4 ? " …" : ""}) — with Repeats they count Nos × Repeats: check nothing is counted twice.</p>` : ""}`;
+  const v = await ask("Repeats — " + name, body, "Set", () => { const s = String($("flRepN").value).trim(), x = +s; return s !== "" && Number.isInteger(x) && x >= 1 && x <= FL_REP_MAX ? {n: x} : "A whole number from 1 to " + FL_REP_MAX; }, "flRepN");
+  if (!v) return;
+  const r = floorRepSet(pk, name, v.n); if (r !== true) { toast(r, 3000); return; }
+  toast(v.n > 1 ? "“" + name + "” counts × " + v.n + " — every quantity in it" + (own.length ? " · ⚠ " + own.length + " with a Nos of their own: check them" : "") : "“" + name + "” is counted once", 3200);
+}
+async function floorSelect(pk, its){ const it = its[0]; if (!it) return; if (S.key !== pk) await gotoPage(it.file, it.page); setSel(its.map(i => i.id)); refresh(); }
 /* the page's floors: its folders in their order, then the floors its measurements are in without a folder (their own floor, the sheet's:
    "ad hoc", in the order first met) — [{id | null, name, r | null, adhoc}] */
 function floorsOf(pk){
@@ -12430,9 +12548,11 @@ async function floorRenameAsk(pk, name){
 }
 /* the menu of a floor row in the By page tree (⋯ or right-click) */
 function floorMenu(x, y, pk, name){
-  const f = floorNamed(pk, name), L = floorList(pk), at = f ? L.indexOf(f) : -1, n = floorItems(pk, name).length;
+  const f = floorNamed(pk, name), L = floorList(pk), at = f ? L.indexOf(f) : -1, n = floorItems(pk, name).length, rp = flRep(f), dbl = name ? floorRepNos(pk, name) : [];
   const ids = [...selIds()].filter(id => P.proj.items.some(i => i.id === id && flPk(i) === pk));
-  ctxShow([{h: name || "No floor", s: keyName(pk) + " · " + n + " measurement" + (n === 1 ? "" : "s")}, {t: "Zoom to it", k: "Dbl-click", fn: () => floorZoom(pk, name), dis: !(f && f.r) && !n},
+  ctxShow([{h: (name || "No floor") + (rp > 1 ? " ×" + rp : ""), s: keyName(pk) + " · " + n + " measurement" + (n === 1 ? "" : "s") + (rp > 1 ? " · every quantity × " + rp + " floors" : "")}, {t: "Zoom to it", k: "Dbl-click", fn: () => floorZoom(pk, name), dis: !(f && f.r) && !n},
+    name ? {t: "Repeats ×N… " + (rp > 1 ? "(now ×" + rp + ")" : "— a typical floor measured once"), fn: () => floorRepAsk(pk, name)} : null,
+    dbl.length ? {t: "⚠ " + dbl.length + " here also ha" + (dbl.length > 1 ? "ve a Nos of their" : "s a Nos of its") + " own (× Nos × " + rp + ") — select to check", fn: () => floorSelect(pk, dbl)} : null,
     name ? {t: "Move the selected here" + (ids.length ? " (" + ids.length + ")" : " — select on the drawing first"), fn: () => { const k = floorMove(ids, name, pk); toast(k ? k + " moved to “" + name + "”" : "Already in “" + name + "”", 2200); }, dis: !ids.length} : null,
     name ? {t: "Rename…", fn: () => floorRenameAsk(pk, name)} : null,
     name ? {t: f && f.r ? "Redraw its boundary" : "Draw its boundary", fn: () => floorBoxStart(pk, name)} : null,
@@ -12457,7 +12577,7 @@ async function floorsDialog(pk, found){
   const one = (f, i) => `<div class="cand"><input type="checkbox" data-flck="${i}"${!nT || f.titled !== false ? " checked" : ""} title="Add this floor"><input type="text" data-flnew="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name"><span class="small">${size(f.r)}${floorNamed(pk, f.name) ? " · its boundary replaces the one there" : ""}</span><button class="btn sm" data-flpz="${i}" title="Show this plan on the drawing (the dialog stays open)">Show</button></div>`;
   const prop = F.map((f, i) => !un || f.titled !== false ? one(f, i) : "").join("") + (un ? `<details style="margin-top:4px"><summary class="small">${un} other plan${un > 1 ? "s" : ""} with no floor title (sections, details, a site plan…) — tick one to add it as a floor</summary>${F.map((f, i) => f.titled === false ? one(f, i) : "").join("")}</details>` : "");
   const rows = L.map((f, i) => { const n = floorItems(pk, f.name).length;
-    return `<div class="cand"><input type="text" data-flname="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name" title="Type to rename"><span class="small">${n} measurement${n === 1 ? "" : "s"} · ${f.r ? "boundary drawn" : f.adhoc ? "set on its measurements" : "no boundary"}</span>
+    return `<div class="cand"><input type="text" data-flname="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name" title="Type to rename"><span class="small">${n} measurement${n === 1 ? "" : "s"} · ${f.r ? "boundary drawn" : f.adhoc ? "set on its measurements" : "no boundary"}</span><label class="small" title="Repeats: a typical floor measured once counts this many times (1 = once)${f.adhoc ? " — setting it makes the floor a folder of this page" : ""}" style="white-space:nowrap">× <input type="number" data-flrep="${i}" value="${flRep(floorNamed(pk, f.name))}" min="1" max="${FL_REP_MAX}" step="1" style="width:52px" aria-label="Repeats (floors)"></label>
       <button class="btn sm" data-fla="zoom" data-i="${i}" title="Show it on the drawing"${f.r || n ? "" : " disabled"}>Zoom</button><button class="btn sm" data-fla="box" data-i="${i}" title="Click two corners round this floor's plan">${f.r ? "Redraw" : "Draw"} boundary</button>${f.r ? `<button class="btn sm" data-fla="unbox" data-i="${i}" title="Remove the boundary (the floor stays)">No boundary</button>` : ""}
       ${f.adhoc ? "" : `<button class="btn sm" data-fla="up" data-i="${i}" title="Earlier in the list"${i ? "" : " disabled"}>&#9650;</button><button class="btn sm" data-fla="down" data-i="${i}" title="Later in the list"${i < floorList(pk).length - 1 ? "" : " disabled"}>&#9660;</button>`}<button class="btn sm dng" data-fla="del" data-i="${i}" title="Delete the floor — its measurements are kept, out of any floor">Delete</button></div>`; }).join("");
   const body = `<p><b>${esc(keyName(pk))}</b> — one sheet with several floor plans split by floor: every measurement inside a floor's boundary is in that floor. The By page tree lists each floor with its own conditions and quantities, and the bill, the report and Excel split by floor.</p>
@@ -12478,6 +12598,8 @@ async function floorsDialog(pk, found){
     setTimeout(() => document.addEventListener("pointerdown", function back(e){ document.removeEventListener("pointerdown", back, true); e.stopPropagation(); e.preventDefault(); $("dlgBack").classList.remove("peek"); S.flShow = null; draw(); }, true), 0); }));
   B.querySelectorAll("[data-flname]").forEach(inp => inp.addEventListener("change", () => { const f = L[+inp.dataset.flname], r = floorRename(pk, f.name, inp.value);
     if (r === true) { f.name = flName(inp.value); inp.value = f.name; $("dlgErr").textContent = ""; } else { $("dlgErr").textContent = r; inp.value = f.name; } }));
+  B.querySelectorAll("[data-flrep]").forEach(inp => inp.addEventListener("change", () => { const f = L[+inp.dataset.flrep], s = String(inp.value).trim(), r = s === "" ? "Repeats: a whole number from 1 to " + FL_REP_MAX : floorRepSet(pk, f.name, +s);   // a typical floor's × N
+    if (r === true) { $("dlgErr").textContent = ""; if (f.adhoc && floorNamed(pk, f.name)) again(); } else { $("dlgErr").textContent = r; inp.value = flRep(floorNamed(pk, f.name)); } }));   // (a floor that became a folder: the list again)
   B.querySelectorAll("[data-fla]").forEach(b => b.addEventListener("click", async () => { const a = b.dataset.fla, f = L[+b.dataset.i];
     if (a === "find") { busy("Finding the floor plans on this sheet…"); let r = []; try { r = await floorDetect(pk); } finally { busy(""); } if (S.key === pk) floorsDialog(pk, r); return; }
     if (a === "draw" || a === "box" || a === "zoom" || a === "add" || a === "legs" || a === "leg1") { if (ask.cur) ask.cur(null); }
@@ -12745,6 +12867,8 @@ function validate(){
   overlapCheck("project").forEach(p => { if (dk.has(p.a.id + "|" + p.b.id)) return; const ca = cond(p.a.cond), cb = cond(p.b.cond);
     out.push({lvl: "WARNING", msg: `${uArea(p.sft)} counted twice where ${nmOf(p.a)} and ${nmOf(p.b)} overlap — ${ca === cb ? ca.name : ca.name + " / " + cb.name} on ${pageName(p.a)} (Review → Overlaps to fix)`, ov: ca === cb ? 1 : 2}); });
   floorGaps().forEach(g => E("WARNING", `${g.c.name}: measured on ${g.have} floor${g.have > 1 ? "s" : ""}${g.bldg ? " of " + g.bldg : ""} but not on ${g.miss.join(", ")} — check nothing was missed there`));
+  if (flRepAny()) Object.entries(P.proj.floors).forEach(([pk, L]) => (L || []).forEach(f => { const n = flRep(f), d = n > 1 ? floorNosOwn(pk, f.name) : []; if (d.length)   // a typical floor (× N) holding measurements with their own Nos too
+    E("WARNING", `${keyName(pk)} — ${f.name} (× ${n} floors): ${d.length} measurement${d.length > 1 ? "s have a Nos of their" : " has a Nos of its"} own too (${d.slice(0, 6).map(i => (i.label || kindName(i, cond(i.cond) || {})) + " ×" + i.nos).join(", ")}${d.length > 6 ? " …" : ""}) — counted Nos × ${n}: check nothing is counted twice`); }));
   const rc = P.proj.items.filter(i => i.qa === "recheck").length, ai = P.proj.items.filter(i => i.ai && i.qa !== "checked").length, cp = P.proj.items.filter(i => i.copied && i.qa !== "checked").length;
   if (rc) E("ERROR", `${rc} measurement${rc > 1 ? "s" : ""} marked Recheck required`);
   if (ai) E("WARNING", `${ai} AI-generated measurement${ai > 1 ? "s" : ""} not yet checked`);
@@ -13440,7 +13564,7 @@ function dxfBuild(opts){
   P.proj.items.filter(it => it.file === S.fileId && it.page === S.pageNo).forEach(it => {
     const c = cond(it.cond), k = itemScale(it); if (!c || !it.pts || !it.pts.length || it.kind === "open") return;
     if (!k) { skipped++; return; }
-    const L = lname(c), q = rowsOf(it, k).reduce((a, r) => a + r.qty, 0), lab = (it.label ? it.label + " " : "") + c.name + " " + fq(q, c.unit) + " " + uL(c.unit);
+    const L = lname(c), q = rowsOf(it, k, true).reduce((a, r) => a + r.qty, 0), lab = (it.label ? it.label + " " : "") + c.name + " " + fq(q, c.unit) + " " + uL(c.unit) + (repOf(it) > 1 ? " x" + repOf(it) + " floors" : "");
     count++;
     if (c.type === "count") {
       it.pts.forEach(p => { const a = xy(p, k); put([0, "POINT"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0]); put([0, "CIRCLE"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0], [40, n4(0.5 * ftU)]); });
@@ -13631,6 +13755,7 @@ function paletteCmds(){
     add("Zoom window — drag a box round the part to see", () => setTool("zoomwin"), "View", "Z"); add("Fit page", () => { fit(); renderHi(); }, "View", "F");
     add("New condition", () => editCond(null), "Condition"); add("Custom columns… — your own figures per condition by formula (Tiles = Q / 4 * 1.05)", colsDialog, "Condition");
   add("Apply to pages / typical floors… — the selection, or a condition on this page, to the same place on other pages", () => copyToPagesDialog(selIds().size ? null : S.cond), "Edit"); add("All projects", showStart, "Project");
+  if (P.proj && S.key) floorsOf(S.key).forEach(f => { const pk = S.key, n = flRep(floorNamed(pk, f.name)); add("Repeats ×N of floor “" + f.name + "” — a typical floor measured once counts N times" + (n > 1 ? " (now ×" + n + ")" : ""), () => floorRepAsk(pk, f.name), "Tool"); });   // (the floors of the page open now)
   document.querySelectorAll("header button[id], #viewPop button[id], #qaBar button, aside button[id], .panel button[id]").forEach(b => btn(b, b.closest("#viewPop") ? "View" : b.closest("#qaBar") ? "Check" : "Button"));
   P.proj.conds.forEach(c => add("Use condition: " + c.name + " (" + (c.type === "count" ? "count" : c.unit || c.type) + ")", () => { S.cond = c.id; setTool(c.type === "count" ? "count" : "draw"); refresh(); toast("Condition: " + c.name, 1800); }, "Condition"));
   palAlias(L);
@@ -13794,7 +13919,7 @@ function ctxItem(hi, sp, q, e){
   const it = hi.it, c = cond(it.cond), ids = selIds(), many = ids.size > 1, k = itemScale(it), sel = [...ids].map(id => P.proj.items.find(i => i.id === id)).filter(Boolean);
   const runs = sel.filter(isRun), vi = !many && editPts(it) ? vertexAt(it, sp) : -1, sg = !many && (editPts(it) || it.shape === "circle") ? segAt(it, sp) : null;
   const cut = sg || (vi > 0 && vi < it.pts.length - 1 ? {i: vi - 1, p: it.pts[vi]} : null), lk = sel.some(o => o.locked), allLk = sel.length && sel.every(o => o.locked);
-  const qty = k ? fq(rowsOf(it, k).reduce((a, r) => a + r.qty, 0), c.unit) + " " + uL(c.unit) : "scale not set";
+  const qty = k ? fq(rowsOf(it, k).reduce((a, r) => a + r.qty, 0), c.unit) + " " + uL(c.unit) + (repOf(it) > 1 ? " (× " + repOf(it) + " typical floors)" : "") : "scale not set";
   const L = [{h: many ? ids.size + " selected" : (it.label || kindName(it, c)), s: many ? selTotals(ids) : c.name + " · " + qty + (it.locked ? " · locked" : "")}];
   if (!many) L.push({t: "Properties…", k: "Dbl-click", fn: focusProps}, {t: "Set as default", fn: () => setDefaultsFromSelection(it)}, {t: "Add to Tool Chest…", fn: () => toolChestDialog({object: it, name: (c.name || kindName(it, c)) + " profile"})}, {t: "Rename…", k: "F2", fn: () => renameItem(it)});
   L.push({sep: 1});
@@ -14990,7 +15115,7 @@ async function aiRunTool2(b){   // the tools that need no picture and no page sc
     if (!P.proj) return {err: "No project is open."};
     const it = P.proj.items.find(i => i.id === (inp.id || S.sel)); if (!it) return {err: inp.id ? "No measurement with that id." : "Nothing is selected — give an id."};
     const c = cond(it.cond) || {}, k = qScale(it); if (!k) return {err: "That page has no scale, so the measurement has no quantity yet."};
-    const fmt = v => v == null ? null : +(+v).toFixed(3), R = rowsOf(it, k).map(r => ({desc: rowDesc({r, it, i: 0}), sign: r.sign < 0 ? "deduct" : "add", dims: [r.nos, r.A, r.L, r.W, r.H, r.F].map((v, i) => v == null ? null : ["Nos", "A", "L", "W", "H", "slope"][i] + " " + (i === 5 ? v.toFixed(4) : fmt(v))).filter(Boolean).join(" × "), qty: fmt(r.qty), unit: r.unit}));
+    const fmt = v => v == null ? null : +(+v).toFixed(3), R = rowsOf(it, k).map(r => ({desc: rowDesc({r, it, i: 0}), sign: r.sign < 0 ? "deduct" : "add", dims: [r.nos, r.A, r.L, r.W, r.H, r.F, r.T].map((v, i) => v == null ? null : ["Nos", "A", "L", "W", "H", "slope", "typical floors"][i] + " " + (i === 5 ? v.toFixed(4) : fmt(v))).filter(Boolean).join(" × "), qty: fmt(r.qty), unit: r.unit}));
     const d = it.det;
     return {ok: {id: it.id, name: it.label || "", condition: c.name, page: pageName(it), rows: R, total: fmt(R.reduce((a, r) => a + r.qty, 0)), unit: c.unit,
       made_by: d ? {how: "Auto area", from: d.src, door_gap_ft: d.gap, detected_sft: d.a0, edited_since: detEdited(it), warning: d.flag || null} : it.ai ? "AI / agent (needs checking)" : "drawn by hand",
@@ -16202,7 +16327,7 @@ async function qsChecks(key){
     // the sheet against the drawing: a quantity in Sft / ft is its outline's area / length × Nos × slope (the sheet rounds each
     // dimension to 3 dp, so it may differ by that much)
     if ((c.unit === "Sft" && c.type === "area") || (c.unit === "ft" && c.type === "linear")) {
-      const rows = rowsOf(it, s.k), q = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), nos = +it.nos || 1, Fs = rows[0] && rows[0].F || 1, poly = itemPoly(it), sg = it.kind === "shape" ? 1 : -1;
+      const rows = rowsOf(it, s.k, true), q = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), nos = +it.nos || 1, Fs = rows[0] && rows[0].F || 1, poly = itemPoly(it), sg = it.kind === "shape" ? 1 : -1;   // (one floor: a typical folder's × N is not geometry)
       const geo = sg * nos * Fs * (c.type === "area" ? polyArea(poly) / s.k / s.k : (it.shape === "circle" ? polyLen(poly, true) : polyLen(it.pts)) / s.k) + (c.type === "linear" ? rows.filter(r => r.rise).reduce((a, r) => a + r.qty, 0) : 0);
       const tol = 0.002 * nos * Fs * Math.max(1, it.pts.length) + 0.01;
       if (!rows.some(r => r.below || r.bad) && Math.abs(q - geo) > tol) F("err", "sheet", `${pn} — <b>${nm}</b>: the sheet says ${fq(q, c.unit)} ${uL(c.unit)}, its outline on the drawing measures ${fq(geo)} ${c.unit} — the quantity does not match the geometry`, [it.id]);
@@ -16352,7 +16477,7 @@ const QS_COMMANDS = {
       const it0 = P.proj.items.find(i => i.id === (a.id || S.sel)), c = a.condition ? P.proj.conds.find(x => x.name.toLowerCase() === String(a.condition).toLowerCase()) : it0 ? cond(it0.cond) : S.cond ? cond(S.cond) : null;
       if (!c) return {ok: false, error: "select a measurement (or name its condition) to see what makes up its quantity"};
       const its = P.proj.items.filter(i => i.cond === c.id && onPage(i)); if (!its.length) return {ok: false, error: "nothing of " + c.name + " is measured on this page"};
-      const lines = its.map(it => { const k = qScale(it), rows = k ? rowsOf(it, k) : []; return `<b>${esc(it.label || it.id)}</b>${it.ai ? " (agent)" : ""}: ` + rows.map(r => (r.sign < 0 ? "− " : "") + [r.nos, r.A, r.L, r.W, r.H, r.F].filter(v => v != null).map(v => f3(v)).join(" × ") + (r.runs && r.runs.length > 1 ? " [legs " + r.runs.map(f3).join(" + ") + "]" : "") + " = " + fq(r.qty, c.unit) + (r.below ? " (not deducted — at or under the threshold)" : "")).join("; "); });
+      const lines = its.map(it => { const k = qScale(it), rows = k ? rowsOf(it, k) : []; return `<b>${esc(it.label || it.id)}</b>${it.ai ? " (agent)" : ""}: ` + rows.map(r => (r.sign < 0 ? "− " : "") + [r.nos, r.A, r.L, r.W, r.H, r.F, r.T].filter(v => v != null).map(v => f3(v)).join(" × ") + (r.runs && r.runs.length > 1 ? " [legs " + r.runs.map(f3).join(" + ") + "]" : "") + " = " + fq(r.qty, c.unit) + (r.below ? " (not deducted — at or under the threshold)" : "")).join("; "); });
       const tot = condTotals(c), pgTot = its.reduce((s, i) => s + (qtyOf(i) || 0), 0);
       return {ok: true, changed: [], select: its.map(i => i.id), measured: its.map(i => ({id: i.id, name: i.label, qty: +(qtyOf(i) || 0).toFixed(3)})),
         message: `<b>${esc(c.name)}</b> on this page = <b>${fq(pgTot, c.unit)} ${esc(uL(c.unit))}</b> from ${its.length} measurement${its.length > 1 ? "s" : ""} (selected on the drawing)${Math.abs(tot.net - pgTot) > 1e-6 ? ` — ${fq(tot.net, c.unit)} ${esc(uL(c.unit))} in the whole project` : ""}:<br>` + lines.join("<br>")};
@@ -20704,6 +20829,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
     settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow,
     floorsOf, floorAt, floorOf, floorTotals, floorAdd, floorMove, floorRename, floorDelete, floorSetBox, floorOrder, floorSplitCounts, floorSplitConds, floorShareSet, condShort, floorTitleName, floorDetect, floorRank, keyOf, mutate, renderConds,
     floorsDialog, floorAddMany, floorNext, floorTitleIn, floorZoom, floorMenu, floorBoxStart, floorNewAsk, floorLegends, floorLegendSplit, legendFloorSet, legendFit, legendTitle, floorTitleOf,
+    flRep, repOf, repFloor, floorRepSet, floorRepAsk, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
     contactPop, CONTACT_NO, quickItemsDialog, quickItemsAdd, qkCat, qkNeed, qkFind, PRESETS, QK_CATS, symList, symKeep, symCount, symCountDialog, sheetLinksMake, textPartBox, hatchSig, hatchIds, hatchSplitDialog, lvParse, lvTexts, lvHere, levelsRead, levelsPlace, levelsList, cutFillDialog, validate, followLink, itemPoly, cadCompareDialog, cadCompare, cadCompareClouds, cadCompareReport, cadQtyDialog, cadTakeoff, learnStore, learnFacts, learnSkills, learnProject, learnApply, learnDialog, learnTeamLoad, learnSend, learnSkip, learnWord, learnTake, learnPrompt, roomType, rulesPrompt, isRoomArea, condPop, condUse, condBack, condMru, renderCondPick, nosSet, nosNow, nosNew, nosMenu, nosTyped, nosSelDialog, autoMenu, autoWindowUI, mineSet, tbGroups, tbPref, MINE_START, applyChestProfile,
     get SNAP_PX(){ return SNAP_PX; }, get HIT_PX(){ return HIT_PX; }};   // for tests and the console
   const last = localStorage.getItem("zdTakeoffLast");

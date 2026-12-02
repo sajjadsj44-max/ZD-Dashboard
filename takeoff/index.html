@@ -717,7 +717,8 @@ table.sh td,table.sh th{padding-left:5px;padding-right:5px}
 .cview{display:flex;gap:2px;margin:0 2px 6px;background:var(--pg2,#eef2f7);border-radius:6px;padding:2px}.cview button{flex:1;border:0;background:none;font-size:11px;padding:3px 4px;border-radius:5px;color:#5b6b80;cursor:pointer}.cview button.on{background:#fff;color:var(--navy);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .ctree{font-size:12px}
 .ctr{display:flex;align-items:center;gap:5px;padding:3px 4px;cursor:pointer;user-select:none;color:var(--navy);white-space:nowrap;overflow:hidden}.ctr b{overflow:hidden;text-overflow:ellipsis;font-size:12px}.ctr .small{margin-left:auto;font-size:10.5px;color:var(--muted);flex:none}.ctr .car{color:#8a98ac;width:10px;flex:none}
-.ctr.root{background:#eef3fb;border-radius:4px;margin-top:3px}.ctr.fl b{color:#0b6e64}.ctr.fl:hover{background:#eefaf8}.ctr.pg b{color:#2b4fb8}.ctr.pg.cur{background:#f1f6ff}.ctr .ed{border:0;background:none;color:#8a98ac;cursor:pointer;padding:0 3px;flex:none}
+.ctr.root{background:#eef3fb;border-radius:4px;margin-top:3px}.ctr.fl b{color:#0b6e64}.ctr.fl:hover{background:#eefaf8}.ctr.fl .flrep{flex:none;font-size:10.5px;font-weight:700;color:#fff;background:#0b6e64;border-radius:8px;padding:0 6px;line-height:15px}
+.flcolw{overflow-x:auto}.flcolw table.sh.flcols th,.flcolw table.sh.flcols td{white-space:nowrap}.flcolw table.sh.flcols td:first-child{white-space:normal;min-width:150px}.flcolw table.sh.flcols th.fh{font-size:10.5px;text-transform:none}.flcolw table.sh.flcols td.ft{font-weight:700}.ctr.pg b{color:#2b4fb8}.ctr.pg.cur{background:#f1f6ff}.ctr .ed{border:0;background:none;color:#8a98ac;cursor:pointer;padding:0 3px;flex:none}
 .crow{display:flex;align-items:center;gap:5px;height:22px;padding-right:2px;border-bottom:1px solid #f0f3f7;cursor:pointer;font-size:12px}
 .crow:hover{background:#f4f7fc}.crow.on{background:#dbe7fb;box-shadow:inset 3px 0 0 var(--blue)}.crow.off .cn,.crow.off .cq{opacity:.45}
 .crow input[type=checkbox]{margin:0;width:12px;height:12px;flex:none;display:none}.crow:hover input[type=checkbox],.crow input[type=checkbox]:checked,.ticking .crow input[type=checkbox]{display:block}
@@ -1276,7 +1277,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
           <button class="tool" data-tool="cal" title="Set scale from a known length (K)"><svg class="ic"><use href="#i-cal"/></svg><span class="tl">Scale</span> <kbd>K</kbd></button>
         </div><div class="rgl">Check</div></div>
         <div class="rg"><div class="rgb">
-          <button class="tool" data-fn="floors" title="Floors on this page — one sheet with several floor plans split by floor: finds the plans and names each from its title (Ground floor, 1st floor …); the By page tree, the bill and Excel then give each floor its own quantities"><svg class="ic"><use href="#i-floors"/></svg><span class="tl">Floors</span></button>
+          <button class="tool" data-fn="floors" title="Floors on this page — one sheet with several floor plans split by floor: finds the plans and names each from its title (Ground floor, 1st floor …); the By page tree, the bill and Excel then give each floor its own quantities; a typical floor measured once can repeat × N (its × box here, or its ⋯ menu → Repeats ×N…)"><svg class="ic"><use href="#i-floors"/></svg><span class="tl">Floors</span></button>
           <button class="tool" data-tool="floorbox" title="Floor box — click two opposite corners round one floor plan, then name the floor: the measurements inside it are in that floor"><svg class="ic"><use href="#i-floorbox"/></svg><span class="tl">Floor box</span></button>
         </div><div class="rgl">Floors</div></div>
       </div>
@@ -1700,7 +1701,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-11-19a"></script>
+<script type="module" src="takeoff.js?v=2026-12-02f1"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
