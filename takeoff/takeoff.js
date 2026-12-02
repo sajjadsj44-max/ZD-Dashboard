@@ -509,6 +509,7 @@ function migrate(p, rep){
       else if (!(arr(f.r) && f.r.length === 4 && f.r.every(x => isFinite(num(x))))) { note("The boundary of floor folder “" + s + "” on " + k + " is broken — cleared, the folder is kept (draw its boundary again)"); f.r = null; }
       else { const r = f.r.map(num); f.r = [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]; }
       if (f.n != null) { const n = num(f.n); if (Number.isInteger(n) && n >= 2 && n <= 999) f.n = n; else { if (!(n === 1)) note("The repeat count of floor folder “" + s + "” on " + k + " is not a whole number from 1 to 999 — counted once"); delete f.n; } }   // a typical floor's × N (none: once)
+      if (f.hold != null && f.hold !== 1 && f.hold !== 2) delete f.hold;   // a folder Repeats made only to hold its × N (1; 2: the page set to one condition with it)
       return true; });
     if (!p.floors[k].length) delete p.floors[k]; }); }
   const pgOk = k => { if (typeof k !== "string") return false; const m = /^(.+):(\d+)$/.exec(k), f = m && p.files.find(x => x.id === m[1]); return !!f && +m[2] >= 1 && +m[2] <= f.pages; };   // a page of this project
@@ -5394,9 +5395,9 @@ function drawNow(){
   if (!keep) ((P.proj.viewports || {})[S.key] || []).forEach(v => { const a = toScr([v.r[0], v.r[1]]), b = toScr([v.r[2], v.r[3]]);
     h.push(`<rect x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" width="${(b[0] - a[0]).toFixed(1)}" height="${(b[1] - a[1]).toFixed(1)}" fill="none" stroke="#7b5ce0" stroke-width="1.5" stroke-dasharray="8 4"/>`);
     h.push(label([a[0] + 6 + (v.name.length + 14) * 3.2, a[1] + 12], v.name + " · " + (v.ptPerFt ? v.text || "own scale" : "scale not set"), "#4b3b8f")); });
-  if (!keep) floorList(S.key).forEach(f => { if (!f.r) return; const a = toScr([f.r[0], f.r[1]]), b = toScr([f.r[2], f.r[3]]), w = f.name.length * 6.4 + 10;   // floor boundaries, each with its floor's name
+  if (!keep) floorList(S.key).forEach(f => { if (!f.r) return; const nm = f.name + (flRep(f) > 1 ? " ×" + flRep(f) : ""), a = toScr([f.r[0], f.r[1]]), b = toScr([f.r[2], f.r[3]]), w = nm.length * 6.4 + 10;   // floor boundaries, each with its floor's name (and × N)
     h.push(`<rect class="flbox" x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" width="${(b[0] - a[0]).toFixed(1)}" height="${(b[1] - a[1]).toFixed(1)}" fill="none" stroke="#0f9d8f" stroke-width="1.5" stroke-dasharray="10 5" pointer-events="none"/>`);
-    h.push(label([a[0] + w / 2 + 4, a[1] + 13], f.name, "#0b6e64")); });
+    h.push(label([a[0] + w / 2 + 4, a[1] + 13], nm, "#0b6e64")); });
   if (!keep && !S.hideMk) lvHere().forEach(l => { const q = toScr(l.p).map(v => +v.toFixed(1));   // spot levels: a triangle on the point, its level beside it
     h.push(`<g class="splv" pointer-events="none"><path d="M${q[0] - 5} ${q[1] - 9}h10l-5 9z" fill="#0f9d8f" stroke="#fff" stroke-width="1"/><text x="${q[0] + 7}" y="${q[1] - 3}" font-size="11" font-weight="700" fill="#0b6e64" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(lvFmt(l.z))}</text></g>`); });
   if (!keep && !S.hideMk) (P.proj.marks || []).filter(m => m.file === S.fileId && m.page === S.pageNo && !mkHidden(m)).forEach(m => h.push(markSvg(m, toScr, 1)));
@@ -12352,15 +12353,31 @@ function floorRepSet(pk, name, n){
   pk = pk || S.key; const nm = flName(name); if (!pk) return "Open a page first"; if (!nm) return "Give the floor a name";
   n = +n; if (!(Number.isInteger(n) && n >= 1 && n <= FL_REP_MAX)) return "Repeats: a whole number from 1 to " + FL_REP_MAX;
   if (flRep(floorNamed(pk, nm)) === n) return true;
-  mutate(() => { P.proj.floors = P.proj.floors || {}; const L = P.proj.floors[pk] = P.proj.floors[pk] || []; let f = L.find(x => flLow(x.name) === flLow(nm)); if (!f) L.push(f = {id: uid("FL"), name: nm, r: null}); if (n > 1) f.n = n; else delete f.n; },
+  const lo = flLow(name);
+  mutate(() => { P.proj.floors = P.proj.floors || {}; const L = P.proj.floors[pk] = P.proj.floors[pk] || [], had = L.length; let f = L.find(x => flLow(x.name) === flLow(nm));
+    if (!f) { L.push(f = {id: uid("FL"), name: nm, r: null, hold: 1});   // a floor met only on its measurements (the sheet's floor) becomes a folder to hold its × N
+      if (!had && !flShared(pk)) { P.proj.flShare = (P.proj.flShare || []).concat(pk); f.hold = 2; }   // (a page with no folders keeps one condition for the page, as before: no copy per floor)
+      if (flLow(nm) !== lo) { const sh = (P.proj.sheets || {})[pk]; if (sh && flLow(sh.floor) === lo) sh.floor = nm;   // (a name cut to 60 characters or with double spaces: what is in the floor goes in the folder by its name)
+        P.proj.items.forEach(it => { if (flPk(it) === pk && it.floor && flLow(it.floor) === lo) it.floor = nm; });
+        (P.proj.marks || []).forEach(m => { if (m.type === "legend" && keyOf(m.file, m.page) === pk && m.floor && m.floor !== "*" && flLow(m.floor) === lo) m.floor = nm; }); } }
+    if (n > 1) { f.n = n; return; } delete f.n;
+    if (f.hold && !f.r && !P.proj.items.some(it => flPk(it) === pk && it.floor && flLow(it.floor) === flLow(f.name))) { const M = L.filter(x => x !== f); if (M.length) P.proj.floors[pk] = M; else delete P.proj.floors[pk];   // a folder made only for × N, back to once: gone again
+      if (f.hold === 2 && !M.length) P.proj.flShare = (P.proj.flShare || []).filter(k => k !== pk); } },
     n > 1 ? "“" + nm + "” repeats × " + n : "“" + nm + "” counted once");
   return true;
 }
+/* the Repeats dialog's note when × N makes a floor a folder of a page split by floor: it gets its own conditions, as the page's other floors */
+function flRepOwn(pk, name){
+  if (floorNamed(pk, name) || !floorList(pk).length || flShared(pk)) return "";
+  const nm = flName(name), c = floorItems(pk, name).map(i => cond(i.cond)).find(Boolean), ex = c ? " (“" + condShort(c) + " — " + nm + "”)" : "";
+  return `<p class="small warn" style="margin-top:6px">This page is split by floor: setting Repeats makes “${esc(nm)}” a folder of it with <b>its own conditions</b>${esc(ex)}, as the page's other floors have.</p>`;
+}
+const flSig = pk => floorsOf(pk).map(f => f.name + (f.adhoc ? "?" : "")).join("|");   // the page's floor list, to see it changed
 async function floorRepAsk(pk, name){
   pk = pk || S.key; const cur = flRep(floorNamed(pk, name)), g = flRangeN(name), own = floorNosOwn(pk, name);
   const body = `<p><b>${esc(name)}</b> on ${esc(keyName(pk))} — a typical floor measured once that stands for several floors. Everything in it (areas, lengths, counts, deductions and openings) counts this many times: in the conditions list, the measurement sheet (as its own <b>× N floors</b> step), the bill, Excel, the legends, the materials and the report. The labels on the drawing keep showing one floor, with ×N.</p>
     <div class="grid" style="margin-top:8px"><div class="fg"><label>Repeats — number of floors</label><input type="number" id="flRepN" min="1" max="${FL_REP_MAX}" step="1" value="${cur > 1 ? cur : g || 1}"></div></div>
-    <p class="small" style="margin-top:6px">1 = counted once (as before).${g && cur < 2 ? " Read from its name: " + g + " floors." : ""}</p>
+    <p class="small" style="margin-top:6px">1 = counted once (as before).${g && cur < 2 ? " Read from its name: " + g + " floors." : ""}</p>${flRepOwn(pk, name)}
     ${own.length ? `<p class="warn small" style="margin-top:6px">⚠ ${own.length} measurement${own.length > 1 ? "s" : ""} in this floor also ha${own.length > 1 ? "ve" : "s"} a Nos of ${own.length > 1 ? "their" : "its"} own above 1 (${esc(own.slice(0, 4).map(i => (i.label || kindName(i, cond(i.cond) || {})) + " ×" + i.nos).join(", "))}${own.length > 4 ? " …" : ""}) — with Repeats they count Nos × Repeats: check nothing is counted twice.</p>` : ""}`;
   const v = await ask("Repeats — " + name, body, "Set", () => { const s = String($("flRepN").value).trim(), x = +s; return s !== "" && Number.isInteger(x) && x >= 1 && x <= FL_REP_MAX ? {n: x} : "A whole number from 1 to " + FL_REP_MAX; }, "flRepN");
   if (!v) return;
@@ -12439,7 +12456,7 @@ function floorDelete(pk, name){
   pk = pk || S.key; const lo = flLow(name); if (!lo) return 0;
   const has = !!floorNamed(pk, name), on = P.proj.items.filter(it => flPk(it) === pk), was = on.filter(it => flLow(locOf(it).floor) === lo), own = on.filter(it => it.floor && flLow(it.floor) === lo);
   if (!has && !own.length) return 0;
-  mutate(() => { if (has) { const L = P.proj.floors[pk].filter(f => flLow(f.name) !== lo); if (L.length) P.proj.floors[pk] = L; else delete P.proj.floors[pk]; } own.forEach(it => { delete it.floor; }); }, "Delete floor “" + (has ? floorNamed(pk, name).name : flName(name)) + "”");
+  mutate(() => { if (has) { const h2 = floorNamed(pk, name).hold === 2, L = P.proj.floors[pk].filter(f => flLow(f.name) !== lo); if (L.length) P.proj.floors[pk] = L; else { delete P.proj.floors[pk]; if (h2) P.proj.flShare = (P.proj.flShare || []).filter(k => k !== pk); } } own.forEach(it => { delete it.floor; }); }, "Delete floor “" + (has ? floorNamed(pk, name).name : flName(name)) + "”");
   return was.filter(it => flLow(locOf(it).floor) !== lo).length;
 }
 /* a folder's boundary drawn, redrawn (r = [x0, y0, x1, y1], page points) or removed (null); a floor without a folder gets one -> the folder */
@@ -12712,7 +12729,7 @@ async function floorsDialog(pk, found){
   const one = (f, i) => `<div class="cand"><input type="checkbox" data-flck="${i}"${!nT || f.titled !== false ? " checked" : ""} title="Add this floor"><input type="text" data-flnew="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name"><span class="small">${size(f.r)}${floorNamed(pk, f.name) ? " · its boundary replaces the one there" : ""}</span><button class="btn sm" data-flpz="${i}" title="Show this plan on the drawing (the dialog stays open)">Show</button></div>`;
   const prop = F.map((f, i) => !un || f.titled !== false ? one(f, i) : "").join("") + (un ? `<details style="margin-top:4px"><summary class="small">${un} other plan${un > 1 ? "s" : ""} with no floor title (sections, details, a site plan…) — tick one to add it as a floor</summary>${F.map((f, i) => f.titled === false ? one(f, i) : "").join("")}</details>` : "");
   const rows = L.map((f, i) => { const n = floorItems(pk, f.name).length;
-    return `<div class="cand"><input type="text" data-flname="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name" title="Type to rename"><span class="small">${n} measurement${n === 1 ? "" : "s"} · ${f.r ? "boundary drawn" : f.adhoc ? "set on its measurements" : "no boundary"}</span><label class="small" title="Repeats: a typical floor measured once counts this many times (1 = once)${f.adhoc ? " — setting it makes the floor a folder of this page" : ""}" style="white-space:nowrap">× <input type="number" data-flrep="${i}" value="${flRep(floorNamed(pk, f.name))}" min="1" max="${FL_REP_MAX}" step="1" style="width:52px" aria-label="Repeats (floors)"></label>
+    return `<div class="cand"><input type="text" data-flname="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name" title="Type to rename"><span class="small">${n} measurement${n === 1 ? "" : "s"} · ${f.r ? "boundary drawn" : f.adhoc ? "set on its measurements" : "no boundary"}</span><label class="small" title="Repeats: a typical floor measured once counts this many times (1 = once)${f.adhoc ? " — setting it makes the floor a folder of this page" + (floorList(pk).length && !flShared(pk) ? ", with its own conditions" : "") : ""}" style="white-space:nowrap">× <input type="number" data-flrep="${i}" value="${flRep(floorNamed(pk, f.name))}" min="1" max="${FL_REP_MAX}" step="1" style="width:52px" aria-label="Repeats (floors)"></label>
       <button class="btn sm" data-fla="zoom" data-i="${i}" title="Show it on the drawing"${f.r || n ? "" : " disabled"}>Zoom</button><button class="btn sm" data-fla="box" data-i="${i}" title="Click two corners round this floor's plan">${f.r ? "Redraw" : "Draw"} boundary</button>${f.r ? `<button class="btn sm" data-fla="unbox" data-i="${i}" title="Remove the boundary (the floor stays)">No boundary</button>` : ""}
       ${f.adhoc ? "" : `<button class="btn sm" data-fla="up" data-i="${i}" title="Earlier in the list"${i ? "" : " disabled"}>&#9650;</button><button class="btn sm" data-fla="down" data-i="${i}" title="Later in the list"${i < floorList(pk).length - 1 ? "" : " disabled"}>&#9660;</button>`}<button class="btn sm dng" data-fla="del" data-i="${i}" title="Delete the floor — its measurements are kept, out of any floor">Delete</button></div>`; }).join("");
   const body = `<p><b>${esc(keyName(pk))}</b> — one sheet with several floor plans split by floor: every measurement inside a floor's boundary is in that floor. The By page tree lists each floor with its own conditions and quantities, and the bill, the report and Excel split by floor.</p>
@@ -12733,8 +12750,8 @@ async function floorsDialog(pk, found){
     setTimeout(() => document.addEventListener("pointerdown", function back(e){ document.removeEventListener("pointerdown", back, true); e.stopPropagation(); e.preventDefault(); $("dlgBack").classList.remove("peek"); S.flShow = null; draw(); }, true), 0); }));
   B.querySelectorAll("[data-flname]").forEach(inp => inp.addEventListener("change", () => { const f = L[+inp.dataset.flname], r = floorRename(pk, f.name, inp.value);
     if (r === true) { f.name = flName(inp.value); inp.value = f.name; $("dlgErr").textContent = ""; } else { $("dlgErr").textContent = r; inp.value = f.name; } }));
-  B.querySelectorAll("[data-flrep]").forEach(inp => inp.addEventListener("change", () => { const f = L[+inp.dataset.flrep], s = String(inp.value).trim(), r = s === "" ? "Repeats: a whole number from 1 to " + FL_REP_MAX : floorRepSet(pk, f.name, +s);   // a typical floor's × N
-    if (r === true) { $("dlgErr").textContent = ""; if (f.adhoc && floorNamed(pk, f.name)) again(); } else { $("dlgErr").textContent = r; inp.value = flRep(floorNamed(pk, f.name)); } }));   // (a floor that became a folder: the list again)
+  B.querySelectorAll("[data-flrep]").forEach(inp => inp.addEventListener("change", () => { const f = L[+inp.dataset.flrep], s = String(inp.value).trim(), was = flSig(pk), r = s === "" ? "Repeats: a whole number from 1 to " + FL_REP_MAX : floorRepSet(pk, f.name, +s);   // a typical floor's × N
+    if (r === true) { $("dlgErr").textContent = ""; if (flSig(pk) !== was) again(); } else { $("dlgErr").textContent = r; inp.value = flRep(floorNamed(pk, f.name)); } }));   // (a floor that became a folder, or a folder made only for × N gone again: the list again)
   B.querySelectorAll("[data-fla]").forEach(b => b.addEventListener("click", async () => { const a = b.dataset.fla, f = L[+b.dataset.i];
     if (a === "find") { busy("Finding the floor plans on this sheet…"); let r = []; try { r = await floorDetect(pk); } finally { busy(""); } if (S.key === pk) floorsDialog(pk, r); return; }
     if (a === "draw" || a === "box" || a === "zoom" || a === "add" || a === "legs" || a === "leg1") { if (ask.cur) ask.cur(null); }
@@ -13391,19 +13408,21 @@ async function mergeProject(text, pre, opt){
     if (ok) scUse = scDiff;
   }
   Object.entries(s.viewports).forEach(([k, L]) => { if (!L.length) return; if ((pr.viewports[k] || []).length) vpSkip++; else vp[k] = L.map(v => Object.assign({}, v, {id: uid("V")})); });
-  const fl = {}; let flN = 0, flAdd = 0, flSkip = 0;   // floor folders by name per page: a name already a folder on that page is kept as it is (what comes in under that name is in it)
-  Object.entries(s.floors || {}).forEach(([k, L]) => { (L || []).forEach(x => { flN++; if (((pr.floors || {})[k] || []).concat(fl[k] || []).some(y => low(y.name) === low(x.name))) { flSkip++; return; }
+  const fl = {}, flTake = [], flDiff = []; let flN = 0, flAdd = 0, flSkip = 0;   // floor folders by name per page: a name already a folder on that page is kept as it is (what comes in under that name is in it)
+  Object.entries(s.floors || {}).forEach(([k, L]) => { (L || []).forEach(x => { flN++; const y = ((pr.floors || {})[k] || []).concat(fl[k] || []).find(y => low(y.name) === low(x.name));
+    if (y) { flSkip++; const a = flRep(y), b = flRep(x); if (a !== b) { flDiff.push([k, y.name, a, b]); if (a < 2) flTake.push([y, b]); } return; }   // (its × N: kept when it has one, else the file's taken — warned either way)
     (fl[k] = fl[k] || []).push(Object.assign({}, x, {id: uid("FL"), r: Array.isArray(x.r) ? x.r.slice() : null})); flAdd++; }); });
+  const flShAdd = (s.flShare || []).filter(k => fl[k] && !((pr.floors || {})[k] || []).length && !(pr.flShare || []).includes(k));   // a page given its first folders keeps one condition for its floors, as in the file
   Object.entries(s.sheets).forEach(([k, v]) => { if (pr.sheets && pr.sheets[k]) shSkip++; else sh[k] = v; });
   const oAdd = []; let oUse = 0; s.openings.forEach(x => { if ((pr.openings || []).concat(oAdd).some(y => low(y.mark) === low(x.mark))) oUse++; else oAdd.push(Object.assign({}, x, {id: uid("O")})); });
   const bbWas = new Set(Object.keys(pr.bbImp || {}).filter(f => pr.bbImp[f].off));
-  const nAdd = scUse.length + iAdd.length + mAdd.length + cAdd.length + Object.keys(sc).length + Object.keys(vp).length + flAdd + Object.keys(sh).length + oAdd.length + kAdd.length + Object.keys(rAdd).length + Object.keys(eAdd).length + hAdd.length;
+  const nAdd = scUse.length + iAdd.length + mAdd.length + cAdd.length + Object.keys(sc).length + Object.keys(vp).length + flAdd + Object.keys(sh).length + oAdd.length + kAdd.length + Object.keys(rAdd).length + Object.keys(eAdd).length + hAdd.length + flTake.length;
   if (fAdd.length) { pr.files.push(...fAdd); s.files.forEach(f => { const id = fmap[f.id]; if (fAdd.some(x => x.id === id) && s.layersOff && s.layersOff[id] && !(pr.layersOff || {})[id]) { pr.layersOff = pr.layersOff || {}; pr.layersOff[id] = s.layersOff[id]; } }); }   // drawings: kept, as after + PDF
   if (nAdd) mutate(() => {
     pr.conds.push(...cAdd); pr.items.push(...iAdd); pr.marks = (pr.marks || []).concat(mAdd);
     if (lAdd.length) pr.mkLayers = (pr.mkLayers || []).concat(lAdd);
     if (Array.isArray(s.mkStatuses) && s.mkStatuses.length) pr.mkStatuses = [...new Set((pr.mkStatuses || []).concat(s.mkStatuses))].slice(0, 60);
-    Object.assign(pr.scales, sc); scUse.forEach(([k, v]) => { pr.scales[k] = Object.assign({}, v); }); Object.assign(pr.viewports, vp); if (flAdd) { pr.floors = pr.floors || {}; Object.entries(fl).forEach(([k, L]) => { pr.floors[k] = (pr.floors[k] || []).concat(L); }); } pr.sheets = Object.assign(pr.sheets || {}, sh); pr.openings = (pr.openings || []).concat(oAdd);
+    Object.assign(pr.scales, sc); scUse.forEach(([k, v]) => { pr.scales[k] = Object.assign({}, v); }); Object.assign(pr.viewports, vp); if (flAdd) { pr.floors = pr.floors || {}; Object.entries(fl).forEach(([k, L]) => { pr.floors[k] = (pr.floors[k] || []).concat(L); }); if (flShAdd.length) pr.flShare = (pr.flShare || []).concat(flShAdd); } flTake.forEach(([y, b]) => { y.n = b; }); pr.sheets = Object.assign(pr.sheets || {}, sh); pr.openings = (pr.openings || []).concat(oAdd);
     if (kAdd.length) pr.cols = (pr.cols || []).concat(kAdd); if (Object.keys(rAdd).length) pr.rot = Object.assign({}, pr.rot, rAdd);
     if (Object.keys(eAdd).length) pr.cadEd = Object.assign({}, pr.cadEd, eAdd); if (hAdd.length) pr.pageHide = (pr.pageHide || []).concat(hAdd);
     Object.entries(s.bbImp || {}).forEach(([f, v]) => { if (!v || !pr.files.some(x => x.id === f)) return; const w = (pr.bbImp || {})[f] || {};   // Bluebeam markups brought in there: not brought in twice here
@@ -13422,6 +13441,7 @@ async function mergeProject(text, pre, opt){
   if (aMiss.length) add("Markup pictures / files", "", "", "WARNING", aMiss.length + " not in this browser (a .json carries none — a .zdtakeoff does): shown empty");
   [["Page scales", s.scales, sc, scSkip], ["Viewports", s.viewports, vp, vpSkip], ["Sheet info", s.sheets, sh, shSkip]].forEach(([n, a, b, k]) => { const na = Object.keys(a).length; if (na) add(n, na, Object.keys(b).length + " added", "PASS", k ? k + " page" + (k > 1 ? "s" : "") + " already had one — kept" : ""); });
   if (flN) add("Floor folders", flN, flAdd + " added", "PASS", flSkip ? flSkip + " already a folder on that page (same name) — kept" : "");
+  flDiff.forEach(([k, nm, a, b]) => add("Floor folder × N", "×" + b, "×" + (a < 2 ? b : a), "WARNING", "“" + nm + "” on " + keyName(k) + " — ×N differs: here ×" + a + ", in the file ×" + b + " — " + (a < 2 ? "the file's ×" + b + " taken (what is here in it counts × " + b + " too)" : "kept ×" + a) + "; check"));
   if (scUse.length) add("Page scales replaced", scDiff.length, scUse.length + " replaced", "PASS", "the file's verified calibration now used on " + scUse.map(([k, v]) => keyName(k) + " (" + v.ptPerFt.toFixed(4) + " pt per ft)").join(", ") + " — quantities recalculated");
   else if (scDiff.length) add("Page scales", scDiff.length, "kept", "WARNING", "the file was measured at another verified scale on " + scDiff.map(([k, v]) => keyName(k) + " (" + v.ptPerFt.toFixed(4) + " pt per ft, here " + pr.scales[k].ptPerFt.toFixed(4) + ")").join(", ") + " — this project's scale kept");
   if (src.openings.length) add("Opening schedule", src.openings.length, oAdd.length + " added", "PASS", oUse ? oUse + " mark" + (oUse > 1 ? "s" : "") + " already in the schedule — kept" : "");
@@ -15243,7 +15263,7 @@ async function aiRunTool2(b){   // the tools that need no picture and no page sc
     let groups;
     if (inp.group_by && inp.group_by !== "condition") { const G = new Map();
       P.proj.items.filter(i => cs.some(c => c.id === i.cond) && (!pg || (i.file === S.fileId && i.page === S.pageNo))).forEach(it => { const k2 = qScale(it); if (!k2) return; const c = cond(it.cond), L = locOf(it);
-        const key = (inp.group_by === "floor" ? L.floor || "(no floor set)" : inp.group_by === "page" ? pageName(it) : it.label || L.room || "(no name)") + " | " + c.name + " | " + c.unit;
+        const key = (inp.group_by === "floor" ? (L.floor ? L.floor + flRepTag(flPk(it), L.floor) : "(no floor set)") : inp.group_by === "page" ? pageName(it) : it.label || L.room || "(no name)") + " | " + c.name + " | " + c.unit;
         G.set(key, (G.get(key) || 0) + rowsOf(it, k2).reduce((a, r) => a + r.qty, 0)); });
       groups = [...G].map(([kk, q]) => { const [g, cn, u] = kk.split(" | "); return {[inp.group_by]: g, condition: cn, unit: u, net: +q.toFixed(3)}; }).sort((a, b) => String(a[inp.group_by]).localeCompare(String(b[inp.group_by]), undefined, {numeric: true})); }
     return {ok: {scope: pg ? "page " + (S.page ? pageName({file: S.fileId, page: S.pageNo}) : "") : "project", totals: rows, groups}};
@@ -20968,7 +20988,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
     settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow,
     floorsOf, floorAt, floorOf, floorTotals, floorAdd, floorMove, floorRename, floorDelete, floorSetBox, floorOrder, floorSplitCounts, floorSplitConds, floorShareSet, condShort, floorTitleName, floorDetect, floorRank, keyOf, mutate, renderConds,
     floorsDialog, floorAddMany, floorNext, floorTitleIn, floorZoom, floorMenu, floorBoxStart, floorNewAsk, floorLegends, floorLegendSplit, legendFloorSet, legendFit, legendTitle, floorTitleOf,
-    flRep, repOf, repFloor, floorRepSet, floorRepAsk, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
+    flRep, repOf, repFloor, floorRepSet, floorRepAsk, flRepOwn, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
     STEEL_EL, steelF, steelOf, steelRows, steelHas, steelDialog, ASM_BUILTIN, asmDialog, rccMatch, rccApply, rccOfferLog, beamReport, slabReport, matUse, condDetailHtml,
     contactPop, CONTACT_NO, quickItemsDialog, quickItemsAdd, qkCat, qkNeed, qkFind, PRESETS, QK_CATS, symList, symKeep, symCount, symCountDialog, sheetLinksMake, textPartBox, hatchSig, hatchIds, hatchSplitDialog, lvParse, lvTexts, lvHere, levelsRead, levelsPlace, levelsList, cutFillDialog, validate, followLink, itemPoly, cadCompareDialog, cadCompare, cadCompareClouds, cadCompareReport, cadQtyDialog, cadTakeoff, learnStore, learnFacts, learnSkills, learnProject, learnApply, learnDialog, learnTeamLoad, learnSend, learnSkip, learnWord, learnTake, learnPrompt, roomType, rulesPrompt, isRoomArea, condPop, condUse, condBack, condMru, renderCondPick, nosSet, nosNow, nosNew, nosMenu, nosTyped, nosSelDialog, autoMenu, autoWindowUI, mineSet, tbGroups, tbPref, MINE_START, applyChestProfile,
     get SNAP_PX(){ return SNAP_PX; }, get HIT_PX(){ return HIT_PX; }};   // for tests and the console

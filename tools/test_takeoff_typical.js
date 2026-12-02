@@ -11,6 +11,9 @@
      - the floors sharing one condition (no copies): × N the same; a formula that is not a plain sum (Wall posts = ceil(L/100)):
        1 + 2 floor by floor, 2 on the whole bill — the −1 in a "Formula on the whole" column, so the total is still the bill's
      - export (.json) → import as a new project keeps n = 8 and every figure
+     - × N on a floor named only by the sheet title (no folder): no per-floor copies of the conditions, the bill lines and the
+       revision compare (R0 → R1) as before; × 1 removes the folder made for it; a long / double-spaced name; the Repeats dialog's
+       own-conditions note; merge of a file whose folder has another × N (warned); the boundary label and quantity_totals with ×N
 
      python3 -m http.server 8765 &            # from the repo root
      TK_LIBS=<dir with pdfjs-dist/ and exceljs/> node tools/test_takeoff_typical.js
@@ -337,6 +340,97 @@ const TYP = "Typical 1st to 8th";
     Object.values(o.floors).forEach(L => L.forEach(f => { delete f.n; })); Z.migrate(o); return Object.values(o.floors).every(L => L.every(f => !("n" in f))); }), "an old project's floor folders read in without n");
   await T(pk => zdTakeoff.floorRepSet(pk, "Typical 1st to 8th", 8), G.pk); await wait(150);
   ok(near((await totals()).amt, 58400, 1e-6), "× 8 again by floorRepSet");
+
+  /* review fixes (the reviewer's probes): × N on a floor met only on the sheet's title, a long name, the boundary label, the agent's
+     totals by floor, the merge of a file whose folder has another × N. A new project: page 1 = sheet A-101 R0 "Typical 3rd to 10th"
+     (Room Area 10 × 10 = 100, Wall 15), page 2 = "Ground floor" (Room Area 20 × 10 = 200, Wall 30), page 3 = A-101 R1 (Room Area 10 × 12 = 120) */
+  console.log("× N on a floor named only by the sheet title (no folder): no copies of the conditions, the bill lines as before, revisions still paired");
+  const TY3 = "Typical 3rd to 10th";
+  await T(() => { document.getElementById("bNewProj").click(); }); await wait(250); await page.fill("#dlgName", "Typical sheet floor"); await page.click("#dlgOk"); await wait(400);
+  await page.setInputFiles("#fileIn", {name: "test-plans.pdf", mimeType: "application/pdf", buffer: makePdf()});
+  await page.waitForFunction(() => zdTakeoff.P.proj.name === "Typical sheet floor" && zdTakeoff.P.proj.files.length && zdTakeoff.S.page && zdTakeoff.P.proj.scales[zdTakeoff.S.key], null, {timeout: 20000});
+  const H = await T(TY3 => { const Z = zdTakeoff, P = Z.P.proj, k = P.scales[Z.S.key].ptPerFt, f = Z.S.fileId, pk1 = Z.S.key, pk2 = f + ":2", pk3 = f + ":3";
+    P.scales[pk2] = JSON.parse(JSON.stringify(P.scales[pk1])); P.scales[pk3] = JSON.parse(JSON.stringify(P.scales[pk1]));
+    const C = (id, name, type, unit, o) => P.conds.push(Object.assign({id, name, type, unit, color: "#2a78d6", sw: 2, h: "", t: "", faces: 1, dedMin: 0}, o));
+    C("cA", "Room Area", "area", "Sft", {rate: 50, rateSrc: "Test quote", rateDate: "2026-12-01", boq: "A-1"}); C("cW", "Wall", "linear", "ft", {boq: "A-2"});
+    const I = (id, cond, pg, pts) => P.items.push({id, cond, file: f, page: pg, kind: "shape", nos: 1, pts});
+    const R = (x, y, w, h) => [[x, y], [x + w * k, y], [x + w * k, y + h * k], [x, y + h * k]];
+    I("a2", "cA", 1, R(480, 150, 10, 10)); I("w2", "cW", 1, [[480, 380], [480 + 15 * k, 380]]); I("a1", "cA", 2, R(80, 150, 20, 10)); I("w1", "cW", 2, [[80, 380], [80 + 30 * k, 380]]); I("a3", "cA", 3, R(480, 150, 10, 12));
+    P.sheets = P.sheets || {}; P.sheets[pk1] = {no: "A-101", rev: "R0", floor: TY3}; P.sheets[pk2] = {floor: "Ground floor"}; P.sheets[pk3] = {no: "A-101", rev: "R1", floor: TY3};
+    Z.save(); Z.refresh(); return {pk1, pk2, pk3}; }, TY3);
+  await wait(300);
+  const snapH = () => T(() => { const Z = zdTakeoff, P = Z.P.proj, pg = n => P.items.filter(i => i.page === n && (i.cond === "cA" || (P.conds.find(c => c.id === i.cond) || {}).src === "cA")).reduce((a, i) => a + Z.rowsOf(i, Z.qScale(i)).reduce((b, r) => b + r.qty, 0), 0);
+    return {conds: P.conds.map(c => c.name).join("|"), copies: P.conds.filter(c => c.flpk).length, bill: Z.billLines().map(l => l.name).join("|"), A: P.conds.filter(c => c.id === "cA" || c.src === "cA").reduce((a, c) => a + Z.condTotals(c).net, 0),
+      p1: pg(1), p2: pg(2), p3: pg(3), floors: JSON.stringify(P.floors || {}), share: (P.flShare || []).slice().sort().join(",")}; });
+  const revH = () => T(([a, b]) => zdTakeoff.revRows([a], [b]).filter(r => /^Room Area/.test(r.name)).map(r => r.name + ": " + r.old + " → " + r.neu + " (" + r.var + ")"), [H.pk1, H.pk3]);   // (Room Area's lines: page 3 has no Wall)
+  const repH = id => T(id => { const Z = zdTakeoff, it = Z.P.proj.items.find(i => i.id === id); return it ? Z.repOf(it) : null; }, id);
+  const H0 = await snapH(), rv0 = await revH();
+  ok(H0.A === 420 && H0.copies === 0 && rv0.length === 1 && /100 → 120 \(20\)/.test(rv0[0]), "before: Room Area 100 + 200 + 120 = 420, no floor copies, revision compare R0 → R1 one line 100 → 120 (" + rv0.join(" · ") + ")");
+  ok(await T(pk => zdTakeoff.floorsOf(pk).some(f => f.adhoc && f.name === "Typical 3rd to 10th"), H.pk1), "page 1 lists the sheet's floor as a floor with no folder");
+  ok(await T(([a, b, n]) => zdTakeoff.floorRepSet(a, n, 8) === true && zdTakeoff.floorRepSet(b, n, 8) === true, [H.pk1, H.pk3, TY3]), "Repeats × 8 on that floor of both revisions"); await wait(300);
+  let H1 = await snapH(); const rv1 = await revH();
+  ok(H1.conds === H0.conds && H1.copies === 0 && H1.bill === H0.bill, "no condition split into per-floor copies, the bill keeps its lines (" + H1.bill + ")");
+  ok(H1.A === 1960 && H1.p1 === 800 && H1.p2 === 200 && H1.p3 === 960 && await repH("a2") === 8 && await repH("a3") === 8 && await repH("a1") === 1, "Room Area 800 + 200 + 960 = 1,960 (got " + H1.A + ")");
+  ok(rv1.length === 1 && /800 → 960 \(160\)/.test(rv1[0]), "revision compare still pairs R0 → R1: 800 → 960 (+160) — " + rv1.join(" · "));
+  ok(await T(([a, b]) => { const P = zdTakeoff.P.proj, f = (P.floors[a] || [])[0] || {}; return P.floors[a].length === 1 && f.name === "Typical 3rd to 10th" && f.n === 8 && f.hold === 2 && f.r === null && P.flShare.includes(a) && P.flShare.includes(b); }, [H.pk1, H.pk3]),
+    "each page: one folder holding × 8 (made for it), the page keeps one condition for its floors");
+  ok(await T(([b, n]) => zdTakeoff.floorRepSet(b, n, 1), [H.pk3, TY3]) === true, "R1 back to × 1"); await wait(250);
+  let H2 = await snapH();
+  ok(H2.A === 1120 && !/:3"/.test(H2.floors) && !H2.share.includes(":3") && H2.copies === 0, "the folder made only for × 8 is gone again, the page no longer listed as sharing (Room Area 1,120)");
+  for (let i = 0; i < 3; i++) { await page.click("#bUndo"); await wait(250); }
+  H2 = await snapH(); ok(H2.floors === H0.floors && H2.share === H0.share && H2.conds === H0.conds && H2.A === 420, "three Ctrl+Z: no folders, no sharing, Room Area 420 as at first (" + H2.floors + ")");
+
+  console.log("a page with folders already: the Repeats dialog says the floor gets its own conditions");
+  ok(await T(pk => typeof zdTakeoff.floorAdd(pk, "Roof") === "object", H.pk2), "a folder “Roof” on page 2 (no boundary)"); await wait(250);
+  ok(await T(([a, b]) => { const Z = zdTakeoff; return /its own conditions/.test(Z.flRepOwn(b, "Ground floor")) && /Room Area — Ground floor/.test(Z.flRepOwn(b, "Ground floor")) && Z.flRepOwn(a, "Typical 3rd to 10th") === ""; }, [H.pk1, H.pk2]),
+    "page 2 (split by floor): the note names “Room Area — Ground floor”; page 1 (no folders): no note");
+  await T(pk => { zdTakeoff.floorRepAsk(pk, "Ground floor"); }, H.pk2); await page.waitForSelector("#dlgBack.on", {timeout: 5000}); await wait(150);
+  ok(/its own conditions/.test(await page.textContent("#dlgB")), "the Repeats dialog of “Ground floor” on page 2 shows it");
+  await page.click("#dlgCancel"); await wait(200);
+  await page.click("#bUndo"); await wait(250);
+  H2 = await snapH(); ok(H2.floors === H0.floors && H2.copies === 0 && H2.A === 420, "Ctrl+Z: the folder “Roof” and the copies it made gone");
+
+  console.log("a floor name over 60 characters, or with double spaces");
+  const LONG = "Typical Floor Plan (3rd, 4th, 5th, 6th, 7th, 8th, 9th and 10th floors) Block A", LN = LONG.replace(/\s+/g, " ").trim().slice(0, 60).trim();
+  await T(([pk, L]) => { const Z = zdTakeoff; Z.mutate(() => { Z.P.proj.sheets[pk].floor = L; }, "sheet floor"); }, [H.pk2, LONG]); await wait(200);
+  ok(await T(([pk, L]) => zdTakeoff.floorRepSet(pk, L, 8), [H.pk2, LONG]) === true, "Repeats × 8 on “" + LONG.slice(0, 30) + "…” (" + LONG.length + " characters)"); await wait(250);
+  ok(await repH("a1") === 8 && await repH("w1") === 8 && (await snapH()).p2 === 1600 && await T(([pk, LN]) => { const Z = zdTakeoff, P = Z.P.proj; return P.sheets[pk].floor === LN && P.floors[pk].length === 1 && P.floors[pk][0].name === LN && Z.floorsOf(pk).length === 1; }, [H.pk2, LN]),
+    "what is in it counts × 8 (Room Area 1,600): the folder and the sheet's floor named “…" + LN.slice(-12) + "” (60 characters), no other floor left");
+  for (let i = 0; i < 2; i++) { await page.click("#bUndo"); await wait(250); }
+  await T(pk => { const Z = zdTakeoff, it = Z.P.proj.items.find(i => i.id === "a1"); Z.mutate(() => { it.floor = "Typical  floor   A"; }, "own floor"); }, H.pk2); await wait(200);
+  ok(await T(pk => zdTakeoff.floorRepSet(pk, "Typical  floor   A", 4), H.pk2) === true, "Repeats × 4 on a measurement's own floor “Typical  floor   A” (double spaces)"); await wait(250);
+  ok(await repH("a1") === 4 && await repH("w1") === 1 && await T(() => zdTakeoff.P.proj.items.find(i => i.id === "a1").floor === "Typical floor A") && (await snapH()).copies === 0, "its measurement moved to the folder “Typical floor A” and counts × 4; the Wall on the sheet's floor still × 1");
+  for (let i = 0; i < 2; i++) { await page.click("#bUndo"); await wait(250); }
+  H2 = await snapH(); ok(H2.floors === H0.floors && H2.A === 420 && await T(pk => zdTakeoff.P.proj.sheets[pk].floor === "Ground floor" && !zdTakeoff.P.proj.items.find(i => i.id === "a1").floor, H.pk2), "Ctrl+Z ×4: back as at first");
+
+  console.log("merge (Import into this project): the file's folder of the same name with another × N");
+  await T(([pk, n]) => zdTakeoff.floorRepSet(pk, n, 8), [H.pk1, TY3]); await wait(200);
+  const txt8 = await T(() => JSON.stringify(Object.assign({format: "zd-takeoff", exported: new Date().toISOString()}, zdTakeoff.P.proj)));
+  const dropP1 = () => T(() => { const Z = zdTakeoff; Z.mutate(() => { Z.P.proj.items = Z.P.proj.items.filter(i => i.page !== 1); }, "del p1"); });
+  const mergeH = async t => { await T(async t => { await zdTakeoff.mergeProject(t, undefined, {scales: "use"}); }, t); await wait(500);
+    const r = await T(pk => { const Z = zdTakeoff, P = Z.P.proj; return {n: ((P.floors[pk] || []).find(f => f.name === "Typical 3rd to 10th") || {}).n || 1, share: (P.flShare || []).includes(pk), rows: ((Z.S.lastImport || {}).rows || []).filter(r => /Floor/.test(r.what)).map(r => r.what + ": " + r.st + " " + r.note), lvl: (Z.S.lastImport || {}).lvl}; }, H.pk1);
+    if (await page.isVisible("#dlgBack.on")) { await page.click("#dlgCancel").catch(() => {}); await wait(200); } return r; };
+  await T(([pk, n]) => zdTakeoff.floorRepSet(pk, n, 1), [H.pk1, TY3]); await wait(200); await dropP1(); await wait(200);
+  let M = await mergeH(txt8), HM = await snapH();
+  ok(M.n === 8 && M.share && HM.copies === 0 && HM.p1 === 800 && !M.rows.some(r => /WARNING|FAIL/.test(r)), "no folder here (the one made for × 8 went with × 1): the file's comes in with × 8 and its page's one condition — Room Area on page 1 800, no copies (" + M.rows.join(" · ") + ")");
+  await T(([pk, n]) => zdTakeoff.floorSetBox(pk, n, [440, 100, 800, 420]), [H.pk1, TY3]); await wait(150);
+  const txtB = await T(() => JSON.stringify(Object.assign({format: "zd-takeoff", exported: new Date().toISOString()}, zdTakeoff.P.proj)));
+  await T(([pk, n]) => zdTakeoff.floorRepSet(pk, n, 1), [H.pk1, TY3]); await wait(200);
+  ok(await T(pk => { const L = zdTakeoff.P.proj.floors[pk] || []; return L.length === 1 && !("n" in L[0]) && !!L[0].r; }, H.pk1), "× 1 on a folder with a boundary keeps the folder (only n removed)");
+  await dropP1(); await wait(200);
+  M = await mergeH(txtB); HM = await snapH();
+  ok(M.n === 8 && HM.p1 === 800 && M.lvl === "WARNING" && M.rows.some(r => /× N: WARNING/.test(r) && /here ×1, in the file ×8/.test(r) && /×8 taken/.test(r)), "here × 1, in the file × 8: the file's × 8 taken and warned — Room Area on page 1 800 (" + M.rows.join(" · ") + ")");
+  await T(([pk, n]) => zdTakeoff.floorRepSet(pk, n, 3), [H.pk1, TY3]); await wait(200); await dropP1(); await wait(200);
+  M = await mergeH(txtB); HM = await snapH();
+  ok(M.n === 3 && HM.p1 === 300 && M.lvl === "WARNING" && M.rows.some(r => /here ×3, in the file ×8 — kept ×3; check/.test(r)), "here × 3, in the file × 8: × 3 kept and warned (not a silent PASS) — Room Area on page 1 300 (" + M.rows.join(" · ") + ")");
+  await T(([pk, n]) => zdTakeoff.floorRepSet(pk, n, 8), [H.pk1, TY3]); await wait(200);
+
+  console.log("the floor boundary's label on the drawing and the agent's totals by floor carry × N");
+  await T(() => zdTakeoff.refresh()); await wait(300);
+  ok(await T(() => zdTakeoff.S.key) === H.pk1 && /Typical 3rd to 10th ×8/.test(await T(() => zdTakeoff.S.ovHtml || "")), "the boundary's label reads “Typical 3rd to 10th ×8”");
+  const qtH = await T(async () => await zdTakeoff.aiRunTool2({name: "quantity_totals", input: {scope: "project", group_by: "floor"}}));
+  const gH = ((qtH && qtH.ok && qtH.ok.groups) || []).filter(g => g.condition === "Room Area").map(g => g.floor + "=" + g.net).sort().join(" · ");
+  ok(gH === "Ground floor=200 · Typical 3rd to 10th ×8=800 · Typical 3rd to 10th=120", "quantity_totals by floor: the × 8 floor named with ×8, R1's (× 1) without — " + gH);
 
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
   await browser.close();
