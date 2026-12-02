@@ -455,6 +455,8 @@ function migrate(p, rep){
     else note("Steel factors are not a table — the owner's standard used");
     if (Object.keys(o).length) p.steelF = o; else delete p.steelF; }
   if (p.cols != null) { const seen = new Set(), ids = new Set(), L = arr(p.cols) ? p.cols : []; if (!arr(p.cols)) note("Custom columns are not a list — cleared");   // custom columns: a name that cannot be used in a formula, a repeated one or garbage is left out
+    L.forEach(x => { if (!obj(x) || typeof x.name !== "string" || !colSteel(x.name)) return; const o = colKey(x.name), n = x.name.trim().slice(0, 36).trim() + "_col", re = new RegExp("(^|[^A-Za-z_])" + o + "(?![A-Za-z_])", "gi");   // a column named as a Steel factor (KG_SLAB): renamed, and the columns' formulas that read it follow
+      note("Custom column “" + x.name.trim() + "” has the name of a Steel factor (" + o + ") — renamed “" + n + "”"); x.name = n; L.forEach(y => { if (obj(y) && typeof y.formula === "string") y.formula = y.formula.replace(re, "$1" + colKey(n)); }); });
     p.cols = L.filter(x => { const ok = obj(x) && typeof x.name === "string" && colNameOk(x.name) && !seen.has(colKey(x.name)) && (x.formula == null || typeof x.formula === "string" || typeof x.formula === "number");
       if (!ok) { note("Custom column " + (obj(x) && x.name != null ? "“" + String(x.name).slice(0, 40) + "”" : "entry") + " is not usable — left out"); return false; } seen.add(colKey(x.name)); return true; }).slice(0, 40)
       .map(x => { let id = String(x.id == null || x.id === "" ? uid("X") : x.id).slice(0, 40); while (ids.has(id)) id = uid("X"); ids.add(id); return {id, name: x.name.trim(), unit: typeof x.unit === "string" ? x.unit.slice(0, 16) : "", formula: String(x.formula == null ? "" : x.formula).slice(0, 400)}; });
@@ -3678,10 +3680,14 @@ const steelHas = c => steelRows(c).length > 0;
    worked out as the bill works them — condVars, so a typical floor's × N is in once — or null when it has no steel row */
 function steelOf(c, only){
   const R = steelRows(c); if (!R.length) return null;
-  const kgR = R.filter(a => steelU(a.unit) === 1), use = kgR.length ? kgR : R, vars = condVars(c, only), ref = refOf(only), err = [], bs = []; let kg = 0;
+  const kgR = R.filter(a => steelU(a.unit) === 1), use = kgR.length ? kgR : R, vars = condVars(c, only), ref = refOf(only), err = [], bs = [], cr = rccConcRow(c), usesV = use.some(a => /(^|[^A-Za-z_])V($|[^A-Za-z_])/i.test(a.f)); let kg = 0;
+  if (usesV) bs.push("V = " + (cr ? cr.f + " (its concrete line)" : rccOwnV(c) ? "its own quantity in cft" : "no concrete") + " = " + f3(vars.V) + " cft");
   use.forEach(a => { try { const v = evalFormula(a.f, vars, ref) * (1 + (+a.w || 0) / 100) * steelU(a.unit); kg += v; bs.push((a.name || "Steel") + " = " + a.f + (+a.w ? " + " + a.w + " %" : "") + (steelU(a.unit) > 1 ? " × 1000" : "") + " (" + steelFTxt(a.f) + ")"); }
     catch (e) { err.push((a.name || "Steel") + ": " + e.message); } });
-  if (!err.length && !kg) { const need = ["T", "H"].filter(k => !vars[k] && use.some(a => new RegExp("(^|[^A-Za-z_])" + k + "($|[^A-Za-z_])", "i").test(a.f))); if (need.length && P.proj.items.some(i => i.cond === c.id && (!only || only(i)))) err.push("Steel 0 — type " + need.join(" and ") + " on the condition (Edit condition): the concrete is " + use[0].f.replace(/\*KG_[A-Za-z]+.*$/i, "")); }
+  if (!err.length && !kg && P.proj.items.some(i => i.cond === c.id && (!only || only(i)))) {
+    if (usesV && !cr && !rccOwnV(c)) err.push("Steel 0 — no concrete to read: give the condition its H and T (Edit condition) so it is billed by its volume, or a concrete line in its assembly");
+    else { const fx = use.map(a => usesV && cr ? String(a.f).replace(/(^|[^A-Za-z_])V(?![A-Za-z_])/gi, "$1(" + cr.f + ")") : String(a.f)).join(" "), need = ["T", "H"].filter(k => !vars[k] && new RegExp("(^|[^A-Za-z_])" + k + "($|[^A-Za-z_])", "i").test(fx));
+      if (need.length) err.push("Steel 0 — type " + need.join(" and ") + " on the condition (Edit condition): the concrete is " + (cr ? cr.f : use[0].f.replace(/\*KG_[A-Za-z]+.*$/i, ""))); } }
   return {m: {kind: "steel"}, rows: [], mats: [{k: "steel", n: "Reinforcement steel", q: kg, u: "kg"}, {k: "steelt", n: "Reinforcement steel", q: kg / 1000, u: "ton"}], basis: bs.join(" · ") + (bs.length ? " = " + fq(kg, "kg") + " kg" : ""), err: err.join("; "), kg};
 }
 /* the project's Steel factors: one box per element, reset to the owner's standard (kept in P.proj.steelF; the standard = none kept) */
@@ -3737,7 +3743,7 @@ function matGuess(c){
   return {kind: "none"};
 }
 function matOf(c){
-  const g = matGuess(c), m = c.mat && c.mat.kind ? c.mat : null, D = matDef();
+  const g0 = matGuess(c), g = g0.kind === "concrete" || !steelHas(c) ? g0 : {kind: "concrete", mix: "1:2:4"}, m = c.mat && c.mat.kind ? c.mat : null, D = matDef();   // (reinforced: concrete, whatever the name says — a shear wall, a water tank, stairs)
   const d = {brick: {mix: "1:4"}, block: {mix: "1:6", bs: "auto"}, plaster: {mix: "1:4", tin: 0.5}, screed: {mix: "1:4", tin: 1.5}, concrete: {mix: "1:2:4"},
     tile: {tt: "TILE-POR", ts: "24x24", bed: D.tileBed, mix: "1:4", tin: D.bedIn, wst: D.tileW}, paint: {ps: "int", coats: D.coats}}[(m || g).kind] || {};
   return m ? Object.assign({wst: 0}, d, m) : Object.assign({wst: 0}, d, g, {guessed: true});
@@ -3751,7 +3757,7 @@ function matWallT(c, m){
   return {T: d / 12, how: ' (T ' + r3(d) + '" ' + (bw ? "the block's width" : "default") + ")"};
 }
 /* materials for a net quantity Q of condition c (Q in the condition's unit) → {basis, rows: [[name, value, unit, note]], err} */
-function matCalc(c, Q, wa){   // wa: a wall in ft — its net face (wallFace), so each opening goes off at its own height
+function matCalc(c, Q, wa, only){   // wa: a wall in ft — its net face (wallFace), so each opening goes off at its own height; only: the measurements Q is of (an RCC concrete line is worked out on them)
   const m = matOf(c); if (m.kind === "none") return null;
   const out = {m, rows: [], mats: [], basis: "", err: ""}, H = +c.h || 0, wst = 1 + (+m.wst || 0) / 100, u = c.unit, faces = +c.faces || 1;
   const mat = (k, n, q, un) => out.mats.push({k, n, q, u: un}), nm = (L, v) => (L.find(x => x[0] === v) || [v, v])[1];
@@ -3795,7 +3801,10 @@ function matCalc(c, Q, wa){   // wa: a wall in ft — its net face (wallFace), s
     out.rows.push(["Area", A, "Sft", ""], ["Wet mortar", wet, "cft", "A × t"], ["Dry mortar", dry, "cft", "wet × 1.27" + (wst > 1 ? " × " + f3(wst) : "")]); mixRows(dry); return out;
   }
   // masonry and concrete: a volume. Brick and block take a default wall thickness and joint when none is given; concrete asks for T
-  const wt = m.kind === "concrete" ? {T: +c.t || 0, how: ""} : matWallT(c, m), T = wt.T;
+  const wt = m.kind === "concrete" ? {T: +c.t || 0, how: ""} : matWallT(c, m), T = wt.T, rc = m.kind === "concrete" ? rccConcRow(c) : null;
+  if (rc) { const V = Math.abs(condVars(c, only).V);   // the concrete of its RCC assembly (a column A × H, a tank's walls and slabs): the same cft as its concrete line
+    if (!(V > 0)) { out.err = "Its RCC concrete line (" + rc.f + ") comes to 0 — type the figures it reads (Edit condition)"; return out; }
+    out.basis = rc.f + " = " + f3(V) + " cft (its RCC concrete line)"; const dry = V * 1.54 * wst; out.rows.push(["Concrete", V, "cft", "its RCC concrete line"], ["Dry volume", dry, "cft", "V × 1.54" + (wst > 1 ? " × " + f3(wst) : "")]); mixRows(dry); return out; }
   let V = NaN;
   if (u === "cft") V = Q;
   else if (u === "Sft") V = T > 0 ? Q * T : NaN;
@@ -3828,8 +3837,8 @@ function matPriced(r){
 }
 const matQ = (q, u) => u === "Nos" ? fq(q, "Nos") : u === "bags" ? f2(q) : f3(q);
 /* the Materials section of the Properties box: the condition's (or one measurement's) materials, priced from Cost Control, and its settings */
-function matHtml(c, Q, own){
-  const m = matOf(c), r = matCalc(c, Q, !own && c.unit === "ft" ? wallFace(c) : null), mixes = MAT_MIXES[m.kind] || [];
+function matHtml(c, Q, own, only){
+  const m = matOf(c), r = matCalc(c, Q, !own && c.unit === "ft" ? wallFace(c) : null, only), mixes = MAT_MIXES[m.kind] || [];
   const sel = (k, opts, v) => `<select data-matk="${k}" style="min-width:0">${opts.map(o => { const [a, b] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(a)}"${String(v) === String(a) ? " selected" : ""}>${esc(b)}</option>`; }).join("")}</select>`;
   const mason = m.kind === "brick" || m.kind === "block", vol = mason || m.kind === "concrete", fin = m.kind === "plaster" || m.kind === "screed" || m.kind === "tile" || m.kind === "paint";
   const bedM = m.kind === "tile" && m.bed === "mortar", mortar = m.kind !== "none" && m.kind !== "paint" && (m.kind !== "tile" || bedM), tName = mason ? matNameIn(c) : 0;
@@ -3881,7 +3890,19 @@ function condVars(c, only){
     if (c.type === "linear" && it.kind !== "open") { const p = pitchOf(it, c); v.L += sg * nos * ((it.shape === "circle" ? Math.PI * 2 * dist(it.pts[0], it.pts[1]) : polyLen(it.pts)) / k * (p > 0 ? slopeF(p) : 1) + (it.shape === "circle" ? 0 : Math.abs(+it.rise || 0))); }   // along the slope, with any rise / drop
     if (c.type === "count") v.N += it.pts.length * nos; else if (it.kind === "shape") v.N += nos;
   });
+  v.V = rccV(c, v, only);   // V: the concrete (cft) an RCC steel line reads
   return v;
+}
+/* the concrete V (cft) of a condition, what its RCC steel line reads (V*KG_SLAB): its RCC concrete line worked out on the same figures,
+   else — no such line — its own quantity when it is billed in cft (a wall or beam in ft with H and T billed by its volume, a slab
+   measured in cft), else 0. So a figure edited in the concrete line (a stair's going) reaches the steel, and nothing is counted twice */
+function rccConcRow(c){ return ((c && c.asm) || []).find(a => a && a.rcc === "conc") || null; }
+function rccOwnV(c){ if (!c) return false; const b = billQ(c); return b ? b === "vol" : String(c.unit || "").toLowerCase() === "cft"; }   // its own bill line is in cft
+function rccV(c, v, only){
+  const cr = rccConcRow(c), busy = rccV.busy = rccV.busy || new Set();
+  if (cr) { if (busy.has(c.id)) return 0; busy.add(c.id); try { return evalFormula(cr.f || "0", v, refOf(only)); } catch (e) { return 0; } finally { busy.delete(c.id); } }   // (a line reading another condition that reads this one: 0, not a loop)
+  if (!rccOwnV(c)) return 0;
+  const q = condQ(c, billQ(c) || "q", only, v); return q && String(q.unit).toLowerCase() === "cft" ? q.v : 0;
 }
 /* an opening's face on its wall (Sft, one face): Nos × its width × its own height — no height given: the wall's (as before); at or under
    the condition's threshold: none (the house rule, as its row) */
@@ -3935,7 +3956,8 @@ function refOf(only){
    #ERR with its message on hover: it never stops the list, the sheet or the export. */
 const COL_RES = new Set(["Q", "A", "P", "PD", "D", "L", "N", "H", "T", "CEIL", "FLOOR", "ROUND", "MIN", "MAX", "ABS", "SQRT"]);
 const colKey = n => String(n == null ? "" : n).trim().replace(/\s+/g, "_").toUpperCase();
-const colNameOk = n => /^[A-Za-z][A-Za-z_ ]*$/.test(String(n || "").trim()) && String(n).trim().length <= 40 && !COL_RES.has(colKey(n)) && !/^KG_/.test(colKey(n));   // (KG_…: the Steel factors)
+const colSteel = n => STEEL_EL.some(e => colKey(n) === "KG_" + e[0]);   // a Steel factor's own name (KG_SLAB …) — "Kg steel" is not one
+const colNameOk = n => /^[A-Za-z][A-Za-z_ ]*$/.test(String(n || "").trim()) && String(n).trim().length <= 40 && !COL_RES.has(colKey(n)) && !colSteel(n);
 function colDeps(col, L){ const w = new Set(String(col.formula || "").replace(/\[[^\]]*\]\.[A-Za-z]+/g, " ").toUpperCase().match(/[A-Z_]+/g) || []); return (L || P.proj.cols || []).filter(x => w.has(colKey(x.name))); }
 const colsOf = (c, L) => (L || P.proj.cols || []).filter(x => !Array.isArray(c.cols) || c.cols.includes(x.id));
 function colVals(c, only, L, all){   // -> [{col, v, err}] for the columns c shows (all: every column); a column used by another is worked out first, a loop is an error
@@ -3999,7 +4021,7 @@ async function colsDialog(){
   const read = () => { document.querySelectorAll("#colB tr").forEach(tr => { const x = rows[+tr.dataset.r]; tr.querySelectorAll("[data-k]").forEach(inp => { x[inp.dataset.k] = inp.value.trim(); }); });
     document.querySelectorAll("#colG [data-on]").forEach(b => { const [cid, xid] = b.dataset.on.split("|"); if (b.checked) on.get(cid).add(xid); else on.get(cid).delete(xid); }); };
   const check = () => { const seen = new Set();
-    for (const x of rows) { if (!colNameOk(x.name)) return (x.name ? "“" + x.name + "”" : "A column") + ": the name is letters (and spaces), up to 40, not Q A P PD D L N H T or a function name";
+    for (const x of rows) { if (!colNameOk(x.name)) return (x.name ? "“" + x.name + "”" : "A column") + ": the name is letters (and spaces), up to 40, not Q A P PD D L N H T, a function name or a Steel factor (KG_SLAB …)";
       const k = colKey(x.name); if (seen.has(k)) return "Two columns are called " + x.name; seen.add(k); }
     for (const x of rows) { const vars = {}; ["Q", "A", "P", "PD", "D", "L", "N", "H", "T"].concat(rows.map(y => colKey(y.name))).forEach(k => { vars[k] = 1; });
       try { evalFormula(x.formula || "0", vars, () => 1); } catch (e) { if (!/not a number/.test(e.message)) return x.name + ": " + e.message; } }
@@ -4035,7 +4057,7 @@ function uiZoom(z, quiet){
   mid.forEach(([pn, x, y]) => { const st = pn.el.stage, s = pn.view.s; pn.view = {s, tx: st.clientWidth / 2 - x * s, ty: st.clientHeight / 2 - y * s}; applyView(pn); renderHi(false, pn); });
   if (!quiet) toast("Software " + Math.round(z * 100) + " %" + (cut ? " — the most this window leaves room for the drawing" : "") + " · the drawing keeps its own zoom · Shift+click Zoom in / out: 100 %", 2200);
 }
-const asmLabel = l => l.f + (l.w ? " + " + l.w + " % waste" : "") + (l.a && l.a.note ? " — " + l.a.note : "") + (l.a && steelNames(l.f).length ? " (" + steelFTxt(l.f) + ")" : "");   // (a steel line: the factor it reads now)
+const asmLabel = l => l.f + (l.w ? " + " + l.w + " % waste" : "") + (l.a && l.a.note ? " — " + l.a.note : "") + (l.a && steelNames(l.f).length ? " (" + steelFTxt(l.f) + ")" + (steelU(l.unit) === 1 ? " = " + fq(l.qty / 1000, "ton") + " ton" : "") : "");   // (a steel line: the factor it reads now, and its tons)
 /* the Workbook (workbook.js — the bill as an estimating workbook, as RIB CostX's): loaded with takeoff.js's ?v= when it is first
    opened, given the app's own figures (conditions, quantity types, bill lines, rates, the rate library, formulas, units, dialogs) */
 let WBK = null;
@@ -4084,7 +4106,7 @@ function billLines(only){   // [{c, kind:"cond"|"asm", a, name, unit, qty, rate,
   const out = [], ref = refOf(only);
   P.proj.conds.forEach(c => {
     const vars = condVars(c, only);
-    if (!P.proj.items.some(i => i.cond === c.id && (!only || only(i))) && (only || !(c.asm || []).length)) return;
+    if (!P.proj.items.some(i => i.cond === c.id && (!only || only(i))) && (only || !(c.asm || []).length || P.proj.conds.some(x => x.flpk && x.src === c.id))) return;   // (its floors' own copies carry its lines)
     const bqx = billQty(c, only, vars);   // (its bill quantity: its volume or wall area when it is billed so — billQ)
     out.push(Object.assign({c, kind: "cond", name: c.name, unit: bqx.unit, qty: bqx.qty, bq: bqx.bq, boq: c.boq || ""}, rateOf(c, bqx.unit)));
     (c.asm || []).forEach(a => { let qty = 0, err = ""; try { qty = evalFormula(a.f || "0", vars, ref) * (1 + (+a.w || 0) / 100); } catch (e) { err = e.message; }
@@ -4178,14 +4200,14 @@ function matFor(its, part){
   const by = new Map(); its.forEach(it => { const c = cond(it.cond); if (!matUse(c)) return; const q = qtyOf(it); if (q != null) by.set(c.id, (by.get(c.id) || 0) + q); });
   const ids = new Set(its.map(i => i.id)), only = i => ids.has(i.id), out = [];
   P.proj.conds.filter(c => by.has(c.id)).forEach(c => { const Q = by.get(c.id);
-    const r = part !== "steel" && matMeas(c) ? matCalc(c, Q, c.unit === "ft" ? wallFace(c, only) : null) : null; if (r) out.push({c, Q, r});
+    const r = part !== "steel" && matMeas(c) ? matCalc(c, Q, c.unit === "ft" ? wallFace(c, only) : null, only) : null; if (r) out.push({c, Q, r});
     const st = part !== "mat" ? steelOf(c, only) : null; if (st) out.push({c, Q, r: st, st: true}); });
   return out;
 }
 /* one measurement's own materials — a deduction or an opening takes its share off (negative); its reinforcement with them (part as matFor) */
 function matItem(it, part){
   const c = cond(it.cond); if (!matUse(c)) return null; const q = qtyOf(it); if (q == null || !q) return null; const one = i => i.id === it.id, s = q < 0 ? -1 : 1;
-  const r = part !== "steel" && matMeas(c) ? matCalc(c, Math.abs(q), c.unit === "ft" ? wallFace(c, one) : null) : null, st = part !== "mat" ? steelOf(c, one) : null;   // (the steel's sign is in its figures)
+  const r = part !== "steel" && matMeas(c) ? matCalc(c, Math.abs(q), c.unit === "ft" ? wallFace(c, one) : null, one) : null, st = part !== "mat" ? steelOf(c, one) : null;   // (the steel's sign is in its figures)
   if (!r && !st) return null;
   return {c, it, Q: q, r: r || st, st, mats: (r && !r.err ? r.mats.map(x => Object.assign({}, x, {q: x.q * s})) : []).concat(st && !st.err ? st.mats : [])};
 }
@@ -4296,14 +4318,17 @@ async function matWorkbook(){
   const keys = new Map(); [LC, ...GK.map(x => x.L), ...GF.map(x => x.L), ...GP.map(x => x.L)].forEach(L => L.forEach(o => { if (!o.r.err) o.r.mats.forEach(x => keys.set(x.k, x)); })); IT.forEach(x => x.mats.forEach(m => keys.set(m.k, m)));
   const cols = [...keys.values()].sort((a, b) => matOrd(a.k) - matOrd(b.k) || a.n.localeCompare(b.n)), mHdr = cols.map(x => x.n + " (" + x.u + ")"), mW = cols.map(() => 13);
   const colL = n => { let s = ""; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };   // 0 → A
-  const vq = (q, u) => +(+q).toFixed(u === "Nos" ? 0 : 3), nf = u => u === "Nos" ? "#,##0" : "#,##0.000";
+  const vq = (q, u) => u === "ton" ? +q : +(+q).toFixed(u === "Nos" ? 0 : 3), nf = u => u === "Nos" ? "#,##0" : "#,##0.000";   // (tons not rounded: they are kg ÷ 1000)
   const stl = LC.some(o => o.st), SF = steelF();
   const D = matDef(), note = P.proj.name + " · " + dmy(today()) + " · " + MAT_SRC + "; tiles and paint from the Rate Analysis items' own consumption" + (stl ? "; reinforcement = the RCC assemblies' concrete × the Steel factors (kg / cft)" : "") + " · deductions taken off · bricks, blocks and tile pieces rounded up in each group · material only";
   const head = (ws, title, hdr, widths) => { ws.columns = widths.map(w => ({width: w})); ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = {bold: true, size: 13};
     ws.getCell(2, 1).value = note; ws.getCell(2, 1).font = {size: 9, color: {argb: "FF52514E"}};
     const r = ws.getRow(3); r.values = hdr; r.height = 30; r.eachCell(c => { c.fill = HEAD; c.font = {bold: true, color: {argb: "FFFFFFFF"}}; c.alignment = {wrapText: true, vertical: "middle"}; }); };
   // a row's material cells from column `at` on; `S` adds what was written (for the cached results of the total formulas)
-  const mCells = (r, at, mats, S) => cols.forEach((x, i) => { const m = mats.find(y => y.k === x.k), c = r.getCell(at + i); c.numFmt = nf(x.u); if (m) { c.value = vq(m.q, x.u); if (S) S[i] += c.value; } });
+  const kgI = cols.findIndex(x => x.k === "steel");
+  const mCells = (r, at, mats, S) => cols.forEach((x, i) => { const m = mats.find(y => y.k === x.k), c = r.getCell(at + i); c.numFmt = nf(x.u); if (!m) return;
+    const kg = x.k === "steelt" && kgI >= 0 ? mats.find(y => y.k === "steel") : null, v = kg ? vq(kg.q, "kg") / 1000 : vq(m.q, x.u);   // tons: the row's kg cell ÷ 1000
+    c.value = kg ? {formula: colL(at - 1 + kgI) + r.number + "/1000", result: v} : v; if (S) S[i] += v; });
   const totRow = (ws, at, label, r0, r1, S, F) => { const t = ws.addRow([label]); t.font = {bold: true};
     cols.forEach((x, i) => { const L1 = colL(at - 1 + i), c = t.getCell(at + i); c.value = {formula: `SUBTOTAL(9,${L1}${r0}:${L1}${r1})`, result: vq(S[i], x.u)}; c.numFmt = nf(x.u); });
     for (let n = 1; n < at + cols.length; n++) t.getCell(n).fill = F; return t; };
@@ -4352,8 +4377,8 @@ async function matWorkbook(){
      ["Plaster / screed", "dry = A × t × 1.27"], ["Tiles", "tiles = A × (1 + waste) Sft; pieces = A × (1 + waste) ÷ ((L + j)(W + j)); adhesive " + MAT_ADH["TILE-POR"] + " kg / Sft floor (FN-500), " + MAT_ADH["TILE-CER"] + " wall (FN-505); grout " + MAT_GROUT + " kg / Sft; or a cement sand bed: A × t × 1.27"],
      ["Paint", "putty " + MAT_PUTTY + " kg / Sft (2 coats); primer " + MAT_PRIMER + " Sft / litre (1 coat); emulsion " + MAT_COVER.EMUL + ", weather shield " + MAT_COVER.WSHIELD + " Sft / litre a coat"],
      ["This project's defaults", `mortar joint: brick ${matIn(D.jBrick)}, block ${matIn(D.jBlock)} · wall T when none is given: brick ${D.tBrick}", block ${D.tBlock}" · tile joint ${matIn(D.tileJ)}, waste ${D.tileW} %, laid on ${D.tileBed === "mortar" ? "a cement sand bed " + D.bedIn + '"' : "tile adhesive"} · paint ${D.coats} finish coats`],
-     ["Reinforcement steel", "kg = the concrete (cft) of a condition's RCC assembly × its element's Steel factor, kg per cft (KG_SLAB, KG_COLUMN … in the formula, read when worked out); tons = kg ÷ 1000; a typical floor's × N in once — quantity factors, not rates"],
-     ["Steel factors (kg / cft)", STEEL_EL.map(([k, n]) => n + " " + SF[k]).join(" · ") + (P.proj.steelF ? " — this project's own (the owner's standard: " + STEEL_EL.filter(([k, , d]) => SF[k] !== d).map(([, n, d]) => n + " " + d).join(", ") + ")" : " — " + STEEL_SRC)],
+     ["Reinforcement steel", "kg = V × the element's Steel factor, kg per cft (V*KG_SLAB, V*KG_COLUMN … read when worked out) — V the concrete (cft): the RCC assembly's concrete line, or the condition's own quantity when it is billed in cft; tons = kg ÷ 1000; a typical floor's × N in once — quantity factors, not rates"],
+     ["Steel factors (kg / cft)", STEEL_EL.map(([k, n]) => n + " " + SF[k]).join(" · ") + ((dif => dif.length ? " — this project's own (the owner's standard: " + dif.map(([, n, d]) => n + " " + d).join(", ") + ")" : " — " + STEEL_SRC)(STEEL_EL.filter(([k, , d]) => SF[k] !== d)))],
      ["Groups", "each floor / page / condition worked out from the net quantity of its measurements; bricks, blocks and tile pieces rounded up in each"],
      ["Material only", "no labour, plant or overheads — they are in each item's Rate Analysis rate"]].forEach(x => { const r = ws.addRow(x); r.getCell(1).font = {bold: true}; ws.mergeCells(r.number, 2, r.number, 8); r.getCell(2).alignment = {wrapText: true}; });
     ws.addRow([]); const h = ws.addRow(["Condition", "Material", "Mix", "Thickness / T", "Joint", "Size / type", "Waste %", "Basis"]); h.eachCell(c => { c.fill = HEAD; c.font = {bold: true, color: {argb: "FFFFFFFF"}}; });
@@ -4418,42 +4443,43 @@ const ASM_BUILTIN = [
   {id: "posts", name: "Posts at a spacing along a length (linear condition) — edit 8 to your spacing in ft", rows: [{name: "Posts", unit: "Nos", f: "ceil(L/8)+1"}]}
 ].concat(rccTpls());
 /* the ready RCC assemblies, one per element of the Steel factors: concrete (Cft) from the condition's own figures, shuttering (Sft) the usual
-   QS way, steel (kg) = that concrete × the element's factor read LIVE (KG_SLAB …: a factor changed in Material › Steel factors changes
-   every steel quantity — no number is written in), and the same in tons. Each line's note says how it is worked out, to edit it. A typical
+   QS way, steel (kg) = V × the element's factor read LIVE (V*KG_SLAB — V the concrete line, or the condition's own quantity billed in cft;
+   a factor changed in Material › Steel factors changes every steel quantity — no number is written in), its tons shown beside it (not
+   a line: one billable steel line). A condition billed in cft gets no concrete line of its own: its line is the concrete (rccRows).
+   Each line's note says how it is worked out, to edit it. A typical
    floor's × N is in A, P, L and N already, so it is counted once. No BOQ item and no rate: those the QS links, with source and date. */
 function rccTpls(){
-  const T = (id, el, type, what, how, conc, cN, sh, shut, sN) => { const fe = STEEL_EL.find(e => e[0] === el), cs = /[+-]/.test(conc) ? "(" + conc + ")" : conc;
-    return {id: "rcc-" + id, el, type, name: "RCC " + what + " — concrete, shuttering, steel (" + how + ")", rows: [
-      {name: "RCC " + what + " — concrete", unit: "Cft", f: conc, note: cN},
-      {name: "RCC " + what + " — shuttering" + sh, unit: "Sft", f: shut, note: sN},
-      {name: "RCC " + what + " — reinforcement steel", unit: "kg", f: cs + "*KG_" + el, note: "concrete Cft × KG_" + el + " — " + fe[1] + ", kg per cft from Material › Steel factors"},
-      {name: "RCC " + what + " — reinforcement steel (tons)", unit: "ton", f: cs + "*KG_" + el + "/1000", note: "the kg line ÷ 1000 — price one of the two, not both"}]}; };
-  const stG = "0.833", stW = "A*sqrt(1+(H/" + stG + ")^2)";   // stairs: the going G in ft (10" here — the template says to edit it)
+  const T = (id, el, type, what, how, conc, cN, sh, shut, sN, fw, vol) => { const fe = STEEL_EL.find(e => e[0] === el);
+    return {id: "rcc-" + id, el, type, fw, vol, name: "RCC " + what + " — concrete, shuttering, steel (" + how + ")", rows: [
+      {name: "RCC " + what + " — concrete", unit: "Cft", f: conc, note: cN, rcc: "conc"},
+      {name: "RCC " + what + " — shuttering" + sh, unit: "Sft", f: shut, note: sN, rcc: "shut"},
+      {name: "RCC " + what + " — reinforcement steel", unit: "kg", f: "V*KG_" + el, note: "V the concrete (cft): its concrete line — or, with none, the condition's own quantity billed in cft — × KG_" + el + " (" + fe[1] + ", kg per cft, Material › Steel factors); tons = kg ÷ 1000, shown beside it (not a line of its own)", rcc: "steel"}]}; };
+  const G = "0.833", W = "A*sqrt(1+(H/" + G + ")^2)";   // stairs: the going G in ft (10" here — edit it in the concrete and shuttering lines; the steel reads the concrete line)
   return [
-    T("slab", "SLAB", "area", "slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T"),
-    T("beam", "SLAB", "linear", "beam", "linear condition on the centre line · H depth, T width", "L*H*T", "L × H × T — H the depth below the slab when the slab is taken over the beams", " to 2 sides and soffit", "L*(2*H+T)", "2 sides + soffit: L × (2 × H + T)"),
-    T("column", "COLUMN", "area", "column", "area condition: each column's plan · H height", "A*H", "plan A × height H", " to the column's faces", "P*H", "perimeter × height: P × H"),
-    T("raft", "RAFT", "area", "raft / footing", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T (the bottom is cast on the blinding)"),
-    T("rwall", "RWALL", "linear", "retaining wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − OA) — one face when cast against the earth"),
-    T("shear", "SHEAR", "linear", "shear / lift wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − openings OA)"),
-    T("tank", "TANK", "area", "water tank", "area condition: the tank's plan · H wall height, T thickness", "2*A*T+P*H*T", "base and top slab 2 × A × T + walls P × H × T", " to walls and top slab", "2*P*H+A", "walls both faces 2 × P × H + top slab soffit A"),
-    T("stair", "STAIR", "area", "stairs", "area condition: the flights on plan · T waist, H riser; edit " + stG + " to your going in ft", stW + "*T+A*H/2", "waist along the slope A × √(1 + (H / G)²) × T + steps A × H ÷ 2 — A on plan, H the riser, G the going (" + stG + " ft here: edit it)", " to soffit and risers", stW + "+A*H/" + stG, "soffit A × √(1 + (H / G)²) + risers A × H ÷ G (G " + stG + " ft here: edit it)"),
-    T("pool", "POOL", "area", "swimming pool", "area condition: the pool's plan · H depth, T thickness", "A*T+P*H*T", "floor A × T + walls P × H × T", " to the walls", "2*P*H", "walls both faces 2 × P × H — one face when cast against the earth"),
-    T("ramp", "RAMP", "area", "ramp", "area condition along its slope · T thickness", "A*T", "A × T (give the area its slope: A along the ramp)", " to soffit and edges", "A+P*T", "soffit A + edges P × T"),
-    T("parapet", "PARAPET", "linear", "parapet", "linear condition · H height, T thickness", "L*H*T", "L × H × T", " to both faces", "2*L*H", "both faces 2 × L × H"),
-    T("drain", "DRAIN", "linear", "drain", "linear condition along the drain · H wall height, T thickness; edit 1.5 to the clear width in ft", "L*T*(2*H+1.5+2*T)", "2 walls L × H × T + base L × (W + 2 T) × T — W the clear width, 1.5 ft here: edit it", " to both faces of the walls", "4*L*H", "both faces of both walls 4 × L × H — 2 × L × H when the outside is cast against the earth"),
-    T("lintel", "LINTEL", "linear", "lintel", "linear condition · H depth, T width", "L*H*T", "L × H × T", " to 2 sides and soffit", "L*(2*H+T)", "2 sides + soffit: L × (2 × H + T)"),
-    T("mep", "MEP", "area", "MEP pad", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T"),
-    T("counter", "COUNTER", "area", "counter slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T")];
+    T("slab", "SLAB", "area", "slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /soffit|slab/i, true),
+    T("beam", "SLAB", "linear", "beam", "linear condition on the centre line · H depth below the slab, T width", "L*H*T", "L × H × T — H = depth below the slab (the slab is taken over the beams: the label's full depth less the slab's T)", " to the sides below the slab", "2*L*H", "sides below the slab 2 × L × H; soffit is in the slab's soffit (slab taken over the beams)", /beam/i, true),
+    T("column", "COLUMN", "area", "column", "area condition: each column's plan · H height", "A*H", "plan A × height H", " to the column's faces", "P*H", "perimeter × height: P × H", /column|pillar/i, false),
+    T("raft", "RAFT", "area", "raft / footing", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T (the bottom is cast on the blinding)", /raft|footing|foundation/i, true),
+    T("rwall", "RWALL", "linear", "retaining wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − OA) — one face when cast against the earth", /wall/i, true),
+    T("shear", "SHEAR", "linear", "shear / lift wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − openings OA)", /wall/i, true),
+    T("tank", "TANK", "area", "water tank", "area condition: the tank's outer plan · H wall height, T thickness", "2*A*T+P*H*T", "base and top slab 2 × A × T + walls P × H × T — A and P the outer plan's", " to walls and top slab", "2*P*H+A", "walls both faces 2 × P × H + top slab soffit A — P and A the outer ones: the inner face (P less 8 T for a rectangle) and the inner soffit are a little less", /tank/i, false),
+    T("stair", "STAIR", "area", "stairs", "area condition: the flights on plan · T waist, H riser; edit " + G + " (the going in ft) in its concrete and shuttering lines", W + "*T+A*H/2", "waist along the slope A × √(1 + (H / G)²) × T + steps A × H ÷ 2 — A on plan, H the riser, G the going (" + G + " ft here: edit it)", " to soffit and risers", W + "+A*H/" + G, "soffit A × √(1 + (H / G)²) + risers A × H ÷ G (G " + G + " ft here: edit it as in the concrete line)", /stair/i, false),
+    T("pool", "POOL", "area", "swimming pool", "area condition: the pool's plan · H depth, T thickness", "A*T+P*H*T", "floor A × T + walls P × H × T", " to the walls", "2*P*H", "walls both faces 2 × P × H — one face when cast against the earth", /pool/i, false),
+    T("ramp", "RAMP", "area", "ramp", "area condition along its slope · T thickness", "A*T", "A × T (give the area its slope: A along the ramp)", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /ramp/i, true),
+    T("parapet", "PARAPET", "linear", "parapet", "linear condition · H height, T thickness", "L*H*T", "L × H × T", " to both faces", "2*L*H", "both faces 2 × L × H", /parapet/i, true),
+    T("drain", "DRAIN", "linear", "drain", "linear condition along the drain · H wall height, T thickness; edit 1.5 (the clear width in ft) in its concrete line", "L*T*(2*H+1.5+2*T)", "2 walls L × H × T + base L × (W + 2 T) × T — W the clear width, 1.5 ft here: edit it", " to both faces of the walls", "4*L*H", "both faces of both walls 4 × L × H — 2 × L × H when the outside is cast against the earth", /drain/i, false),
+    T("lintel", "LINTEL", "linear", "lintel", "linear condition · H depth, T width", "L*H*T", "L × H × T — L with its bearings on the walls", " to 2 sides and soffit", "L*(2*H+T)", "2 sides + soffit: L × (2 × H + T) — L takes in the bearings, where the soffit sits on the wall: for the clear span take 2 × bearing × T off", /lintel/i, true),
+    T("mep", "MEP", "area", "MEP pad", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T", /\bpad|plinth|\bmep\b/i, true),
+    T("counter", "COUNTER", "area", "counter slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /counter/i, true)];
 }
 /* the RCC assembly a condition looks like it wants, from its name, group and type — offered (Properties, the beams and slabs agents),
    never added by itself: null when none fits, it is a finish (tiles, plaster…) or it carries a steel line already */
 function rccMatch(c){
   if (!c || c.type === "count" || steelHas(c)) return null;
   const n = String(c.name || "").toLowerCase(), g = String(c.group || "").toLowerCase(), is = (rx, type) => type === c.type && rx.test(n);
-  if (/tile|plaster|paint|waterproof|screed|ceiling|formwork|shutter|\bpcc\b|lean|blinding|brick|block|steel|rebar|insulat|skirting|marble|granite|excavat|fill/.test(n)) return null;
+  if (/tile|plaster|paint|waterproof|screed|ceiling|formwork|shutter|\bpcc\b|lean|blinding|brick|block|steel|rebar|insulat|skirting|marble|granite|excavat|fill|protection/.test(n)) return null;
   const id = is(/stair/, "area") ? "stair" : is(/\bpool/, "area") ? "pool" : is(/tank/, "area") ? "tank" : is(/ramp/, "area") ? "ramp" : is(/counter/, "area") ? "counter"
-    : is(/raft|footing|\bmat\b|foundation/, "area") ? "raft" : is(/column|\bcol\b|pillar/, "area") ? "column" : is(/\bmep\b|equipment|machine pad|\bpad\b|plinth/, "area") ? "mep"
+    : is(/raft|footing|\bmat\b|foundation/, "area") ? "raft" : is(/column|\bcol\b|pillar/, "area") ? "column" : is(/\bmep\b|equipment pad|machine pad|\bpad\b|(?:pump|equipment|machine|generator|chiller|mep) plinth/, "area") ? "mep"
     : is(/slab/, "area") || (c.type === "area" && g === "slabs") ? "slab"
     : is(/lintel/, "linear") ? "lintel" : is(/retaining/, "linear") ? "rwall" : is(/shear|lift wall|core wall/, "linear") ? "shear" : is(/parapet/, "linear") ? "parapet" : is(/drain/, "linear") ? "drain"
     : is(/beam/, "linear") || (c.type === "linear" && g === "beams") ? "beam" : "";
@@ -4461,21 +4487,58 @@ function rccMatch(c){
 }
 /* a condition with its floors' own copies (floorSplitConds) — an assembly offered is added to all of them */
 const condFam = c => { const root = c.flpk && c.src ? c.src : c.id; return P.proj.conds.filter(x => x.id === root || (x.flpk && x.src === root)); };
-/* the RCC template tid added to the conditions ids (and their floors' copies) that fit its type and have no steel line yet — the user's click,
-   one undo step; no BOQ item, no rate -> how many conditions took it */
+/* what already measures the template's shuttering for c: a line of its assembly (cur: the Assembly dialog's lines while it is open) named
+   shuttering / formwork — the older "RCC slab — soffit shuttering" — or a formwork condition of the project for that element (the
+   Structural pack's "Formwork — soffit") -> its name, "" none */
+function rccFw(t, c, cur){
+  const a = (cur || (c && c.asm) || []).find(x => x && x.rcc !== "steel" && x.rcc !== "conc" && /shutter|formwork/i.test(String(x.name || "")));
+  if (a) return "its line “" + a.name + "”";
+  const fam = new Set(c ? condFam(c).map(x => x.id) : []), x = t.fw ? P.proj.conds.find(o => !fam.has(o.id) && !o.flpk && /formwork|shutter/i.test(o.name || "") && t.fw.test(o.name || "")) : null;
+  return x ? "the condition “" + x.name + "”" : "";
+}
+/* the template's lines for condition c: no concrete line when its own bill line is that concrete (in cft — a slab, beam or wall billed by
+   its volume), no shuttering line when something measures it already (rccFw); built afresh (no ids) */
+function rccRows(t, c, cur){
+  const own = rccOwnV(c) && t.vol, fw = rccFw(t, c, cur);
+  return t.rows.filter(r => !(r.rcc === "conc" && own) && !(r.rcc === "shut" && fw)).map(r => JSON.parse(JSON.stringify(r)));
+}
+/* a condition whose own bill line is in cft but is not the template's concrete (a drain, a tank, stairs, a pool, a column): billed by its
+   length (rft) or plan area (Sft) instead, so its concrete is counted once — in the concrete line */
+const rccOwnOff = (t, c) => !t.vol && rccOwnV(c);
+const rccOffBq = c => c.type === "linear" ? "len" : "sarea";
+/* what the template leaves out or changes for c, and why — said in the offer and the toast ("" nothing) */
+function rccWhy(t, c, cur){
+  const out = [], fw = rccFw(t, c, cur);
+  if (rccOwnV(c) && t.vol) out.push("no concrete line: its own line, billed in cft (" + (billQ(c) === "vol" ? (c.type === "linear" ? "L × H × T" : "A × T") : "measured in cft") + "), is the concrete — the steel reads it");
+  else if (rccOwnOff(t, c)) out.push("its own line goes to its " + (c.type === "linear" ? "length (rft)" : "plan area (Sft)") + ": its cft is not the whole " + t.name.replace(/^RCC (.+?) — .*$/, "$1") + "'s concrete — the concrete line is");
+  if (fw) out.push("no shuttering line: " + fw + " measures it");
+  if (t.id === "rcc-beam") out.push("H on a beam is its label's full depth: take the slab's T off it first (the slab is taken over the beams) — H = the depth below the slab");
+  return out.join("; ");
+}
+/* the conditions (each with its floors' own copies) the RCC template t goes to: those of ids that fit its type and have no steel line yet */
+function rccTargets(ids, t){
+  const R = new Map(); ids.map(cond).filter(Boolean).forEach(c => { const r = c.flpk && c.src ? cond(c.src) || c : c; R.set(r.id, r); });
+  return [...R.values()].filter(r => r.type === t.type && !condFam(r).some(steelHas));
+}
+/* the RCC template tid added to the conditions ids (and their floors' copies) — the user's click, one undo step; no BOQ item, no rate.
+   The lines are made once with their ids, then copied to each floor's copy (one line per item in the bill's floor columns)
+   -> how many conditions took it (their floors' copies not counted) */
 function rccApply(ids, tid){
   const t = ASM_BUILTIN.find(x => x.id === tid); if (!t || !P.proj) return 0;
-  const L = [...new Set(ids.map(cond).filter(Boolean).flatMap(condFam))].filter(c => c.type === t.type && !steelHas(c)); if (!L.length) return 0;
-  mutate(() => L.forEach(c => { c.asm = (c.asm || []).concat(t.rows.map(r => Object.assign(JSON.parse(JSON.stringify(r)), {id: uid("A")}))); }), t.name.replace(/ \(.*$/, "") + (L.length > 1 ? " — " + L.length + " conditions" : ""));
-  toast("Added to " + (L.length === 1 ? L[0].name : L.length + " conditions") + ": concrete, shuttering and steel at the " + (STEEL_EL.find(e => e[0] === t.el) || ["", "?"])[1] + " factor (" + steelF()[t.el] + " kg / cft) — the bill and the Material tab show them", 4200);
-  return L.length;
+  const R = rccTargets(ids, t); if (!R.length) return 0;
+  const why = [...new Set(R.map(r => rccWhy(t, r)).filter(Boolean))], nc = R.reduce((a, r) => a + condFam(r).length - 1, 0), el = (STEEL_EL.find(e => e[0] === t.el) || ["", "?"])[1];
+  mutate(() => R.forEach(r => { const rows = rccRows(t, r).map(x => Object.assign(x, {id: uid("A")})), off = rccOwnOff(t, r);
+    condFam(r).forEach(c => { c.asm = (c.asm || []).concat(JSON.parse(JSON.stringify(rows))); if (off) c.bq = rccOffBq(c); }); }), t.name.replace(/ \(.*$/, "") + (R.length > 1 ? " — " + R.length + " conditions" : ""));
+  toast("Added to " + (R.length === 1 ? R[0].name : R.length + " conditions") + (nc ? " (with " + (R.length === 1 ? "its" : "their") + " floors' " + nc + " own cop" + (nc === 1 ? "y" : "ies") + ")" : "") + ": " + t.name.replace(/^.* — (.*?) \(.*$/, "$1") + " at the " + el + " factor (" + steelF()[t.el] + " kg / cft) — the bill and the Material tab show them" + (why.length ? " · " + why.join(" · ") : ""), 5200);
+  return R.length;
 }
-/* the offer in the AI panel after an agent ran: a button the user clicks (never applied by itself) */
+/* the offer in the AI panel after an agent ran: a button the user clicks (never applied by itself); the factor is named, not its number (read when worked out) */
 function rccOfferLog(ids, tid){
   const t = ASM_BUILTIN.find(x => x.id === tid); if (!t || !P.proj) return null;
-  const n = new Set(ids.map(cond).filter(Boolean).flatMap(condFam).filter(c => c.type === t.type && !steelHas(c)).map(c => c.src && c.flpk ? c.src : c.id)).size; if (!n) return null;
-  const d = aiLog("bot", `Ready assembly offered: <b>${esc(t.name.replace(/ \(.*$/, ""))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (${steelF()[t.el]} kg / cft, Material › Steel factors). <button class="btn sm" data-rccadd="${esc(tid)}">Add it to ${n} condition${n === 1 ? "" : "s"}</button> <span class="small">No BOQ item or rate is linked.</span>`);
-  d.addEventListener("click", e => { const b = e.target.closest("[data-rccadd]"); if (!b || b.disabled) return; const k = rccApply(ids, tid); b.disabled = true; b.textContent = k ? "Added ✓" : "Already there"; });
+  const R = rccTargets(ids, t), n = R.length; if (!n) return null;
+  const why = [...new Set(R.map(r => rccWhy(t, r)).filter(Boolean))];
+  const d = aiLog("bot", `Ready assembly offered: <b>${esc(t.name.replace(/ \(.*$/, ""))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (Material › Steel factors). <button class="btn sm" data-rccadd="${esc(tid)}">Add it to ${n} condition${n === 1 ? "" : "s"}</button>${why.length ? `<div class="small rccwhy">${esc(why.join(" · "))}</div>` : ""} <span class="small">No BOQ item or rate is linked.</span>`);
+  d.addEventListener("click", e => { const b = e.target.closest("[data-rccadd]"); if (!b || b.disabled) return; const k = rccApply(ids, tid); b.disabled = true; b.textContent = k ? "Added to " + k + " condition" + (k === 1 ? "" : "s") + " ✓" : "Already there"; });
   return d;
 }
 async function asmDialog(c){
@@ -4505,7 +4568,7 @@ async function asmDialog(c){
     return {rows, rate: +$("crRate").value || 0, src: $("crSrc").value.trim(), date: $("crDate").value};
   });
   const tplList = () => { const own = (P.proj.asmTpl || []), oth = P.proj.conds.filter(x => x.id !== c.id && (x.asm || []).length);
-    const bi = (rcc) => ASM_BUILTIN.filter(t => /^rcc-/.test(t.id) === rcc).map(t => ({k: "b:" + t.id, name: t.name, rows: t.rows}));
+    const bi = (rcc) => ASM_BUILTIN.filter(t => /^rcc-/.test(t.id) === rcc).map(t => ({k: "b:" + t.id, name: t.name, rows: rcc ? rccRows(t, c, rows) : t.rows}));   // (an RCC one as it fits this condition: rccRows)
     return [{g: "Built-in (formulas only — no rates; edit to your spec)", L: bi(false)}, {g: "RCC — concrete, shuttering, steel (Steel factors kg / cft; no rates)", L: bi(true)}, {g: "Saved in this project", L: own.map(t => ({k: "p:" + t.id, name: t.name, rows: t.rows}))},
       {g: "Copy from another condition", L: oth.map(x => ({k: "c:" + x.id, name: x.name, rows: x.asm}))}].filter(g => g.L.length); };
   const tplFill = sel => { const g = tplList(); $("asmTpl").innerHTML = g.map(o => `<optgroup label="${esc(o.g)}">${o.L.map(t => `<option value="${esc(t.k)}">${esc(t.name)} (${t.rows.length})</option>`).join("")}</optgroup>`).join(""); if (sel) $("asmTpl").value = sel; };
@@ -4522,7 +4585,9 @@ async function asmDialog(c){
   wire();
   { const m = rccMatch(c); if (m && !rows.some(a => steelNames(a.f).length)) $("asmTpl").value = "b:" + m.id; }   // the RCC template that fits it picked in the list — added only with Add its items
   const v = await p; if (!v) return;
-  mutate(() => { c.asm = v.rows; c.rate = v.rate; c.rateSrc = v.src; c.rateDate = v.date; });
+  const off = v.rows.some(a => a.rcc === "conc") && rccOwnV(c);   // an RCC concrete line on a condition billed in cft: its own line by its length / area, so the concrete is counted once
+  mutate(() => { c.asm = v.rows; c.rate = v.rate; c.rateSrc = v.src; c.rateDate = v.date; if (off) c.bq = rccOffBq(c); });
+  if (off) toast(c.name + " is billed by its " + (c.type === "linear" ? "length (rft)" : "area (Sft)") + " now: its concrete is the RCC concrete line", 4200);
 }
 
 function dimText(r){
@@ -4535,6 +4600,7 @@ function dimText(r){
 function stageCls(){ const t = S.tool, c = t === "pan" ? "pan" : t === "select" || t === "cadsel" ? "" : t === "lasso" ? "lasso" : t === "zoomwin" ? "zoomwin" : "draw";
   PANES.forEach(pn => { const dark = pn.el.stage.classList.contains("dark"); pn.el.stage.className = "stg" + (c ? " " + c : "") + (dark ? " dark" : ""); }); }
 function setTool(t){
+  if (S.cmdEnd && S.draft.length && ["draw", "ded", "measure", "fence", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0) { S.cmdEnd = 0; endDraft(); }   // a tool typed in the command line (ci, rec …) while a run is drawn: the run is finished first, not lost
   const keepSel = t === "select" || t === "lasso" || t === "zoomwin" || t === "stamp" || t === "match";
   if (!keepSel) { S.sel = null; S.selPt = -1; S.selMark = null; S.multi.clear(); }
   if (t === "match" || S.tool === "match") S.matchSource = null;
@@ -6997,9 +7063,9 @@ function rccPropsHtml(c){
   const nm = t => t.name.replace(/ \(.*$/, "");
   if (steelHas(c)) { const st = steelOf(c);
     return `<div class="psec">Reinforcement <button class="rn" data-act="asmOpen" data-cond="${esc(c.id)}" title="Its assembly: concrete, shuttering, steel — formulas and rates">&#9881;</button></div>`
-      + (st.err ? `<div class="small warn">${esc(st.err)}</div>` : dl([["Steel", fq(st.kg, "kg") + " kg"], ["In tons", fq(st.kg / 1000, "ton") + " ton"], ["Factor", steelFTxt(steelRows(c).map(a => a.f).join(" "))]])); }
-  const t = rccMatch(c); if (!t) return "";
-  return `<div class="psec">RCC assembly</div><div class="small rccoffer">Offered for this condition: <b>${esc(nm(t))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (${steelF()[t.el]} kg / cft) · ${esc(t.name.replace(/^.*\((.*)\)$/, "$1"))}. No BOQ item or rate is linked.
+      + (st.err ? `<div class="small warn">${esc(st.err)}</div>` : dl([["Concrete V", f3(condVars(c).V) + " cft" + (rccConcRow(c) ? " (its concrete line)" : " (its own quantity)")], ["Steel", fq(st.kg, "kg") + " kg"], ["In tons", fq(st.kg / 1000, "ton") + " ton"], ["Factor", steelFTxt(steelRows(c).map(a => a.f).join(" "))]])); }
+  const t = rccMatch(c); if (!t) return ""; const why = rccWhy(t, c);
+  return `<div class="psec">RCC assembly</div><div class="small rccoffer">Offered for this condition: <b>${esc(nm(t))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (${steelF()[t.el]} kg / cft) · ${esc(t.name.replace(/^.*\((.*)\)$/, "$1"))}.${why ? " " + esc(why.charAt(0).toUpperCase() + why.slice(1)) + "." : ""} No BOQ item or rate is linked.
     <div style="margin-top:4px"><button class="btn sm" data-act="rccAdd" data-cond="${esc(c.id)}" data-tpl="${esc(t.id)}" title="Adds its lines to this condition's assembly (and its floors' copies) — Ctrl+Z takes it back">Add to the assembly</button></div></div>`;
 }
 function itemDetailHtml(it, c, k){
@@ -7019,7 +7085,7 @@ function itemDetailHtml(it, c, k){
       ["Scale", sc ? (sc.verified ? "verified" : sc.how === "inherited" ? "inherited — not checked" : "not verified") : "not set", sc && sc.verified ? "ok" : "warn"],
       verOf(it) ? ["Verification", VER_NAMES[verOf(it)], verOk(it) ? "ok" : "warn"] : null,
       it.locked ? ["Locked", "yes"] : null, it.ai ? ["Made by", "AI assistant"] : null, it.copied ? ["Copied from", keyName(it.copied.from)] : null, it.qa === "checked" ? ["Checked", (it.qaBy || "") + (it.qaAt ? ", " + dmy(it.qaAt) : "")] : null])}
-    ${k && it.kind === "shape" ? matHtml(c, net, true) : ""}`;
+    ${k && it.kind === "shape" ? matHtml(c, net, true, i => i.id === it.id) : ""}`;
 }
 function renderProps(){
   $("bDel").disabled = !(S.sel || S.selMark || S.multi.size);
@@ -8989,6 +9055,7 @@ function colorPop(anchor, c){   // an area's has two parts: its line (outline) a
 
 /* ------------------------------------------------------------------ dialogs */
 function ask(title, body, okLabel, read, focusId){
+  cmdPopClose(); { const ci = $("cmdLine"); if (ci && document.activeElement === ci) ci.blur(); }   // the command line's list never stays over a window, its line never keeps the keys under it
   if (ask.cur) ask.cur(null);   // a dialog opened over another: the one underneath is cancelled, never left listening for Enter
   return new Promise(res => {
     $("dlgT").textContent = title; $("dlgB").innerHTML = body + '<div class="err" id="dlgErr"></div>';
@@ -14113,7 +14180,7 @@ function paletteCmds(){
   Object.entries(MK_TOOL_NAMES).forEach(([t, n]) => add("Markup: " + n, () => setTool(t), "Tool", "", "tool:" + t));
   add("Markups list — filter, statuses, replies, summaries (Alt+L)", () => mlToggle(true), "View");
   add("Next unchecked measurement", nextUnchecked, "Check");
-  if (S.page) add((S.unmOn ? "Hide" : "Show") + " what is not measured yet — the spaces inside the walls no area covers, shaded red", () => unmToggle(), "Check");
+  if (S.page) add((S.unmOn ? "Hide" : "Show") + " what is not measured yet — the spaces inside the walls no area covers, shaded red", () => unmToggle(), "Check", "", "unmshow");
   if (S.page) add("Name rooms by contents (this page) — Bath, Kitchen, Stair, Lift/Shaft, Balcony, Store from the lines in each (by layer)", nameRooms, "Modify");
   add("Combine the selected areas into one (union) — merge them, small gaps between them filled", () => combineAreas(), "Modify");
   if (S.page) add("Trace the whole floor — every room, washroom, corridor, threshold and wall run from the drawing's wall layers (a CAD PDF, or the AutoCAD plan on screen)", traceFloorUI, "Tool");
@@ -14130,7 +14197,7 @@ function paletteCmds(){
   add("All project sheets (.pdf)", () => exportPdf(true, "ui"), "Export"); add("Project (.json) — measurements only", exportJson, "Export");
   add("Project + PDFs (.zdtakeoff) — to move to another computer", exportBundle, "Export"); add("All projects + PDFs (.zdtakeoff) — every project, to another computer", exportAllDialog, "Export");
   if (S.page && !cadMeta(S.fileId)) { add("Bluebeam: import this PDF's markups — measurements become conditions", () => bbImport(S.fileId), "Page");
-    const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View"); } if (!TEAM) add("Backups of this project", () => backupsDialog(), "Project"); add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
+    const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View", "", "bbshow"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View", "", "bbshow"); } if (!TEAM) add("Backups of this project", () => backupsDialog(), "Project"); add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
   if (S.page) add("Plot / print — a window, the view or the page, at a scale", plotDialog, "Export", "Ctrl+P", "plot");
   if (S.page && cadMeta(S.fileId)) add("AutoCAD quantities — lengths, areas and blocks from the drawing", () => cadQtyDialog(), "Page");
   add("Background: black, as AutoCAD's model space", () => setBg("black"), "View"); add("Background: white", () => setBg("white"), "View"); add("Background: auto — black for AutoCAD drawings, white for PDFs", () => setBg("auto"), "View");
@@ -14142,8 +14209,8 @@ function paletteCmds(){
   add("AutoCAD edits: put this drawing back as it was read", () => cedRestore(), "Modify");
   if (S.page) { add("Split window: this drawing in two windows (side by side)", () => splitOpen("same", "v"), "View", "Ctrl+\\"); add("Split window: stacked, one above the other", () => splitOpen("same", "h"), "View"); }
   if (P.proj) add("Split window: open another project in a second window…", splitPickProject, "View");
-  if (SPLIT.on) { add("Split window: close (back to one window)", () => splitClose(), "View", "Ctrl+\\"); add("Split window: work in the other window", splitFocusNext, "View", "F6"); add("Split window: sync zoom & pan " + (SPLIT.sync ? "off" : "on"), () => splitSetSync(!SPLIT.sync), "View");
-    add("Split window: link cursor " + (SPLIT.link ? "off" : "on"), () => splitSetLink(!SPLIT.link), "View"); add("Split window: give the other window this zoom and position", () => splitMatch(), "View"); add("Split window: swap the windows", splitSwap, "View"); }
+  if (SPLIT.on) { add("Split window: close (back to one window)", () => splitClose(), "View", "Ctrl+\\"); add("Split window: work in the other window", splitFocusNext, "View", "F6"); add("Split window: sync zoom & pan " + (SPLIT.sync ? "off" : "on"), () => splitSetSync(!SPLIT.sync), "View", "", "splitsync");
+    add("Split window: link cursor " + (SPLIT.link ? "off" : "on"), () => splitSetLink(!SPLIT.link), "View", "", "splitlink"); add("Split window: give the other window this zoom and position", () => splitMatch(), "View"); add("Split window: swap the windows", splitSwap, "View"); }
   add("Export pages… — PDF, PDF per page, PNG or JPEG; pages, resolution, legend", () => exportPagesDialog(), "Export", "", "export");
   add("Export the pages with takeoff as one PDF…", () => exportPagesDialog({scope: "tk", fmt: "pdf"}), "Export"); add("Export pages as PNG images (high resolution)…", () => exportPagesDialog({fmt: "png"}), "Export");
   add("Takeoff report — print or save as PDF", reportPrint, "Export"); add("Report… — rows by condition, page or floor, your columns, totals — Excel or CSV", reportDialog, "Export");
@@ -14168,8 +14235,8 @@ function paletteCmds(){
     add("Zoom window — drag a box round the part to see", () => setTool("zoomwin"), "View", "Z", "tool:zoomwin"); add("Fit page", () => { fit(); renderHi(); }, "View", "F");
     add("New condition", () => editCond(null), "Condition"); add("Custom columns… — your own figures per condition by formula (Tiles = Q / 4 * 1.05)", colsDialog, "Condition");
   add("Apply to pages / typical floors… — the selection, or a condition on this page, to the same place on other pages", () => copyToPagesDialog(selIds().size ? null : S.cond), "Edit"); add("All projects", showStart, "Project");
-  if (P.proj && S.key) floorsOf(S.key).forEach(f => { const pk = S.key, n = flRep(floorNamed(pk, f.name)); add("Repeats ×N of floor “" + f.name + "” — a typical floor measured once counts N times" + (n > 1 ? " (now ×" + n + ")" : ""), () => floorRepAsk(pk, f.name), "Tool"); });   // (the floors of the page open now)
-  document.querySelectorAll("header button[id], #viewPop button[id], #qaBar button, aside button[id], .panel button[id]").forEach(b => btn(b, b.closest("#viewPop") ? "View" : b.closest("#qaBar") ? "Check" : "Button"));
+  if (P.proj && S.key) floorsOf(S.key).forEach(f => { const pk = S.key, n = flRep(floorNamed(pk, f.name)); add("Repeats ×N of floor “" + f.name + "” — a typical floor measured once counts N times" + (n > 1 ? " (now ×" + n + ")" : ""), () => floorRepAsk(pk, f.name), "Tool", "", "flrep:" + f.name); });   // (the floors of the page open now)
+  document.querySelectorAll("header button[id], #viewPop button[id], #qaBar button, aside button[id], .panel button[id]").forEach(b => { const n = L.length; btn(b, b.closest("#viewPop") ? "View" : b.closest("#qaBar") ? "Check" : "Button"); if (L.length > n) L[n].gen = 1; });   // gen: the panels' own buttons (Auto, New, Rooms, Check …) — in Ctrl+K and the lists, never run by a name typed in the command line
   P.proj.conds.forEach(c => add("Use condition: " + c.name + " (" + (c.type === "count" ? "count" : c.unit || c.type) + ")", () => { S.cond = c.id; setTool(c.type === "count" ? "count" : "draw"); refresh(); toast("Condition: " + c.name, 1800); }, "Condition"));
   palAlias(L);
   let n = 0; P.proj.files.forEach(f => { for (let i = 1; i <= f.pages && n < 600; i++, n++) { const sh = (P.proj.sheets || {})[keyOf(f.id, i)] || {}; add("Go to: " + f.name.replace(/\.pdf$/i, "") + " p." + i + (sh.no ? " · " + sh.no : "") + (sh.title ? " " + sh.title : ""), () => gotoPage(f.id, i), "Page"); } });
@@ -14197,16 +14264,17 @@ function palAlias(L){   // each alias on its command (c.al, for the lists); L.am
   L.forEach(c => { if (c.id && !byId.has(c.id)) byId.set(c.id, c); });
   PAL_ALIAS.forEach(([a, id]) => { const c = byId.get(id); if (c && !A.has(a)) A.set(a, c); });
   L.abuilt = new Map(A);
-  aliasUser().forEach(u => { U.set(u.a, u.c); const c = aliasTarget(u.c, L); if (c) A.set(u.a, c); else A.delete(u.a); });   // (yours, when what it runs is not here now: not the built-in one either)
+  aliasUser().forEach(u => { U.set(u.a, u.c); const c = aliasTarget(u.c, L, u.id); if (c) A.set(u.a, c); else A.delete(u.a); });   // (yours, when what it runs is not here now: not the built-in one either)
   A.forEach((c, a) => { (c.al = c.al || []).push(a); });
   L.amap = A; L.aUser = U;
   return L;
 }
-function aliasTarget(t, L){   // what one of your aliases runs: a command typed with its number ("ro 90"), a built-in alias, a command's name or its title
+function aliasTarget(t, L, id){   // what one of your aliases runs: the command it was added for (by its id — a toggle's title changes: Show / Hide), a command typed with its number ("ro 90"), a built-in alias, a command's name or its title
+  const byId = id && L.find(c => c.id === id); if (byId) return byId;
   t = String(t || "").trim(); if (!t) return null;
   const ty = palTyped(t); if (ty.length) return ty[0];
   const tl = t.toLowerCase().replace(/\s+/g, " ");
-  return (L.abuilt && L.abuilt.get(tl)) || cmdName(tl, L);
+  return (L.abuilt && L.abuilt.get(tl)) || cmdName(tl, L) || L.find(c => c.t.toLowerCase() === tl) || null;   // (a panel's own button: by its whole title)
 }
 function palTyped(q){   // a command typed with its number: "ro 37", "sc 1.5", "f 0.5", "cha 0.5 0.75", "o 0.375"
   const out = [], num = "(-?\\d*\\.?\\d+)"; let m;
@@ -14244,23 +14312,23 @@ function palUse(c){ if (!PAL_USE) { try { PAL_USE = JSON.parse(pref("zdTakeoffPa
    that only one command's name starts with; anything else says "Unknown command" with the 5 nearest to click — and what usage made
    popular never changes what runs. While typing, the 6 best are listed above the line: ↑ / ↓ choose, Enter or Space runs the one
    chosen (or the exact one), Esc closes. Enter (or Space) on an empty line repeats the last command, ↑ / ↓ on it walk the history (kept
-   in this browser), Esc leaves it. ":" from the drawing puts the cursor in it — and with Keys: AutoCAD (Settings > Keyboard shortcuts;
+   in this browser), Esc leaves it. ":" from the drawing puts the cursor in it — and with AutoCAD keys on (Settings > Keyboard shortcuts;
    on in AutoCAD Mode by default) so does any letter typed with the pointer on the drawing. Typing in it never reaches the tool keys. */
 const CMD_KEY = "zdTakeoffCmdHist";
 const CP = {mode: "", list: [], at: -1, moved: false, q: "", head: "", L: null, sayList: []};   // the list above the command line: "sug" while typing, "unk" after an unknown line
-let CMD_SPY = null;   // tests: a function handed each command the command line would run, in its place
+let CMD_SPY = null, CMD_SPY_PASS = false;   // tests: a function handed each command the command line would run, in its place (PASS: and then it runs)
 function cmdHist(){ try { return JSON.parse(pref(CMD_KEY) || "[]"); } catch (e) { return []; } }
 function cmdHistAdd(q){ try { pref(CMD_KEY, JSON.stringify([q].concat(cmdHist().filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 30))); } catch (e) {} }
-function palHead(t, bare){   // a command's name: its title up to " — " or " (", without "…" — bare: without a "Markup: " or "Settings: " in front
+function palHead(t, bare){   // a command's name: its title up to " — " or " (", without "…" — bare: without a "Markup: ", "Settings: " or "Use condition: " in front (never "Units: ", "Background: " …: feet, white alone name nothing)
   const h = String(t || "").split(/ — | \(/)[0].replace(/…/g, "").replace(/\s+/g, " ").trim().toLowerCase();
-  return bare ? h.replace(/^[^:]{2,24}:\s+/, "") : h;
+  return bare ? h.replace(/^(markup|settings|use condition):\s+/, "") : h;
 }
-function cmdName(q, L){   // exactly a command's name or title — else the one command whose name starts with the 4 or more letters typed (never one of several)
-  q = String(q || "").replace(/\s+/g, " ").trim().toLowerCase(); if (!q) return null;
-  const ex = L.find(c => c.t.toLowerCase() === q || palHead(c.t) === q) || L.find(c => palHead(c.t, true) === q);
+function cmdName(q, L){   // exactly a command's name or title — else the one command whose name starts with the 4 or more letters typed (never one of several);
+  q = String(q || "").replace(/\s+/g, " ").trim().toLowerCase(); if (!q) return null;   // a panel's own button (c.gen) is never the one — but a name it has or starts makes the start ambiguous (rooms: Rooms in box, the Rooms agent)
+  const ex = L.find(c => !c.gen && (c.t.toLowerCase() === q || palHead(c.t) === q)) || L.find(c => !c.gen && palHead(c.t, true) === q);
   if (ex || q.length < 4) return ex || null;
   const M = L.filter(c => palHead(c.t).startsWith(q) || palHead(c.t, true).startsWith(q));
-  return M.length && M.every(c => c === M[0] || (c.id && c.id === M[0].id)) ? M[0] : null;
+  return M.length && !M[0].gen && M.every(c => c === M[0] || (c.id && c.id === M[0].id)) ? M[0] : null;
 }
 function cmdFind(q, L){   // the command a typed line runs, or null: typed with its number / name, an alias (yours first), an exact name, a unique 4+ letter start
   q = String(q || "").trim(); if (!q) return null;
@@ -14278,21 +14346,41 @@ function cmdSuggest(q, L, n){   // what the command line lists for a line: the e
 function cmdList(){ return CP.L || (CP.L = paletteCmds()); }   // (kept while one line is typed)
 function cmdShort(c){ return String(c && c.t || "").split(" — ")[0]; }
 function cmdAl(c, q){ const A = (c.al || []).slice().sort((a, b) => a.length - b.length), ql = String(q || "").trim().toLowerCase(); return A.includes(ql) ? ql : A[0] || ""; }
-function cmdExec(c){ if (CMD_SPY) { try { CMD_SPY(c); } catch (e) {} return; } Promise.resolve().then(c.run).catch(e => toast(String(e && e.message || e), 5000)); }
+function cmdExec(c){ if (CMD_SPY) { try { CMD_SPY(c); } catch (e) {} if (!CMD_SPY_PASS) return; }
+  Promise.resolve().then(() => { S.cmdEnd = 1; try { return c.run(); } finally { S.cmdEnd = 0; } }).catch(e => toast(String(e && e.message || e), 5000)); }   // S.cmdEnd: a tool it starts finishes the run being drawn first (setTool), never drops it
 function cmdSay(html, err, title){ const s = $("cmdSay"); if (!s) return; s.innerHTML = html; s.className = "cmdsay" + (err ? " err" : ""); s.title = title || s.textContent; }
+const CMD_RUNS = ["draw", "ded", "measure", "fence", "mk_polyline", "mk_polygon"];   // the tools that draw a run of clicks: C (CLOSE) ends it there
+function cmdCloseOk(q, L){ const ql = String(q || "").trim().toLowerCase(); return /^(c|close)$/.test(ql) && S.draft.length > 0 && CMD_RUNS.indexOf(S.tool) >= 0 && !S.arcMid && !(L && L.aUser && L.aUser.has(ql)); }   // (your own alias c runs yours)
+function cmdClose(q){   // C / CLOSE while a run is drawn (AutoCAD's PLINE Close): a length run goes back to its start and ends; an outline just ends (it closes by itself) — never Circle
+  const D = S.draft, n = D.length, lin = ["draw", "measure", "mk_polyline"].indexOf(S.tool) >= 0 && !isAreaDraft() && n >= 3;
+  if (lin && dist(D[0], D[n - 1]) > 1e-9) draftPush([D[0].slice()]);
+  cmdPopClose(); cmdSay(esc(String(q).trim().toUpperCase()) + " → " + (lin ? "the run closed on its start" : "the run finished"));
+  endDraft(); return "Close";
+}
+function cmdAgain(L){   // the command run last — by its title (the 2nd row "ro 45" lists, a copy, is not the 1st), else by its id (a toggle's title changes)
+  const m = S.cmdLastC; if (!m) return null;
+  if (m.g === "Command") return palTyped(m.q).find(c => c.t === m.t) || null;
+  return L.find(c => c.t === m.t) || (m.id && L.find(c => c.id === m.id)) || null;
+}
+function cmdLastSet(q, c){ S.cmdLast = q; S.cmdLastC = {t: c.t, id: c.id || "", g: c.g, q}; }
 function cmdRun(q){
-  q = String(q || "").trim(); if (!q) q = S.cmdLast || ""; if (!q) return null;   // Enter alone: the last command that ran, again
+  q = String(q || "").trim(); let L = null;
+  if (!q) { L = paletteCmds(); const c = cmdAgain(L);   // Enter alone: the last command that ran, again
+    if (c) { cmdPopClose(); cmdSay(esc(String(S.cmdLast || "").toUpperCase()) + " → " + esc(c.t)); cmdExec(c); return c.t; }
+    q = S.cmdLast || ""; if (!q) return null; }
   cmdHistAdd(q);   // every line typed, for ↑ (a typo too, to fix it)
-  const L = paletteCmds(), c = cmdFind(q, L);
+  L = L || paletteCmds();
+  if (cmdCloseOk(q, L)) return cmdClose(q);
+  const c = cmdFind(q, L);
   if (!c) { cmdUnknown(q, L); return null; }
-  S.cmdLast = q; cmdPopClose();
+  cmdLastSet(q, c); cmdPopClose();
   cmdSay(esc(q.toUpperCase()) + " → " + esc(c.t));
   cmdExec(c);
   return c.t;
 }
-function cmdPick(c){   // a command chosen from the list (↑ / ↓ and Enter or Space, or a click)
-  if (!c) return null; const inp = $("cmdLine"), a = c.g === "Command" ? CP.q : cmdAl(c, CP.q) || c.t;
-  cmdHistAdd(a); S.cmdLast = a; cmdPopClose();
+function cmdPick(c){   // a command chosen from the list (↑ / ↓ and Enter or Space, or a click) — never with a window open over it
+  if (!c || $("dlgBack").classList.contains("on")) return null; const inp = $("cmdLine"), a = c.g === "Command" ? CP.q : cmdAl(c, CP.q) || c.t;
+  cmdHistAdd(a); cmdLastSet(a, c); cmdPopClose();
   if (inp) { inp.value = ""; if (document.activeElement === inp) inp.blur(); }
   cmdSay((a !== c.t ? esc(a.toUpperCase()) + " → " : "") + esc(c.t));
   cmdExec(c);
@@ -14320,17 +14408,15 @@ function cmdSpaceRuns(q){   // Space ends the line, as in AutoCAD: an alias runs
 }
 function cmdTyping(v){   // the list above the command line while a line is typed (an empty line lists nothing: the drawing keeps the keys)
   const q = String(v || "").trim(); if (!q) { cmdPopClose(); return; }
-  const L = cmdList(), r = cmdSuggest(q, L, 6), arg = cmdArg(q, L);
-  cmdPopShow("sug", q, r.list, arg ? q.toUpperCase() + ": Space, then " + arg + (r.ex ? " — or Enter: " + cmdShort(r.ex) : "") : "", r.ex ? 0 : -1);
+  const L = cmdList(), r = cmdSuggest(q, L, 6), arg = cmdArg(q, L), cl = cmdCloseOk(q, L);
+  cmdPopShow("sug", q, r.list, cl ? q.toUpperCase() + ": Enter or Space closes the run being drawn and ends it — ↓ to choose a command instead" : arg ? q.toUpperCase() + ": Space, then " + arg + (r.ex ? " — or Enter: " + cmdShort(r.ex) : "") : "", cl ? -1 : r.ex ? 0 : -1);
 }
 function cmdPopShow(mode, q, list, head, at){ Object.assign(CP, {mode, q, list, head: head || "", at: at == null ? -1 : at, moved: false}); cmdPopPaint(); }
-function cmdPopPaint(){
-  const pop = $("cmdPop"), inp = $("cmdLine"); if (!pop || !inp || !CP.mode) return;
-  const q = CP.q;
-  pop.innerHTML = (CP.head ? `<div class="cmdpop-h${CP.mode === "unk" ? " err" : ""}">${esc(CP.head)}</div>` : "") +
-    CP.list.map((c, i) => { const al = c.g === "Command" ? "" : cmdAl(c, q); return `<div class="cmdopt${i === CP.at ? " on" : ""}" id="cmdOpt${i}" role="option" aria-selected="${i === CP.at}" data-co="${i}"><span class="cmdopt-al">${esc(al.toUpperCase())}</span><span class="cmdopt-t">${palHi(c.t, q)}</span>${c.k ? `<kbd>${esc(c.k)}</kbd>` : ""}<span class="cmdopt-g">${esc(c.g)}</span></div>`; }).join("") +
-    (CP.list.length || CP.head ? "" : '<div class="cmdpop-h">Nothing matches — Enter says so · Ctrl+K lists every command</div>') +
-    '<div class="cmdpop-f">&#8593; &#8595; choose · Enter or Space runs · Esc closes · <a href="#" data-cal="1">Aliases…</a></div>';
+function cmdPopPaint(){   // #cmdPop: the head (#cmdPopH), the listbox of commands (#cmdPopL: only the options in it), the foot with Aliases…
+  const pop = $("cmdPop"), inp = $("cmdLine"), H = $("cmdPopH"), LB = $("cmdPopL"); if (!pop || !inp || !H || !LB || !CP.mode) return;
+  const q = CP.q, head = CP.head || (CP.list.length ? "" : "Nothing matches — Enter says so · Ctrl+K lists every command");
+  H.textContent = head; H.hidden = !head; H.className = "cmdpop-h" + (CP.mode === "unk" && CP.head ? " err" : "");
+  LB.innerHTML = CP.list.map((c, i) => { const al = c.g === "Command" ? "" : cmdAl(c, q); return `<div class="cmdopt${i === CP.at ? " on" : ""}" id="cmdOpt${i}" role="option" aria-selected="${i === CP.at}" data-co="${i}"><span class="cmdopt-al">${esc(al.toUpperCase())}</span><span class="cmdopt-t">${palHi(c.t, q)}</span>${c.k ? `<kbd>${esc(c.k)}</kbd>` : ""}<span class="cmdopt-g">${esc(c.g)}</span></div>`; }).join("");
   pop.hidden = false; inp.setAttribute("aria-expanded", "true");
   if (CP.at >= 0) inp.setAttribute("aria-activedescendant", "cmdOpt" + CP.at); else inp.removeAttribute("aria-activedescendant");
   const r = inp.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
@@ -14344,23 +14430,23 @@ function cmdPopClose(){
 /* the keys on the drawing: "pdf" — the single-letter tool keys of Bluebeam / PlanSwift (A Length, E Circle, C Count …); "cad" — a letter typed on
    the drawing goes into the command line and Space or Enter runs it, as AutoCAD. Settings > Keyboard shortcuts: on in AutoCAD Mode, off in PDF Mode. */
 function keyScheme(){ const o = setPref(); return (S.edMode === "cad" ? o.typeCad !== false : o.typePdf === true) ? "cad" : "pdf"; }
-function keyChip(){   // the "Keys: AutoCAD / PDF" chip beside the command line
+function keyChip(){   // the "AutoCAD keys" chip beside the command line: one name, pressed (aria-pressed) while letters typed on the drawing go into the command line
   const b = $("cmdKeys"); if (!b) return; const c = keyScheme() === "cad", md = S.edMode === "cad" ? "AutoCAD Mode" : "PDF Mode";
-  b.textContent = "Keys: " + (c ? "AutoCAD" : "PDF"); b.classList.toggle("cad", c); b.setAttribute("aria-pressed", String(c));
-  b.title = c ? "Keys: AutoCAD (" + md + ") — letters typed on the drawing go into the command line, Space or Enter runs them (e Erase, c Circle, pl Length, tr Trim …). Click: the single-letter tool keys instead"
-    : "Keys: PDF (" + md + ") — the single-letter tool keys on the drawing, as Bluebeam / PlanSwift (A Length, E Circle, C Count, M Measure …); type commands after : or here. Click: type commands on the drawing (AutoCAD style)";
+  if (b.textContent !== "AutoCAD keys") b.textContent = "AutoCAD keys"; b.classList.toggle("cad", c); b.setAttribute("aria-pressed", String(c));
+  b.title = c ? "AutoCAD keys on (" + md + ") — letters typed on the drawing go into the command line, Space or Enter runs them (e Erase, c Circle, pl Length, tr Trim …). Click: the single-letter tool keys instead"
+    : "AutoCAD keys off (" + md + ") — the single-letter tool keys on the drawing, as Bluebeam / PlanSwift (A Length, E Circle, C Count, M Measure …); type commands after : or here. Click: type commands on the drawing (AutoCAD style)";
 }
-function cmdTypeHere(e){   // Keys: AutoCAD — a plain letter typed with the pointer on the drawing (no field in use, no window open) goes into the command line
+function cmdTypeHere(e){   // AutoCAD keys — a plain letter typed with the pointer on the drawing (no field in use, no window open) goes into the command line
   if (!P.proj || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !/^[a-z]$/i.test(e.key || "") || keyScheme() !== "cad") return false;
   const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
   if ($("dlgBack").classList.contains("on") || ($("pal") && $("pal").classList.contains("on")) || ($("ctx") && $("ctx").classList.contains("on"))) return false;
   if (!document.querySelector(".stg:hover") || !($("cmdLine") && $("cmdLine").offsetParent)) return false;   // (the status bar hidden: the tool keys, not a line no one sees)
-  if (S.draft.length && (/^a$/i.test(e.key) || (S.typed && /^x$/i.test(e.key)))) return false;   // A while drawing a run: an arc (PLINE's A too); x in a typed L x W
+  if (S.draft.length && ((/^a$/i.test(e.key) && ["draw", "ded", "measure", "fence"].indexOf(S.tool) >= 0) || (S.typed && /^x$/i.test(e.key)))) return false;   // A while drawing a run: an arc (PLINE's A too) — in a rectangle and the rest it is typed; x in a typed L x W
   return true;
 }
-const CMD_CSS = `.cmdpop{position:fixed;z-index:25;min-width:340px;max-width:min(560px,calc(100vw - 8px));background:#fff;border:1px solid #c9d6e4;border-radius:8px;box-shadow:0 10px 30px rgba(15,41,66,.25);font-size:12.5px;padding:4px 0;color:#1f2937}
+const CMD_CSS = `.cmdpop{position:fixed;z-index:9;min-width:340px;max-width:min(560px,calc(100vw - 8px));background:#fff;border:1px solid #c9d6e4;border-radius:8px;box-shadow:0 10px 30px rgba(15,41,66,.25);font-size:12.5px;padding:4px 0;color:#1f2937}
 .cmdpop[hidden]{display:none}.cmdpop-h{padding:5px 12px 4px;font-size:11.5px;color:#475569}.cmdpop-h.err{color:#b42318;font-weight:600}
-.cmdopt{display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;white-space:nowrap}.cmdopt.on{background:var(--accent-s,#eef1fb);box-shadow:inset 3px 0 0 var(--accent,#2563eb)}
+.cmdopt{display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;white-space:nowrap}.cmdopt:hover{background:#f1f5f9}.cmdopt.on{background:var(--accent-s,#eef1fb);box-shadow:inset 3px 0 0 var(--accent,#2563eb)}
 .cmdopt-al{min-width:34px;font:600 11px ui-monospace,Consolas,monospace;color:var(--navy,#0f2942)}.cmdopt-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.cmdopt-t .pm{color:#1f4fd8;font-weight:700}
 .cmdopt kbd{font-size:10.5px}.cmdopt-g{font-size:10.5px;color:#64748b}.cmdpop-f{border-top:1px solid #e5e7eb;margin-top:3px;padding:4px 12px 2px;font-size:10.5px;color:#64748b}.cmdpop-f a{color:var(--accent,#2563eb)}
 .cmdkeys{font:600 10.5px system-ui,sans-serif;border:1px solid #cbd5e1;border-radius:10px;padding:0 7px;height:18px;line-height:16px;background:#f3f4f6;color:#374151;cursor:pointer;white-space:nowrap;flex:none}
@@ -14369,39 +14455,52 @@ const CMD_CSS = `.cmdpop{position:fixed;z-index:25;min-width:340px;max-width:min
 function cmdWire(){
   const inp = $("cmdLine"); if (!inp || inp.dataset.w) return; inp.dataset.w = "1"; let at = -1;   // at: the place in the history walk
   if (!$("cmdCss")) { const st = document.createElement("style"); st.id = "cmdCss"; st.textContent = CMD_CSS; document.head.appendChild(st); }
-  const pop = document.createElement("div"); pop.id = "cmdPop"; pop.className = "cmdpop"; pop.setAttribute("role", "listbox"); pop.setAttribute("aria-label", "Commands"); pop.hidden = true; document.body.appendChild(pop);
-  const chip = document.createElement("button"); chip.type = "button"; chip.id = "cmdKeys"; chip.className = "cmdkeys"; inp.insertAdjacentElement("afterend", chip);
-  inp.setAttribute("role", "combobox"); inp.setAttribute("aria-autocomplete", "list"); inp.setAttribute("aria-controls", "cmdPop"); inp.setAttribute("aria-expanded", "false");
-  inp.title = "Type a command or an alias, then Enter or Space — e Erase, c Circle, pl Length, tr Trim, la Layers, ro 37 … It never guesses: anything else lists the nearest. ↑ ↓ choose (on an empty line: the history), Esc leaves. Press : on the drawing to type here — with Keys: AutoCAD, any letter.";
+  const pop = document.createElement("div"); pop.id = "cmdPop"; pop.className = "cmdpop"; pop.hidden = true;   // only the commands are in the listbox: the head and the foot (Aliases…) beside it
+  pop.innerHTML = '<div class="cmdpop-h" id="cmdPopH" hidden></div><div id="cmdPopL" role="listbox" aria-label="Commands"></div><div class="cmdpop-f">&#8593; &#8595; choose · Enter or Space runs · Esc closes · <a href="#" data-cal="1">Aliases…</a></div>';
+  document.body.appendChild(pop);
+  const chip = document.createElement("button"); chip.type = "button"; chip.id = "cmdKeys"; chip.className = "cmdkeys"; chip.textContent = "AutoCAD keys"; inp.insertAdjacentElement("afterend", chip);
+  inp.setAttribute("role", "combobox"); inp.setAttribute("aria-autocomplete", "list"); inp.setAttribute("aria-controls", "cmdPopL"); inp.setAttribute("aria-expanded", "false");
+  inp.placeholder = "e, c, pl, tr, ro 37… · redo / Ctrl+Y (re is Regen now) · mo Properties (Move: m)";
+  inp.title = "Type a command or an alias, then Enter or Space — e Erase, c Circle, pl Length, tr Trim, la Layers, ro 37 … It never guesses: anything else lists the nearest. ↑ ↓ choose (on an empty line: the history), Esc leaves. Press : on the drawing to type here — with AutoCAD keys on, any letter. AutoCAD's aliases won: re is Regen (Redo: redo or Ctrl+Y), mo Properties (Move: m), pl a Length run (Plot: plot or Ctrl+P).";
+  const say = $("cmdSay"); if (say) say.setAttribute("aria-live", "polite");   // what ran, or "Unknown command …", is read out
   keyChip();
   chip.addEventListener("click", () => { const on = keyScheme() !== "cad", md = S.edMode === "cad" ? "AutoCAD Mode" : "PDF Mode"; setSave(S.edMode === "cad" ? {typeCad: on} : {typePdf: on});
-    toast(on ? "Keys: AutoCAD in " + md + " — letters typed on the drawing go into the command line, Space or Enter runs them" : "Keys: PDF in " + md + " — the single-letter tool keys on the drawing (Bluebeam / PlanSwift)", 3500); });
+    toast(on ? "AutoCAD keys on in " + md + " — letters typed on the drawing go into the command line, Space or Enter runs them" : "AutoCAD keys off in " + md + " — the single-letter tool keys on the drawing (Bluebeam / PlanSwift)", 3500); });
+  let fromDraw = false, typedIn = false;   // fromDraw: the line begun by a letter typed on the drawing; typedIn: something typed since the line took the keyboard (emptied again, it repeats nothing)
+  const leave = () => { inp.value = ""; at = -1; fromDraw = false; cmdPopClose(); inp.blur(); };
   const go = v => { at = -1; const q = String(v || "").trim() || S.cmdLast || "", ran = cmdRun(v);
     if (ran || !q) { inp.value = ""; inp.blur(); } else { inp.value = q; inp.focus(); inp.select(); } };   // unknown: the line stays, chosen, to fix it or to pick from the list
+  inp.addEventListener("focus", () => { fromDraw = false; typedIn = false; });
   inp.addEventListener("keydown", e => {
     e.stopPropagation();
-    const k = e.key, sel = CP.mode && CP.moved && CP.at >= 0 ? CP.list[CP.at] : null;
-    if (k === "Enter") { e.preventDefault(); if (sel) { at = -1; cmdPick(sel); } else go(inp.value); return; }
+    const k = e.key, sel = CP.mode && CP.moved && CP.at >= 0 ? CP.list[CP.at] : null;   // (moved: ↑ / ↓ chose it — the mouse over a row only shows it)
+    if (/^F([1-9]|1[0-2])$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {   // the app's F keys work with a line typed, and it stays: F8 Ortho, F10 Polar, F2 rename, your own (F6, the split window's, ran before)
+      if (k === "F8") { e.preventDefault(); setOrtho(!S.ortho); }
+      else if (k === "F10") { e.preventDefault(); setPolar(!S.polar); }
+      else if (k === "F2") { e.preventDefault(); const one = selOne(); if (one) renameItem(one); else if (S.selMark) editMarkText(objById(S.selMark)); }
+      else { const m = (setPref().keys || []).find(x => x.k === k), c = m && keyCmd(m.c); if (c) { e.preventDefault(); Promise.resolve().then(c.run).catch(er => toast(String(er && er.message || er), 5000)); } }
+      return; }
+    if (k === "Enter") { e.preventDefault(); if (sel) { at = -1; cmdPick(sel); } else if (!inp.value.trim() && typedIn) leave(); else go(inp.value); return; }
     if (k === " ") { const v = inp.value, q = v.trim();
       if (sel) { e.preventDefault(); at = -1; cmdPick(sel); return; }
-      if (!q) { e.preventDefault(); go(""); return; }   // Space on an empty line: the last command again (as AutoCAD)
+      if (!q) { e.preventDefault(); if (typedIn) leave(); else go(""); return; }   // Space on an empty line: the last command again (as AutoCAD) — not on a line typed and deleted
       if (/\s$/.test(v) || inp.selectionStart !== v.length || inp.selectionEnd !== v.length) return;   // a space typed inside the line, or a second one
       if (cmdSpaceRuns(q)) { e.preventDefault(); go(q); }
       return; }
-    if (k === "Escape") { e.preventDefault(); inp.value = ""; at = -1; cmdPopClose(); inp.blur(); return; }
+    if (k === "Escape") { e.preventDefault(); leave(); return; }
     if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); const dn = k === "ArrowDown";
       if (CP.mode && CP.list.length && inp.value.trim()) { const n = CP.list.length; CP.at = CP.at < 0 ? (dn ? 0 : n - 1) : (CP.at + (dn ? 1 : -1) + n) % n; CP.moved = true; cmdPopPaint(); return; }   // the list above
       const H = cmdHist(); if (!H.length) return; at = Math.max(-1, Math.min(H.length - 1, at + (dn ? -1 : 1))); inp.value = at < 0 ? "" : H[at]; cmdPopClose(); }   // the history
   });
-  inp.addEventListener("input", () => { at = -1; cmdTyping(inp.value); });
-  inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp && CP.mode === "sug") cmdPopClose(); }, 0));
+  inp.addEventListener("input", () => { at = -1;
+    if (inp.value.trim()) typedIn = true; else if (fromDraw) { leave(); return; }   // a line begun on the drawing, typed away: the drawing has the keys again
+    cmdTyping(inp.value); });
+  inp.addEventListener("blur", () => { fromDraw = false; setTimeout(() => { if (document.activeElement !== inp && CP.mode === "sug") cmdPopClose(); }, 0); });
   pop.addEventListener("mousedown", e => { e.preventDefault();   // (the line keeps the keyboard)
     const r = e.target.closest("[data-co]"); if (r) { at = -1; cmdPick(CP.list[+r.dataset.co]); return; }
     if (e.target.closest("[data-cal]")) { cmdPopClose(); inp.value = ""; inp.blur(); aliasDialog(); } });
-  pop.addEventListener("mousemove", e => { const r = e.target.closest("[data-co]"); if (!r || +r.dataset.co === CP.at) return; CP.at = +r.dataset.co; CP.moved = true;
-    pop.querySelectorAll(".cmdopt").forEach((o, i) => { o.classList.toggle("on", i === CP.at); o.setAttribute("aria-selected", String(i === CP.at)); }); inp.setAttribute("aria-activedescendant", "cmdOpt" + CP.at); });
   pop.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); });
-  const say = $("cmdSay"); if (say) say.addEventListener("click", e => { const a = e.target.closest("[data-cs]"); if (!a) return; e.preventDefault(); cmdPick((CP.sayList || [])[+a.dataset.cs]); });
+  if (say) say.addEventListener("click", e => { const a = e.target.closest("[data-cs]"); if (!a) return; e.preventDefault(); cmdPick((CP.sayList || [])[+a.dataset.cs]); });
   document.addEventListener("pointerdown", e => { if (CP.mode && !(e.target.closest && e.target.closest("#cmdPop, #cmdLine"))) cmdPopClose(); }, true);
   addEventListener("resize", () => { if (CP.mode) cmdPopPaint(); });
   document.addEventListener("keydown", e => {
@@ -14411,7 +14510,7 @@ function cmdWire(){
     const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
     if ($("dlgBack").classList.contains("on") || ($("pal") && $("pal").classList.contains("on"))) return;
     e.preventDefault(); e.stopPropagation(); inp.focus();
-    if (typed) { inp.value = e.key; at = -1; cmdTyping(inp.value); }   // Keys: AutoCAD — the letter starts a new line
+    if (typed) { inp.value = e.key; at = -1; fromDraw = true; typedIn = true; cmdTyping(inp.value); }   // AutoCAD keys — the letter starts a new line
   }, true);
 }
 /* the commands AutoCAD's aliases needed that the app had only as keys or panels */
@@ -14450,7 +14549,7 @@ function cmdLayer(name){   // la <name>: that layer of the drawing (an AutoCAD d
   return null;
 }
 /* your own command aliases (Settings > Keyboard shortcuts, or Aliases… in the command line's list), kept in this browser with the other settings:
-   [{a: "ww", c: "Auto area"}] — c is a command's name or title, a built-in alias, or a command typed with its number ("ro 90") */
+   [{a: "ww", c: "Auto area", id: "tool:auto"}] — c is a command's name or title, a built-in alias, or a command typed with its number ("ro 90"); id, the command's (when it has one) */
 function aliasUser(){ const A = setPref().alias; return (Array.isArray(A) ? A : []).filter(x => x && typeof x.a === "string" && x.a && typeof x.c === "string" && x.c); }
 function aliasRows(){
   const B = new Set(PAL_ALIAS.map(x => x[0])), U = aliasUser();
@@ -14463,7 +14562,7 @@ function aliasHtml(){
   PAL_ALIAS.forEach(([a, id]) => { if (!G.has(id)) G.set(id, []); G.get(id).push(a); });
   const built = [...G].map(([id, as]) => { const c = byId.get(id); return c ? `<b>${esc(as.join(", "))}</b> ${esc(cmdShort(c))}` : ""; }).filter(Boolean).join(" · ");
   return `<p class="small" style="margin:0 0 6px">A short name for a command, typed in the command line as in AutoCAD's acad.pgp — <b>ww</b> for Auto area, <b>r9</b> for <b>ro 90</b>. Yours come before the built-in ones.${P.proj ? "" : " Open a project to list every command."}</p>
-    <div class="skadd"><input type="text" id="alA" maxlength="12" placeholder="Alias" aria-label="Alias" autocomplete="off" spellcheck="false" data-enter="alAdd" style="width:90px"><input type="text" id="alC" list="alCmds" placeholder="Command — type to search, or ro 90" aria-label="Command it runs" autocomplete="off" data-enter="alAdd"><datalist id="alCmds">${cmds.map(c => `<option value="${esc(c.t)}">`).join("")}</datalist><button class="btn sm pri" id="alAdd">Add</button></div>
+    <div class="skadd"><input type="text" id="alA" maxlength="12" placeholder="Alias" aria-label="Alias" autocomplete="off" spellcheck="false" data-enter="alAdd" style="width:90px"><input type="text" id="alC" maxlength="120" list="alCmds" placeholder="Command — type to search, or ro 90" aria-label="Command it runs" autocomplete="off" data-enter="alAdd"><datalist id="alCmds">${cmds.map(c => `<option value="${esc(c.t)}">`).join("")}</datalist><button class="btn sm pri" id="alAdd">Add</button></div>
     <div class="small" id="alMsg" role="status" style="min-height:16px;margin-top:4px"></div>
     <table class="sktbl" id="alTbl">${aliasRows()}</table>
     ${built ? `<details class="small" style="margin-top:6px"><summary>Built-in aliases</summary><p style="margin:4px 0;line-height:1.6">${built}</p></details>` : ""}`;
@@ -14477,15 +14576,15 @@ function aliasWire(){   // → the Add (for the Aliases… window's Done)
   return addNow;
 }
 function aliasAdd(a, target){   // → {ok, warn, msg}: a built-in alias, or a command's name, taken over is said so (yours is used instead)
-  a = String(a || "").trim().toLowerCase(); target = String(target || "").trim();
+  a = String(a || "").trim().toLowerCase(); target = String(target || "").trim().slice(0, 120);
   if (!/^[a-z][a-z0-9]{0,11}$/.test(a)) return {ok: false, msg: "An alias is 1 to 12 letters or digits, starting with a letter — no spaces"};
   if (!target) return {ok: false, msg: "Pick the command " + a.toUpperCase() + " runs"};
   const L = paletteCmds(), c = aliasTarget(target, L);
   if (!c && P.proj && S.page) return {ok: false, msg: "‘" + target + "’ is not a command — pick one from the list, or type an alias or ‘ro 90’"};
-  if (c && c.g !== "Command" && !(L.abuilt && L.abuilt.has(target.toLowerCase()))) target = c.t;   // kept by the command's full title (a few letters could later fit two)
+  if (c && c.g !== "Command" && !(L.abuilt && L.abuilt.has(target.toLowerCase()))) target = c.t.length > 120 ? cmdShort(c).slice(0, 120) : c.t;   // kept by the command's full title (a few letters could later fit two) — and its id
   const bi = PAL_ALIAS.find(x => x[0] === a), b = L.abuilt && L.abuilt.get(a), nm = !bi && cmdName(a, L), nmEx = nm && (nm.t.toLowerCase() === a || palHead(nm.t) === a || palHead(nm.t, true) === a);
   const warn = bi ? "‘" + a + "’ is a built-in alias" + (b ? " (" + cmdShort(b) + ")" : "") + " — yours is used instead" : nmEx ? "‘" + a + "’ is the name of a command (" + cmdShort(nm) + ") — your alias is used instead" : "";
-  setSave({alias: aliasUser().filter(x => x.a !== a).concat([{a, c: target}])}); CP.L = null;
+  setSave({alias: aliasUser().filter(x => x.a !== a).concat([Object.assign({a, c: target}, c && c.id && c.g !== "Command" ? {id: c.id} : {})])}); CP.L = null;   // id: found again when its title changes (Show / Hide …)
   return {ok: true, warn: !!warn, msg: (warn ? "Note: " + warn + ". " : "") + a.toUpperCase() + " → " + (c ? cmdShort(c) : target) + (c ? "" : " (checked when a drawing is open)")};
 }
 function aliasRemove(i){ setSave({alias: aliasUser().filter((x, j) => j !== i)}); CP.L = null; }
@@ -14500,6 +14599,7 @@ async function aliasDialog(){   // the Aliases… window (from the command line'
 }
 function openPalette(){
   if ($("dlgBack").classList.contains("on")) return;
+  cmdPopClose(); { const ci = $("cmdLine"); if (ci && document.activeElement === ci) ci.blur(); }   // (the command line's list: closed under Ctrl+K)
   let el = $("pal");
   if (!el) { el = document.createElement("div"); el.id = "pal"; el.innerHTML = '<div class="pbx" role="dialog" aria-label="Command palette"><input id="palIn" type="text" placeholder="Type a command, tool, page or condition…" autocomplete="off" spellcheck="false"><div id="palL" role="listbox"></div><div class="pf small">&#8593;&#8595; choose · Enter run · Esc close · aliases: <b>tr</b> <b>ex</b> <b>f</b> <b>cha</b> <b>s</b> <b>sc</b> <b>ro</b> <b>o</b> · with a number: <b>ro 37</b> <b>sc 1.5</b> <b>f 0.5</b> · <b>export:</b> limits to a group</div></div>'; document.body.appendChild(el); }
   const cmds = paletteCmds(), inp = $("palIn"), list = $("palL");
@@ -14665,7 +14765,7 @@ function keysDialog(){
     ${G("AutoCAD-style editing (Modify tab)", [["Shift+T | Shift+X", "Trim · Extend (Shift+click flips one into the other)"], ["Fillet | Chamfer", "pick two runs, or two legs of one run · Enter changes the radius / distances"], ["Shift+S", "Stretch: crossing window, base point, destination"], ["Rotate… | Scale…", "any angle · any factor (or reference), about the selection's middle, in place or as a copy"], ["Shift+C", "full-screen cross-hair"], ["Shift+G", "magnifier: a 3× glass at the cursor while drawing, measuring or moving a point"]])}
     ${G("Pages (Forma Takeoff sheets)", [["Tick a thumbnail | Shift+tick", "tick pages to export, read sheet info or OCR together · Shift: the pages in between"], ["Ctrl+click | Shift+click a thumbnail", "tick / untick it without opening it"], ["☆ on a thumbnail", "pin the page to the top"], ["Double-click a sheet no. on the drawing", "open that sheet (right-click lists the sheets referenced)"]])}
     ${G("Markups (Bluebeam)", [["T | Q | N", "text box · callout · note"], ["Shift+L | Y | G", "line · polyline · polygon"], ["Shift+R | Shift+E | U", "rectangle · ellipse · cloud"], ["P | Shift+H", "pen · highlighter pen"], ["X | I", "stamp · image"], ["Markup ▾", "every markup tool: hyperlink, file attachment, redaction, erase…"], ["Dbl-click a markup", "edit its text · open a link or an attached file"], ["Drag a handle", "resize a box, move a line's end or a point"], ["Alt+L", "Markups list: every markup — filter, sort, status, replies, layers, CSV / XML / PDF summary"]])}
-    ${G("Command line (status bar)", [[":", "put the cursor in the command line — with Keys: AutoCAD (the chip beside it; on in AutoCAD Mode) any letter typed on the drawing does"], ["alias + Enter | Space", "AutoCAD's: e erase, c circle, pl / l length run, t text, la layers, ma match, dli dimension, rev cloud, li properties, bo auto area, tr, ex, f, cha, o, m, co, ro, sc, mi, br, j, x, ar, re regen, u … — your own: Aliases… (Settings › Keyboard shortcuts)"], ["with a number | a name", "pol 8 · ro 37 · sc 1.5 · f 0.5 · cha 0.5 0.75 · o 0.375 · la A-WALL (a layer, or a block)"], ["anything else", "never a guess: only an alias, a command's exact name or 4+ letters only one name starts with run — else ‘Unknown command’ with the 5 nearest"], ["↑ | ↓", "while typing: choose from the list above the line, Enter or Space runs it · on an empty line: the history"], ["Enter | Space on an empty line", "repeat the last command"], ["Esc", "leave the command line"]])}
+    ${G("Command line (status bar)", [[":", "put the cursor in the command line — with AutoCAD keys on (the chip beside it; on in AutoCAD Mode) any letter typed on the drawing does"], ["alias + Enter | Space", "AutoCAD's: e erase, c circle, pl / l length run, t text, la layers, ma match, dli dimension, rev cloud, li properties, bo auto area, tr, ex, f, cha, o, m, co, ro, sc, mi, br, j, x, ar, re regen, u … — your own: Aliases… (Settings › Keyboard shortcuts)"], ["with a number | a name", "pol 8 · ro 37 · sc 1.5 · f 0.5 · cha 0.5 0.75 · o 0.375 · la A-WALL (a layer, or a block)"], ["anything else", "never a guess: only an alias, a command's exact name or 4+ letters only one name starts with run — else ‘Unknown command’ with the 5 nearest"], ["↑ | ↓", "while typing: choose from the list above the line, Enter or Space runs it · on an empty line: the history"], ["Enter | Space on an empty line", "repeat the last command (not on a line typed and deleted)"], ["c | close while drawing a run", "close it on its start and end it (not Circle) — another tool typed ends the run first"], ["F8 | F10 | F2 in the line", "Ortho, Polar, rename — the line stays"], ["AutoCAD's aliases won", "redo / Ctrl+Y (re is Regen now) · mo Properties (Move: m) · pl a Length run (Plot: plot / Ctrl+P)"], ["Esc", "leave the command line"]])}
     ${G("Clipboard", [["Ctrl+C | Ctrl+X", "copy / cut the selection"], ["Ctrl+V", "paste at the cursor (same real size)"], ["Ctrl+Shift+V", "paste in place (same spot, any page)"], ["Ctrl+D", "duplicate"], ["Ctrl+arrow", "copy at a distance / array"], ["Ctrl+A", "select all on the page"]])}
     ${G("Fast takeoff", [["J", "the condition list — the recent ones first, a filter, Quick items, New condition (also the condition button beside the ribbon tabs)"], ["`", "back to the condition used before"], ["1 … 9", "the first nine conditions"], ["Alt+↑ | Alt+↓", "move the selected condition up / down the list — or the ▴ ▾ on a row, drag a row, right-click → Move up / down / to the top / to the bottom"], ["*3 | Enter", "while drawing: this shape gets Nos 3 (the ribbon's Nos sets it for every new one)"], ["Enter", "with nothing drawn or selected: the last measuring tool again"]])}
     ${G("Drawing", [["A | R | W | E | C", "draw · rectangle · auto area · circle · count"], ["D | O", "deduction · opening"], ["F8 | F10", "Ortho (0° / 90°) · Polar tracking (every 15°…) — Shift frees one click while Ortho is on"], ["Snap ▾ (toolbar)", "choose the object snaps: endpoint, midpoint, intersection, perpendicular, nearest"], ["A (while drawing)", "next click is on an arc, the one after its end"], ["Ctrl+click", "place a point with no snap"], ["Shift", "0° / 90°"], ["Ctrl+Z | Backspace", "take back the last point (or arc)"], ["Ctrl+Y", "put it back"], ["Enter | double-click | right-click", "finish"], ["Esc", "cancel"], ["B", "break a run (Shift+click: delete a segment)"], ["M | Shift+M", "measure · angle (arm, corner, arm) — not saved, Esc clears"], ["Radius (ribbon / Ctrl+K)", "centre, edge → R, Ø, circumference — not saved"]])}
@@ -21504,11 +21604,11 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
     mkStyle, mkClean, mkSanitize, mkFit, mkWrap, stampSub, assetRec, mkAssetsFor, mkMenu, exportPdf, exportBundle, importBundle, exportAll, exportAllDialog, importAll, bundleHead, bundleStore, migrate, mlToggle, mlRows, mkLayers, mkSpaceOf, mlSummary, recoverDialog, orphanBackups, backupPids, squareToWalls, squareUpSel, autoAreaWindow, rasterRooms, parsePitch, pitchOf, slopeF, pitchIn, pitchText, dimText, rowDesc, measText, cornerDeg, exportExcel, exportCsv, itemTotalsList, condTotalsList, backupsDialog, showStart, dmyHm, mergeFile, mergeBuf, mergeProject, bundleUnpack, verCheck, verReload, autoUpd, APP_V, trashProject, trashBack, trashPurge, liveKeys, TRASH_DAYS, unmeasured, unmToggle, unmHit, roomKind, kindNamer, nameRooms, colVals, colsDialog, colXl, colKey, colsOf, copyToPagesDialog, dupOnPage, polyBool, boolArea, floorFin, overlapCheck, overlapFix, overlapDialog, combineAreas, unmergeAreas, zoomTo, pdfPreview, prevAlways, pdfMerge, expSave, plotTkOpts, plotShow, plotInfo, PLOT_LBL, plotPref, reportBuild, reportHtml, reportDialog, reportExcel, reportCsv, repPref, xlCol, setMag, magDraw, MAG, rotSync, rotOf, vpOf, ovPlan, unmAuto, unmAt, unmGeo, pvSig,
     settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow,
-    cmdSpy: f => { CMD_SPY = typeof f === "function" ? f : null; }, cmdSuggest, cmdName, cmdPick, cmdTypeHere, keyScheme, keyChip, palHead, PAL_ALIAS, aliasDialog, aliasAdd, aliasUser, aliasRemove, cmdLayer, cmdLayers, cmdErase, cmdProps, cmdRegen,
+    cmdSpy: (f, pass) => { CMD_SPY = typeof f === "function" ? f : null; CMD_SPY_PASS = !!pass; }, cmdSuggest, cmdName, cmdPick, cmdTypeHere, keyScheme, keyChip, palHead, PAL_ALIAS, aliasDialog, aliasAdd, aliasUser, aliasRemove, cmdLayer, cmdLayers, cmdErase, cmdProps, cmdRegen,
     floorsOf, floorAt, floorOf, floorTotals, floorAdd, floorMove, floorRename, floorDelete, floorSetBox, floorOrder, floorSplitCounts, floorSplitConds, floorShareSet, condShort, floorTitleName, floorDetect, floorRank, keyOf, mutate, renderConds,
     floorsDialog, floorAddMany, floorNext, floorTitleIn, floorZoom, floorMenu, floorBoxStart, floorNewAsk, floorLegends, floorLegendSplit, legendFloorSet, legendFit, legendTitle, floorTitleOf,
     flRep, repOf, repFloor, floorRepSet, floorRepAsk, flRepOwn, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
-    STEEL_EL, steelF, steelOf, steelRows, steelHas, steelDialog, ASM_BUILTIN, asmDialog, rccMatch, rccApply, rccOfferLog, beamReport, slabReport, matUse, condDetailHtml,
+    STEEL_EL, steelF, steelOf, steelRows, steelHas, steelDialog, ASM_BUILTIN, asmDialog, rccMatch, rccApply, rccOfferLog, rccRows, rccOwnV, rccV, rccWhy, colNameOk, matOf, beamReport, slabReport, matUse, condDetailHtml,
     contactPop, CONTACT_NO, quickItemsDialog, quickItemsAdd, qkCat, qkNeed, qkFind, PRESETS, QK_CATS, symList, symKeep, symCount, symCountDialog, sheetLinksMake, textPartBox, hatchSig, hatchIds, hatchSplitDialog, lvParse, lvTexts, lvHere, levelsRead, levelsPlace, levelsList, cutFillDialog, validate, followLink, itemPoly, cadCompareDialog, cadCompare, cadCompareClouds, cadCompareReport, cadQtyDialog, cadTakeoff, learnStore, learnFacts, learnSkills, learnProject, learnApply, learnDialog, learnTeamLoad, learnSend, learnSkip, learnWord, learnTake, learnPrompt, roomType, rulesPrompt, isRoomArea, condPop, condUse, condBack, condMru, renderCondPick, nosSet, nosNow, nosNew, nosMenu, nosTyped, nosSelDialog, autoMenu, autoWindowUI, mineSet, tbGroups, tbPref, MINE_START, applyChestProfile,
     pageZones, pageZonesAuto, zonesOf, zoneAt, zoneSay, zoneSkipOn, symVariants, flipH, sameInk, findVariants, VAR_NAME, reviewMatches, countTextHits, labelsScan, labelsCount, labelsDialog, lblWord, tagPfxUser, condByName, aiCountItem,
     get SNAP_PX(){ return SNAP_PX; }, get HIT_PX(){ return HIT_PX; }};   // for tests and the console
