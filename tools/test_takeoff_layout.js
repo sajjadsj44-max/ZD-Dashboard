@@ -101,7 +101,7 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
 
   console.log("one icon each");
   const icons = await T(() => { const sig = b => [...b.querySelectorAll("svg use")].map(u => u.getAttribute("href")).join("+"), by = {};
-    [...document.querySelectorAll('#tools .rpanel[data-rp]:not([data-rp="mine"]) .tool, #topTools .tool')].filter(b => b.querySelector(".tl") && sig(b)).forEach(b => { const s = sig(b); (by[s] = by[s] || []).push((b.querySelector(".tl").textContent || "").trim()); });
+    [...document.querySelectorAll('#tools .rpanel[data-rp]:not([data-rp="mine"]) .tool, #topTools .tool, #stTools .tool, #stTools .tg')].filter(b => b.querySelector(".tl") && sig(b)).forEach(b => { const s = sig(b); (by[s] = by[s] || []).push((b.querySelector(".tl").textContent || "").trim()); });   // (#stTools: Ortho, Polar, Cross-hair and Snap, in the status bar)
     const sym = id => (document.getElementById(id) || {innerHTML: ""}).innerHTML, use = sel => sig(document.querySelector(sel) || document.createElement("i"));
     return {dup: Object.entries(by).filter(([s, L]) => L.length > 1 && !/^#i-chev$/.test(s)).map(([s, L]) => s + ": " + L.join(" / ")),
       gearSun: sym("i-cog") !== sym("i-sun") && /A7\.2/.test(sym("i-cog")) && use("#bSettings") === "#i-cog" && use('[data-px="bDim"]') === "#i-sun",

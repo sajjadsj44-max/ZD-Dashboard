@@ -1298,15 +1298,21 @@ html[data-look] body header .projpill{padding-top:0;padding-bottom:0}
 html[data-look] body header .btn.sm{padding-top:3px;padding-bottom:3px}
 html[data-look] body header .edmode .btn{padding-top:2px;padding-bottom:2px}
 html[data-look="pro"] body header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){height:32px}
-html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:16px;height:16px}
+html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){gap:1px}
+html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:18px;height:18px}
 /* Colourful and Classic: their top bar keeps one row — up to 2000 px the project's Rename / Save, Tool Chest, Workspace and the
    mode switch by their icons and short words; on a laptop Undo, Redo, Commands and Settings too, the search box takes what is left */
 @media (max-width:2000px){
   html:not([data-look="pro"]) body header{gap:6px}
   html:not([data-look="pro"]) header :is(#bToolChest,#bWs,.projpill .btn) .tl,html:not([data-look="pro"]) header .edmode .hl{display:none}
 }
-@media (max-width:1750px){html:not([data-look="pro"]) header :is(#bUndo,#bRedo) .tl{display:none}}
-@media (max-width:1500px){
+@media (max-width:1900px){
+  html:not([data-look="pro"]) header :is(#bUndo,#bRedo) .tl{display:none}
+  html:not([data-look="pro"]) header .findw{flex:1 1 160px;max-width:280px;min-width:120px}
+  html:not([data-look="pro"]) header .findw #findIn{width:100%;max-width:none}
+  html:not([data-look="pro"]) body header .projpill #projName{width:150px}
+}
+@media (max-width:1600px){
   html:not([data-look="pro"]) body header{gap:5px;padding-left:8px;padding-right:8px}
   html:not([data-look="pro"]) header :is(#bCmd,#bSettings) .hl{display:none}
   html:not([data-look="pro"]) header .findw{flex:1 1 140px;max-width:220px;min-width:100px}   /* (a small basis: the bar wraps by the basis, so the box shrinks before anything goes to a second row) */
@@ -1319,8 +1325,14 @@ html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolCh
   html[data-look="pro"] body header .projpill #projName{width:120px}
   html:not([data-look="pro"]) body header .projpill #projName{width:112px}
 }
-/* Professional: the small tools' names under their icons from 1600 px; narrower, the icons alone (the names in their tooltips) */
-@media (max-width:1600px){html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) :is(.tl,.hl){display:none}html[data-look="pro"] body header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){min-width:30px}html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:19px;height:19px}}
+/* Professional: the small tools' names under their icons above 1400 px (PR #253); narrower, the bigger icons alone (the names in their tooltips).
+   Up to 1600 px the names' room comes from the project name and the search box (it grows into what is left) */
+@media (min-width:1401px) and (max-width:1600px){
+  html[data-look="pro"] body header{gap:3px}
+  html[data-look="pro"] body header .projpill #projName{width:110px}
+  html[data-look="pro"] body header .findw{flex-basis:90px;min-width:90px}
+}
+@media (max-width:1400px){html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) :is(.tl,.hl){display:none}html[data-look="pro"] body header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){min-width:30px}html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:19px;height:19px}}
 @media (max-width:1300px){
   html[data-look] body header .projpill #projName{width:104px}
   html[data-look] body header .findw{min-width:80px}
@@ -1335,7 +1347,9 @@ html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolCh
   html[data-look] body header .projpill #projName{width:88px}
   html[data-look] body header .findw{flex:1 1 70px;min-width:56px}
   html[data-look] body header :is(#bNewTop,#bAdd,#bExport) .tl{display:none}
-  html[data-look] body header .savest{max-width:15px;overflow:hidden;white-space:nowrap}
+  html[data-look] body header .savest{min-width:0;white-space:nowrap}
+  html[data-look] body header .savest .svw{display:none}
+  html[data-look] body header .savest.wait::before{content:"…"}
   html[data-look] body header .edmode .btn{font-size:0;gap:0}
   html[data-look] body header .edmode .btn > svg.ic{display:inline;width:16px;height:16px}
   html[data-look] body #tools .rtabs .rtab{padding-left:7px;padding-right:7px}
@@ -1370,7 +1384,7 @@ html[data-look] body #tools .rrow .tool.rsm.rio{padding:0 3px}
 html[data-look] body #tools .rrow .tool.rsm.rio .tl{display:none}
 html[data-look] body #tools .rrow .rgb.rfold .rtdim{height:19px;display:inline-flex;align-items:center;gap:3px}
 /* (the old narrow-window rules hid every name: ribFit decides now) */
-@container stg (max-width:1020px){html[data-look] body #tools .rrow .tool:not(.rio) .tl{display:inline}}
+@container stg (max-width:1020px){html[data-look] body:not(.tbicons) #tools .rrow .tool:not(.rio) .tl{display:inline}}
 
 /* the drawing bar: one row; its words fold away as it narrows (the icons and tooltips stay), the units move to the scale window */
 #cbar{container:cbar/inline-size}
@@ -1402,8 +1416,13 @@ body.lpn .panel:not(.right) .ph .seg .btn{padding:3px 5px}
 body.lpn .panel:not(.right) .ph #bNewCond{padding:3px 7px}
 body.lpn .panel:not(.right) .ph .hidebtn{padding:0 2px}
 body.lpn2 .panel:not(.right) .ph{gap:1px;padding-left:4px;padding-right:3px}
-body.lpn2 .panel:not(.right) .ph .seg .btn{padding:3px 3px;font-size:10.5px}
-body.lpn2 .panel:not(.right) .ph #bCols{display:none}   /* (Custom columns: also in the condition's menu, Settings and Ctrl+K) */
+body.lpn2 .panel:not(.right) .ph .seg .btn{padding:3px 2px;font-size:10px}
+body.lpn2 .panel:not(.right) .ph #bNewCond{padding:3px 5px}
+body.lpn2 .panel:not(.right) .ph .hidebtn{padding:0 1px}
+/* narrower still (a panel sized by hand to 160 px, the software zoomed): the tabs' words give way (cut with …), never + New,
+   fx (Custom columns), ⚙ or ⟨ */
+html[data-look] body .panel:not(.right) .ph .seg{flex:0 1 auto;min-width:0;overflow:hidden}
+html[data-look] body .panel:not(.right) .ph .seg .btn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.lpn .panel:not(.right) .ph #bNewCond .nl,body.rpn #rFoot .nl{display:none}
 body.rpn #rFoot{flex-wrap:nowrap;gap:5px;padding:6px 8px}
 body.rpn #rFoot .btn{padding:4px 8px}
@@ -1445,8 +1464,9 @@ html[data-look] body #sBar .agentbar .btn.pri{width:20px;height:20px;font-size:1
 #sBar .agentbar .agStop{height:20px;padding:0 6px;flex:none}
 #sBar .agentbar .agch{display:none}
 @media (min-width:1800px){html[data-look] body #sBar .agentbar{flex-basis:clamp(440px,40vw,780px)}#sBar .agentbar .agch{display:flex;flex-wrap:nowrap;gap:4px}#sBar .agentbar .agch .btn{height:20px;padding:0 7px;font-size:11px}}
-html[data-look] body.pc-ui-status-off #sBar .agentbar{flex:1 1 auto;border-left:0}
-body.pc-ui-status-off.pc-ui-agent-off #sBar{display:none}
+html[data-look] body.pc-ui-status-off #sBar .agentbar{flex:1 1 auto}
+body.pc-ui-status-off #sBar .sttg{border-left:0}
+/* (the status line and the Ask box both off, as "Drawing only": the bar keeps the drawing aids, at its right end) */
 
 /* below 1280 px the side panels are drawers over the drawing: closed until opened by the edge buttons ⟩ ⟨ (or anything that shows a
    panel), closed again by the drawing, the ribbon or a bar */
@@ -1461,15 +1481,20 @@ html.uiz[data-look] body #cbar{flex-wrap:wrap;overflow-x:visible}
 html.uiz #sBar{flex-wrap:wrap;height:auto;min-height:26px}
 html.uiz[data-look] body #sBar .status{flex:1 1 auto;flex-wrap:wrap}
 }
-/* a phone: the status bar wraps under the page, the Ask box on its own line */
+/* a phone: the status bar wraps under the page, the drawing aids and the Ask box on a line of their own */
 @media (max-width:860px){
-#sBar{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);background:#fff}
+#sBar{display:flex;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);background:#fff}
 #sBar .status{flex:1 1 100%;min-width:0}
-#sBar .sttg{display:inline-flex;align-items:center;gap:2px;position:relative}
-#sBar #snapPop{top:auto;bottom:calc(100% + 5px);right:0}
-#sBar .agentbar{flex:1 1 100%;flex-wrap:nowrap}
+#sBar .sttg{display:inline-flex;align-items:center;gap:2px;position:relative;flex:none;padding:0 4px}
+#sBar #snapPop{top:auto;bottom:calc(100% + 5px);left:0;right:auto}
+#sBar .agentbar{flex:1 1 200px;min-width:0;flex-wrap:nowrap}
 #sBar .agentbar input{min-width:0}
 }
+body.onstart #sBar{display:none}   /* the projects screen: no status bar over its list (the bar belongs to the drawing) */
+/* the measurement sheet hidden with warnings on it (a closed drawer, or hidden by hand): its ⟨ edge button carries ⚠ and their count */
+.openp .opw{display:block;margin-top:4px;font-size:11px;font-weight:700;line-height:1.15;text-align:center}
+#openR.wbw{background:#fffbeb;border-color:#f3d998;color:#92400e}
+#openR.wbbad{background:var(--red);border-color:var(--red);color:#fff}
 </style>
 </head>
 <body>
@@ -2064,15 +2089,15 @@ html.uiz[data-look] body #sBar .status{flex:1 1 auto;flex-wrap:wrap}
   </aside>
 </div>
 <div class="sbar" id="sBar">
-  <div class="status" id="status"><span class="cmdwrap"><label for="cmdLine">Command:</label><input type="text" id="cmdLine" autocomplete="off" spellcheck="false" placeholder="l, tr, f 0.5, ro 37, pol 8, qs… Enter" title="Command line — type an AutoCAD alias or a command's name and Enter (Enter alone repeats the last one, ↑ ↓ history, Esc leaves). Press : on the drawing to type here."><span class="cmdsay" id="cmdSay"></span></span><span id="stPos">—</span><span id="stSnap"></span><span id="stType" style="cursor:pointer;color:var(--navy);font-weight:600" role="button" tabindex="0"></span><span id="stMeas"></span><span class="hint" id="stHint"></span>
-      <div class="sttg" id="stTools" role="group" aria-label="Drawing aids">
+  <div class="status" id="status"><span class="cmdwrap"><label for="cmdLine">Command:</label><input type="text" id="cmdLine" autocomplete="off" spellcheck="false" placeholder="l, tr, f 0.5, ro 37, pol 8, qs… Enter" title="Command line — type an AutoCAD alias or a command's name and Enter (Enter alone repeats the last one, ↑ ↓ history, Esc leaves). Press : on the drawing to type here."><span class="cmdsay" id="cmdSay"></span></span><span id="stPos">—</span><span id="stSnap"></span><span id="stType" style="cursor:pointer;color:var(--navy);font-weight:600" role="button" tabindex="0"></span><span id="stMeas"></span><span class="hint" id="stHint"></span></div>
+  <div class="sttg" id="stTools" role="group" aria-label="Drawing aids">
         <button class="tool tsm tgl" id="bOrtho" title="Ortho (F8): every point goes straight across or up / down from the last one. Holding Shift does the same for one click."><svg class="ic"><use href="#i-ortho"/></svg><span class="tl">Ortho</span></button>
         <button class="tool tsm tgl" id="bPolar" title="Polar (F10): a point near a 15° direction from the last one (0°, 15°, 30°…) is pulled onto it. Object snap wins when it is close enough."><svg class="ic"><use href="#i-polar"/></svg><span class="tl">Polar</span></button>
         <button class="tool tsm tgl" id="bXh" title="Cross-hair (Shift+C): hair-lines right across the whole window through the pointer (or the snap point), as AutoCAD with the cursor at 100%"><svg class="ic"><use href="#i-xh"/></svg><span class="tl">Cross-hair</span></button>
         <label class="tg" id="snapLbl" title="Snap to drawing lines (S)"><input type="checkbox" id="snapOn" checked> <svg class="ic"><use href="#i-snap"/></svg> <span class="tl">Snap</span></label>
         <button class="tool tsm" id="bSnapSet" title="Object snaps: endpoint, midpoint, intersection, perpendicular, nearest" aria-haspopup="true"><svg class="ic ch"><use href="#i-chev"/></svg></button>
         <div id="snapPop" aria-label="Object snaps"></div>
-      </div></div>
+  </div>
   <div id="agentBar" class="agentbar"><span class="abi" aria-hidden="true"><svg class="ic"><use href="#i-agent"/></svg></span><input type="text" id="agIn" placeholder="Ask the takeoff agent — e.g. measure every bedroom, or: the lounge outline is wrong, redo it" autocomplete="off" aria-label="Ask the takeoff agent"><button class="btn sm pri" id="agGo" title="Send to the takeoff agent (needs the Claude API key; the free agents on the right need none)">&#10148;</button><button class="btn sm dng agStop" type="button" style="display:none" title="Stop the agent (Esc) — it stops after the room or page it is on; what it did so far stays (Ctrl+Z takes it back)">■ Stop</button>
     <span class="agch"><button class="btn sm" data-agx="agFull" title="Full takeoff — free, no API key">&#9889; Full takeoff</button><button class="btn sm" data-agx="agRooms" title="Rooms — auto-trace every named room">&#127968; Rooms</button><button class="btn sm" data-agx="agTags" title="Doors / windows — every tag on the page">&#128682; Doors / windows</button><button class="btn sm" data-agx="agFin" title="Finishes — plaster, paint, skirting, ceiling">&#127912; Finishes</button><button class="btn sm" data-agx="agCheck" title="Check — rooms not measured, double counts, tags not counted">&#9989; Check</button></span></div>
 </div>
@@ -2107,7 +2132,7 @@ html.uiz[data-look] body #sBar .status{flex:1 1 auto;flex-wrap:wrap}
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-02b"></script>
+<script type="module" src="takeoff.js?v=2026-12-02l"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
