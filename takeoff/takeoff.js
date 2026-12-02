@@ -11108,11 +11108,11 @@ async function nosSelDialog(){
    on, whether it follows the tool picked, snap and pick distances, your own shortcuts) are kept under SET_KEY. All of it stays in this
    browser — Settings → Backup & reset saves it to a file for another computer. */
 const SET_KEY = "zdTakeoffSet";
-const SET_DEF = {homeTab: "mine", ribFollow: "smart", openLast: true, snapStart: true, snapPx: 11, hitPx: 7, keys: [], look: "pro", condBtn: false, bigPdfLevel: "balanced"};
+const SET_DEF = {homeTab: "mine", ribFollow: "smart", openLast: true, snapStart: true, snapPx: 11, hitPx: 7, keys: [], alias: [], typeCad: true, typePdf: false, look: "pro", condBtn: false, bigPdfLevel: "balanced"};
 let SETV = null;
-function setPref(){ if (!SETV) { let o = null; try { o = JSON.parse(pref(SET_KEY) || "null"); } catch (e) { o = null; } SETV = Object.assign({}, SET_DEF, o && typeof o === "object" ? o : {}); if (!Array.isArray(SETV.keys)) SETV.keys = []; } return SETV; }
+function setPref(){ if (!SETV) { let o = null; try { o = JSON.parse(pref(SET_KEY) || "null"); } catch (e) { o = null; } SETV = Object.assign({}, SET_DEF, o && typeof o === "object" ? o : {}); if (!Array.isArray(SETV.keys)) SETV.keys = []; if (!Array.isArray(SETV.alias)) SETV.alias = []; } return SETV; }
 function setSave(ch){ SETV = Object.assign({}, setPref(), ch); pref(SET_KEY, JSON.stringify(SETV)); setApply(); return SETV; }
-function setApply(){ const o = setPref(); SNAP_PX = Math.max(4, Math.min(40, Math.round(+o.snapPx) || 11)); HIT_PX = Math.max(3, Math.min(30, Math.round(+o.hitPx) || 7)); document.documentElement.setAttribute("data-look", o.look === "classic" ? "classic" : o.look === "colourful" ? "colour" : "pro"); document.documentElement.toggleAttribute("data-condbtn", o.condBtn === true); }
+function setApply(){ const o = setPref(); SNAP_PX = Math.max(4, Math.min(40, Math.round(+o.snapPx) || 11)); HIT_PX = Math.max(3, Math.min(30, Math.round(+o.hitPx) || 7)); document.documentElement.setAttribute("data-look", o.look === "classic" ? "classic" : o.look === "colourful" ? "colour" : "pro"); document.documentElement.toggleAttribute("data-condbtn", o.condBtn === true); keyChip(); }
 /* the look: Professional (the default — an older saved "colour" was the old default, so it opens Professional too), Colourful, Classic */
 const lookNow = () => { const l = setPref().look; return l === "classic" || l === "colourful" ? l : "pro"; };
 function ribHome(){   // the tab the ribbon opens on: My tools unless Settings → General says otherwise (a tab hidden in Customize is skipped)
@@ -11312,10 +11312,13 @@ function setPages(){   // [{id, n (name), d (what it holds), rows, reset}] — a
       lb("seg", "Length of every side", "always shown on the selected one"), lb("small", "Hide labels on shapes too small to read"), lb("zoom", "Labels grow and shrink with the zoom", "off: always one size on screen"),
       lb("declutter", "Leave out a label that would cover another", "the bigger object's label stays"), lb("autoName", "Name new areas from the room name written inside them")],
      reset: () => { S.lbl = Object.assign({}, LBL_DEF); lblSet({}); setLblOn(true); }},
-    {id: "keys", n: "Keyboard shortcuts", d: "your own keys for any command", rows: [
+    {id: "keys", n: "Keyboard shortcuts", d: "your own keys and command aliases, AutoCAD-style typing", rows: [
+      {t: "tog", n: "Type commands on the drawing (AutoCAD style) — in AutoCAD Mode", d: "letters typed with the pointer on the drawing go into the command line, Space or Enter runs them (e Erase, c Circle, pl Length, tr Trim …); off: the single-letter tool keys. The chip beside the command line shows the keys in use", get: () => setPref().typeCad !== false, set: v => { setSave({typeCad: v}); }},
+      {t: "tog", n: "Type commands on the drawing — in PDF Mode too", d: "off: PDF Mode keeps the single-letter keys of Bluebeam / PlanSwift (A Length, E Circle, C Count, M Measure …)", get: () => setPref().typePdf === true, set: v => { setSave({typePdf: v}); }},
+      {t: "html", n: "Command aliases", html: aliasHtml, wire: aliasWire},
       {t: "html", n: "Your shortcuts", html: keysHtml, wire: keysWire},
       {t: "btn", n: "Built-in keys and mouse", d: "every shortcut the app has", b: "Show…", fn: keysDialog}],
-     reset: () => setSave({keys: []})},
+     reset: () => { setSave({keys: [], alias: [], typeCad: true, typePdf: false}); CP.L = null; }},
     {id: "export", n: "Export & print", d: "preview, exports, plot, report", rows: [
       {t: "tog", n: "Preview before printing or saving a PDF", get: () => prevAlways(), set: v => pref("zdTakeoffPrev", v ? "" : "0")},
       {t: "btn", n: "Export", d: "Excel, CSV, marked-up PDF / PNG, report, project — with the check before export", b: "Export…", need: 1, fn: exportMenu},
@@ -13837,25 +13840,25 @@ const PAL_KEY = "zdTakeoffPal";
 function palClean(t){ return String(t || "").replace(/[\u2190-\u2BFF\u{1F300}-\u{1FAFF}\uFE0F]/gu, "").replace(/\s+/g, " ").trim(); }
 function paletteCmds(){
   const L = [], seen = new Set();
-  const add = (t, run, g, k) => { t = palClean(t); if (!t || seen.has(g + "|" + t)) return; seen.add(g + "|" + t); L.push({t, run, g, k: k || ""}); };
+  const add = (t, run, g, k, id) => { t = palClean(t); if (!t || seen.has(g + "|" + t)) return; seen.add(g + "|" + t); L.push({t, run, g, k: k || "", id: id || ""}); };
   const btn = (b, g) => {
     if (b.disabled || b.closest("#dlgBack,#pal,#ctx")) return;
     const k = [...b.querySelectorAll("kbd")].map(x => x.textContent).join("+"), c = b.cloneNode(true); c.querySelectorAll("kbd,.vdot").forEach(x => x.remove());
     let t = palClean(c.textContent); const ti = palClean((b.title || "").split(/ — | \(|: /)[0]);
     if (t.length < 3) t = ti; else if (ti && ti.toLowerCase() !== t.toLowerCase() && ti.length < 50 && !ti.toLowerCase().includes(t.toLowerCase())) t = t + " — " + ti;
-    add(t, () => b.click(), g, k);
+    add(t, () => b.click(), g, k, b.dataset.tool ? "tool:" + b.dataset.tool : b.dataset.mod ? "mod:" + b.dataset.mod : b.dataset.rv ? "rv:" + b.dataset.rv : b.dataset.fn ? "fn:" + b.dataset.fn : b.id ? "#" + b.id : "");
   };
   if (!P.proj) {
     add("New project", () => $("bNewProj").click(), "Project"); add("Import project (.json or .zdtakeoff)", () => $("impIn").click(), "Project"); add("Export projects (.zdtakeoff) — every project with its PDFs, to another computer", exportAllDialog, "Project"); add("Recover a deleted project (from its backups)", recoverDialog, "Project"); add("Full screen", fullScreen, "View");
-    add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,");
-    return L;
+    add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,", "settings"); add("Command aliases… — your own short names for commands", () => aliasDialog(), "Settings", "", "aliases");
+    return palAlias(L);
   }
   document.querySelectorAll("#tools [data-tool]").forEach(b => btn(b, "Tool"));
   add("Units: feet — ft, Sft, cft", () => setUnits("ft"), "View"); add("Units: metres — m, m², m³ (metric)", () => setUnits("m"), "View");
   document.querySelectorAll("#tools [data-mod]").forEach(b => btn(b, "Modify")); document.querySelectorAll("#tools [data-rv]").forEach(b => btn(b, "Check")); document.querySelectorAll("#tools [data-fn]").forEach(b => btn(b, "Tool"));
-  add("Ortho on / off", () => setOrtho(!S.ortho), "Tool", "F8"); add("Polar tracking on / off", () => setPolar(!S.polar), "Tool", "F10"); add("Object snaps…", () => snapPopToggle(true), "Tool");
+  add("Ortho on / off", () => setOrtho(!S.ortho), "Tool", "F8", "ortho"); add("Polar tracking on / off", () => setPolar(!S.polar), "Tool", "F10", "polar"); add("Object snaps…", () => snapPopToggle(true), "Tool", "", "osnap");
   add("Search the measurement sheet", () => { const q = $("shQ"); if (q) { q.focus(); q.select(); } }, "View");
-  Object.entries(MK_TOOL_NAMES).forEach(([t, n]) => add("Markup: " + n, () => setTool(t), "Tool"));
+  Object.entries(MK_TOOL_NAMES).forEach(([t, n]) => add("Markup: " + n, () => setTool(t), "Tool", "", "tool:" + t));
   add("Markups list — filter, statuses, replies, summaries (Alt+L)", () => mlToggle(true), "View");
   add("Next unchecked measurement", nextUnchecked, "Check");
   if (S.page) add((S.unmOn ? "Hide" : "Show") + " what is not measured yet — the spaces inside the walls no area covers, shaded red", () => unmToggle(), "Check");
@@ -13868,15 +13871,15 @@ function paletteCmds(){
     add("Spot levels — read those written on this page", levelsRead, "Tool"); add("Spot levels on this page — edit, delete, unit", levelsList, "Tool"); add("Cut / fill from spot levels (earthworks)", () => cutFillDialog(), "Tool"); }
   add("Check before export (errors and warnings)", exportMenu, "Check");
   add("Excel measurement sheet", exportExcel, "Export"); add("CSV", exportCsv, "Export");
-  if (S.page) add("DXF (AutoCAD) — this page's takeoff as drawing layers", exportDxf, "Export");
-  add("Cross-hair on / off — hair-lines across the whole window", () => setXh(!S.xh), "View", "Shift+C");
+  if (S.page) add("DXF (AutoCAD) — this page's takeoff as drawing layers", exportDxf, "Export", "", "dxf");
+  add("Cross-hair on / off — hair-lines across the whole window", () => setXh(!S.xh), "View", "Shift+C", "xhair");
   add("Magnifier on / off — a 3× glass at the cursor while drawing and measuring", () => setMag(!MAG.on), "View", "Shift+G");
   if (S.page) { add("Marked-up page (.png)", exportPng, "Export"); add("Marked-up page (.pdf)", () => exportPdf(false, "ui"), "Export"); }
   add("All project sheets (.pdf)", () => exportPdf(true, "ui"), "Export"); add("Project (.json) — measurements only", exportJson, "Export");
   add("Project + PDFs (.zdtakeoff) — to move to another computer", exportBundle, "Export"); add("All projects + PDFs (.zdtakeoff) — every project, to another computer", exportAllDialog, "Export");
   if (S.page && !cadMeta(S.fileId)) { add("Bluebeam: import this PDF's markups — measurements become conditions", () => bbImport(S.fileId), "Page");
     const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View"); } if (!TEAM) add("Backups of this project", () => backupsDialog(), "Project"); add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
-  if (S.page) add("Plot / print — a window, the view or the page, at a scale", plotDialog, "Export", "Ctrl+P");
+  if (S.page) add("Plot / print — a window, the view or the page, at a scale", plotDialog, "Export", "Ctrl+P", "plot");
   if (S.page && cadMeta(S.fileId)) add("AutoCAD quantities — lengths, areas and blocks from the drawing", () => cadQtyDialog(), "Page");
   add("Background: black, as AutoCAD's model space", () => setBg("black"), "View"); add("Background: white", () => setBg("white"), "View"); add("Background: auto — black for AutoCAD drawings, white for PDFs", () => setBg("auto"), "View");
   add("Monochrome view on / off", () => setMono(!S.mono), "View");
@@ -13889,7 +13892,7 @@ function paletteCmds(){
   if (P.proj) add("Split window: open another project in a second window…", splitPickProject, "View");
   if (SPLIT.on) { add("Split window: close (back to one window)", () => splitClose(), "View", "Ctrl+\\"); add("Split window: work in the other window", splitFocusNext, "View", "F6"); add("Split window: sync zoom & pan " + (SPLIT.sync ? "off" : "on"), () => splitSetSync(!SPLIT.sync), "View");
     add("Split window: link cursor " + (SPLIT.link ? "off" : "on"), () => splitSetLink(!SPLIT.link), "View"); add("Split window: give the other window this zoom and position", () => splitMatch(), "View"); add("Split window: swap the windows", splitSwap, "View"); }
-  add("Export pages… — PDF, PDF per page, PNG or JPEG; pages, resolution, legend", () => exportPagesDialog(), "Export");
+  add("Export pages… — PDF, PDF per page, PNG or JPEG; pages, resolution, legend", () => exportPagesDialog(), "Export", "", "export");
   add("Export the pages with takeoff as one PDF…", () => exportPagesDialog({scope: "tk", fmt: "pdf"}), "Export"); add("Export pages as PNG images (high resolution)…", () => exportPagesDialog({fmt: "png"}), "Export");
   add("Takeoff report — print or save as PDF", reportPrint, "Export"); add("Report… — rows by condition, page or floor, your columns, totals — Excel or CSV", reportDialog, "Export");
   add("Import PDFs — choose pages, version set…", () => $("impPdfIn").click(), "Project"); add("Add a folder of PDFs…", () => $("dirIn").click(), "Project"); add("Add photos / scans as pages (JPG, PNG)…", () => $("imgIn").click(), "Project");
@@ -13898,16 +13901,19 @@ function paletteCmds(){
   [["takeoff", "Workspace: takeoff (all panels)"], ["focus", "Workspace: drawing only"], ["pages", "Workspace: pages + drawing"], ["check", "Workspace: pages + measurement sheet"]].forEach(([l, t]) => add(t, () => wsLayout(l), "View"));
   add("Toolbar: icons only / icons and names", () => wsSet({tb: wsPref().tb === "icons" ? "full" : "icons"}), "View"); add("Minimap on / off", () => wsSet({mini: !wsPref().mini}), "View"); add("Full screen", fullScreen, "View");
   add("Save now", () => { savePr = P.proj; flushSave().then(ok => toast(ok ? "Saved in this browser" : "Not saved — see the message above")); }, "Project", "Ctrl+S");
-  add("Undo", undoAny, "Edit", "Ctrl+Z"); add("Redo", redoAny, "Edit", "Ctrl+Y");
+  add("Undo", undoAny, "Edit", "Ctrl+Z", "undo"); add("Redo", redoAny, "Edit", "Ctrl+Y", "redo");
+  add("Erase — in AutoCAD Mode the AutoCAD objects selected, else the measurements and markups selected", cmdErase, "Modify", "Delete", "erase");
+  add("Layers — the drawing's layers on / off (la A-WALL finds a layer or a block)", cmdLayers, "View", "", "layers"); add("Properties — the details of what is selected", cmdProps, "View", "", "props");
+  add("Regen — draw the drawing again", cmdRegen, "View", "", "regen"); add("Command aliases… — your own short names for commands", () => aliasDialog(), "Settings", "", "aliases");
   add("Find text on the drawings", () => { $("findIn").focus(); $("findIn").select(); }, "View", "Ctrl+F");
-  add("Set scale", scaleDialog, "Page", "K"); add("Keyboard shortcuts", keysDialog, "Help");
-  add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,"); add("Professional defaults — and apply them to what is drawn…", defaultsDialog, "Settings");
-  setPages().forEach(p => add("Settings: " + p.n + " — " + p.d, () => settingsDialog(p.id), "Settings"));
+  add("Set scale", scaleDialog, "Page", "K"); add("Keyboard shortcuts", keysDialog, "Help", "", "keys");
+  add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,", "settings"); add("Professional defaults — and apply them to what is drawn…", defaultsDialog, "Settings");
+  setPages().forEach(p => add("Settings: " + p.n + " — " + p.d, () => settingsDialog(p.id), "Settings", "", "set:" + p.id));
   add("AI engine — local AI (free, offline) setup and benchmark", locSetup, "AI"); add("KPIs — Auto area and agent performance (from recorded results)", kpiDialog, "AI"); add("Project knowledge — documents and offline search", kbDialog, "AI"); add("Agent instructions — the working rules the AI follows", rulesDialog, "AI");
-  add("Invert selection", invertSel, "Select", "Ctrl+I"); add("Quick select… (by condition, kind, markup type, check state)", quickSelect, "Select"); add("Deselect all", clearSel, "Select", "Esc");
+  add("Invert selection", invertSel, "Select", "Ctrl+I", "invert"); add("Quick select… (by condition, kind, markup type, check state)", quickSelect, "Select", "", "qselect"); add("Deselect all", clearSel, "Select", "Esc");
     add("Pick a condition — the recent ones and every one, with a filter", () => condPop(true), "Condition", "J"); add("Back to the condition used before", condBack, "Condition", "`");
     add("Nos for each new measurement — ×2, ×3 … typical rooms, units, floors", nosMenu, "Tool"); add("Set Nos of the selection…", nosSelDialog, "Modify"); add("Auto takeoff — the free agents and fast tools in one menu", autoMenu, "Tool");
-    add("Zoom window — drag a box round the part to see", () => setTool("zoomwin"), "View", "Z"); add("Fit page", () => { fit(); renderHi(); }, "View", "F");
+    add("Zoom window — drag a box round the part to see", () => setTool("zoomwin"), "View", "Z", "tool:zoomwin"); add("Fit page", () => { fit(); renderHi(); }, "View", "F");
     add("New condition", () => editCond(null), "Condition"); add("Custom columns… — your own figures per condition by formula (Tiles = Q / 4 * 1.05)", colsDialog, "Condition");
   add("Apply to pages / typical floors… — the selection, or a condition on this page, to the same place on other pages", () => copyToPagesDialog(selIds().size ? null : S.cond), "Edit"); add("All projects", showStart, "Project");
   if (P.proj && S.key) floorsOf(S.key).forEach(f => { const pk = S.key, n = flRep(floorNamed(pk, f.name)); add("Repeats ×N of floor “" + f.name + "” — a typical floor measured once counts N times" + (n > 1 ? " (now ×" + n + ")" : ""), () => floorRepAsk(pk, f.name), "Tool"); });   // (the floors of the page open now)
@@ -13917,17 +13923,38 @@ function paletteCmds(){
   let n = 0; P.proj.files.forEach(f => { for (let i = 1; i <= f.pages && n < 600; i++, n++) { const sh = (P.proj.sheets || {})[keyOf(f.id, i)] || {}; add("Go to: " + f.name.replace(/\.pdf$/i, "") + " p." + i + (sh.no ? " · " + sh.no : "") + (sh.title ? " " + sh.title : ""), () => gotoPage(f.id, i), "Page"); } });
   return L;
 }
-/* AutoCAD command aliases: type tr + Enter for Trim, f for Fillet, sc for Scale… (the command whose name starts so; a "…" one — the dialog — first) */
-const PAL_ALIAS = [["tr", "trim"], ["ex", "extend"], ["f", "fillet"], ["fil", "fillet"], ["cha", "chamfer"], ["s", "stretch"], ["str", "stretch"], ["sc", "scale selection"], ["scale", "scale selection"],
-  ["ro", "rotate…"], ["rotate", "rotate…"], ["o", "offset"], ["off", "offset"], ["m", "move"], ["mo", "move"], ["co", "copy"], ["cp", "copy"], ["mi", "mirror"], ["br", "break"], ["j", "join"], ["x", "explode"], ["mer", "merge areas"], ["merge", "merge areas"], ["uni", "merge areas"], ["union", "merge areas"], ["unm", "unmerge"], ["unmerge", "unmerge"],
-  ["ar", "array"], ["l", "length"], ["rec", "rect"], ["qi", "quick items"], ["ci", "circle"], ["pol", "polygon"], ["qs", "quick select"], ["qselect", "quick select"], ["inv", "invert selection"], ["di", "measure"], ["dist", "measure"], ["dan", "angle"], ["dimangular", "angle"], ["dra", "radius"], ["dimradius", "radius"], ["ddi", "radius"], ["z", "zoom window"], ["pl", "plot"], ["xh", "cross-hair"], ["cross", "cross-hair"],
-  ["dxf", "dxf"], ["dxfout", "dxf"], ["u", "undo"], ["re", "redo"], ["or", "ortho"], ["po", "polar"], ["os", "object snaps"], ["lock", "lock"], ["w", "auto area", 1], ["aa", "auto area", 1]];   // (1: the command of exactly that name — the Auto area tool, not "Auto area: every room in a window…")
-function palAlias(L){
-  PAL_ALIAS.forEach(([a, pre, ex]) => {
-    const m = L.filter(c => c.t.toLowerCase().startsWith(pre)), c = (ex && m.find(x => x.t.toLowerCase() === pre)) || m.find(x => x.t.includes("…")) || m[0];
-    if (c) (c.al = c.al || []).push(a);
-  });
+/* AutoCAD command aliases (acad.pgp) where the app has the tool, and the app's own: tr + Enter (or Space) is Trim, e Erase, pl a Length run, la Layers …
+   [alias, the command's id]: a ribbon button's data-tool / data-mod / data-rv / data-fn ("tool:trim", "mod:move"), or an id given in paletteCmds ("erase").
+   Where the app's old alias differed from AutoCAD's and the app has AutoCAD's tool, AutoCAD's wins: pl is PLINE (a Length run; Plot is plot / print),
+   re REGEN (Redo: redo or Ctrl+Y), mo PROPERTIES (Move: m). Kept where the app lacks AutoCAD's tool: po Polar (AutoCAD: POINT), w Auto area (WBLOCK);
+   l stays a Length run (LINE). Your own come first: Settings > Keyboard shortcuts, or Aliases… under the command line's list. */
+const PAL_ALIAS = [["tr", "tool:trim"], ["ex", "tool:extend"], ["f", "tool:fillet"], ["fil", "tool:fillet"], ["cha", "tool:chamfer"], ["s", "tool:stretch"], ["str", "tool:stretch"], ["sc", "mod:scalesel"], ["scale", "mod:scalesel"],
+  ["ro", "mod:rot"], ["rotate", "mod:rot"], ["o", "mod:offset"], ["off", "mod:offset"], ["m", "mod:move"], ["co", "mod:copy"], ["cp", "mod:copy"], ["mi", "mod:fh"], ["mirror", "mod:fh"], ["br", "tool:break"], ["j", "mod:join"], ["x", "mod:explode"],
+  ["mer", "mod:merge"], ["merge", "mod:merge"], ["uni", "mod:merge"], ["union", "mod:merge"], ["unm", "mod:unmerge"], ["unmerge", "mod:unmerge"], ["ar", "mod:array"], ["lock", "mod:lock"],
+  ["l", "tool:draw"], ["pl", "tool:draw"], ["pline", "tool:draw"], ["rec", "tool:rect"], ["c", "tool:circle"], ["ci", "tool:circle"], ["pol", "tool:polygon"], ["w", "tool:auto"], ["aa", "tool:auto"], ["area", "tool:auto"], ["bo", "tool:auto"], ["boundary", "tool:auto"],
+  ["qi", "fn:quick"], ["qs", "qselect"], ["qselect", "qselect"], ["inv", "invert"], ["e", "erase"], ["erase", "erase"],
+  ["di", "tool:measure"], ["dist", "tool:measure"], ["mea", "tool:measure"], ["measuregeom", "tool:measure"], ["dan", "tool:angle"], ["dimangular", "tool:angle"], ["dra", "tool:radius"], ["dimradius", "tool:radius"], ["ddi", "tool:radius"], ["dimdiameter", "tool:radius"],
+  ["dli", "tool:dimension"], ["dimlinear", "tool:dimension"], ["dal", "tool:dimension"], ["dimaligned", "tool:dimension"], ["dim", "tool:dimension"], ["rev", "tool:cloud"], ["revcloud", "tool:cloud"], ["ma", "tool:match"], ["matchprop", "tool:match"],
+  ["t", "tool:mk_text"], ["mt", "tool:mk_text"], ["mtext", "tool:mk_text"], ["dt", "tool:mk_text"], ["text", "tool:mk_text"], ["el", "tool:mk_ellipse"], ["le", "tool:mk_callout"], ["qleader", "tool:mk_callout"], ["mld", "tool:mk_callout"], ["mleader", "tool:mk_callout"],
+  ["la", "layers"], ["layer", "layers"], ["li", "props"], ["ls", "props"], ["list", "props"], ["pr", "props"], ["props", "props"], ["ch", "props"], ["mo", "props"],
+  ["z", "tool:zoomwin"], ["zoom", "tool:zoomwin"], ["p", "tool:pan"], ["re", "regen"], ["regen", "regen"], ["rea", "regen"], ["r", "regen"], ["ra", "regen"], ["redraw", "regen"], ["u", "undo"], ["redo", "redo"],
+  ["or", "ortho"], ["ortho", "ortho"], ["po", "polar"], ["polar", "polar"], ["os", "osnap"], ["osnap", "osnap"], ["ds", "set:snap"], ["dsettings", "set:snap"], ["op", "settings"], ["options", "settings"],
+  ["xh", "xhair"], ["cross", "xhair"], ["plot", "plot"], ["print", "plot"], ["exp", "export"], ["dxf", "dxf"], ["dxfout", "dxf"]];
+function palAlias(L){   // each alias on its command (c.al, for the lists); L.amap: alias -> command (yours first), L.abuilt: the built-in ones, L.aUser: yours -> what they run
+  const byId = new Map(), A = new Map(), U = new Map();
+  L.forEach(c => { if (c.id && !byId.has(c.id)) byId.set(c.id, c); });
+  PAL_ALIAS.forEach(([a, id]) => { const c = byId.get(id); if (c && !A.has(a)) A.set(a, c); });
+  L.abuilt = new Map(A);
+  aliasUser().forEach(u => { U.set(u.a, u.c); const c = aliasTarget(u.c, L); if (c) A.set(u.a, c); else A.delete(u.a); });   // (yours, when what it runs is not here now: not the built-in one either)
+  A.forEach((c, a) => { (c.al = c.al || []).push(a); });
+  L.amap = A; L.aUser = U;
   return L;
+}
+function aliasTarget(t, L){   // what one of your aliases runs: a command typed with its number ("ro 90"), a built-in alias, a command's name or its title
+  t = String(t || "").trim(); if (!t) return null;
+  const ty = palTyped(t); if (ty.length) return ty[0];
+  const tl = t.toLowerCase().replace(/\s+/g, " ");
+  return (L.abuilt && L.abuilt.get(tl)) || cmdName(tl, L);
 }
 function palTyped(q){   // a command typed with its number: "ro 37", "sc 1.5", "f 0.5", "cha 0.5 0.75", "o 0.375"
   const out = [], num = "(-?\\d*\\.?\\d+)"; let m;
@@ -13938,6 +13965,7 @@ function palTyped(q){   // a command typed with its number: "ro 37", "sc 1.5", "
     if ((m = new RegExp("^(?:sc|scale)\\s+" + num + "$", "i").exec(q)) && +m[1] > 0) { const f = +m[1]; add("Scale the selection × " + f, () => scaleBy(f)); add("Scale a copy of the selection × " + f, () => scaleBy(f, {copy: true})); }
     if ((m = new RegExp("^(?:f|fil|fillet)\\s+" + num + "$", "i").exec(q)) && +m[1] >= 0) add("Fillet with radius " + m[1] + " ft", () => { S.fc.r = +m[1]; S.fcSkip = true; setTool("fillet"); });
     if ((m = new RegExp("^(?:cha|chamfer)\\s+" + num + "(?:\\s+" + num + ")?$", "i").exec(q)) && +m[1] >= 0) add("Chamfer " + m[1] + " × " + (m[2] || m[1]) + " ft", () => { S.fc.d1 = +m[1]; S.fc.d2 = +(m[2] || m[1]); S.fcSkip = true; setTool("chamfer"); });
+    if ((m = /^(?:la|layer|layers)\s+(\S.*)$/i.exec(q))) { const nm = m[1].trim(); add("Layer or block “" + nm + "” — find it in the Layers list", () => cmdLayer(nm)); }
     if ((m = new RegExp("^(?:o|off|offset)\\s+" + num + "$", "i").exec(q)) && +m[1] > 0) { const it = [...selIds()].map(objById).filter(o => o && o.cond && onPage(o))[0]; if (it) add("Offset the selected measurement " + m[1] + " ft (keeping the original)", () => offsetItem(it, +m[1], true)); }
   }
   return out;
@@ -13946,54 +13974,277 @@ function palHi(t, q){   // the typed words marked in a command's name
   const w = q.toLowerCase().split(/\s+/).filter(x => x && !/^[a-z]+:$/.test(x)).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return w.length ? esc(t).replace(new RegExp("(" + w.map(x => esc(x)).join("|") + ")", "ig"), '<span class="pm">$1</span>') : esc(t);
 }
-function palScore(c, q){
+function palScore(c, q, noUse){   // noUse: without the usage weighting (the command line: the same letters always list the same commands)
   if (!q) return 1;
   const ql = q.toLowerCase().trim();
   if (c.al && c.al.indexOf(ql) >= 0) return 100;   // an exact alias is the first answer
   const t = (c.t + " " + c.g).toLowerCase(), w = ql.split(/\s+/).filter(Boolean), tl = c.t.toLowerCase();
-  if (w.every(x => t.includes(x))) return 10 + (tl.startsWith(w[0]) ? 6 : new RegExp("(^|[\\s:(—-])" + w[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(tl) ? 3 : 0) + (c.g === "Page" ? -2 : 0) + palUse(c) - tl.length / 200;
+  if (w.every(x => t.includes(x))) return 10 + (tl.startsWith(w[0]) ? 6 : new RegExp("(^|[\\s:(—-])" + w[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(tl) ? 3 : 0) + (c.g === "Page" ? -2 : 0) + (noUse ? 0 : palUse(c)) - tl.length / 200;
   const q2 = ql.replace(/\s+/g, "");   // letters in order ("shtr" -> "Shutter…"): a looser match, listed after the exact ones
   if (q2.length >= 3) { let j = 0, i0 = -1, i1 = 0; for (let i = 0; i < tl.length && j < q2.length; i++) if (tl[i] === q2[j]) { if (i0 < 0) i0 = i; i1 = i; j++; }
-    if (j === q2.length) return Math.max(1, 4 + palUse(c) - (i1 - i0 + 1 - q2.length) / 40 - tl.length / 400); }   // the letters close together first: "crsshr" is Cross-hair, not Cut / fill from spot levels
+    if (j === q2.length) return Math.max(1, 4 + (noUse ? 0 : palUse(c)) - (i1 - i0 + 1 - q2.length) / 40 - tl.length / 400); }   // the letters close together first: "crsshr" is Cross-hair, not Cut / fill from spot levels
   return 0;
 }
 let PAL_USE = null;
 function palUse(c){ if (!PAL_USE) { try { PAL_USE = JSON.parse(pref("zdTakeoffPalUse") || "{}"); } catch (e) { PAL_USE = {}; } } return Math.min(2, (PAL_USE[c.t] || 0) * 0.25); }
-/* the command line (status bar, AutoCAD-style): an alias or a command's name + Enter runs it — tr, f 0.5, ro 37, pol 8, qs —
-   Enter on an empty line repeats the last command, ↑ / ↓ walk the history (kept in this browser), Esc leaves it. ":" from the
-   drawing puts the cursor in it. Typing in it never reaches the tool shortcuts. */
+/* the command line (status bar, AutoCAD-style) — it never guesses. A line runs only when it is a command typed with its number or name
+   (f 0.5, ro 37, pol 8, la A-WALL), an alias (yours first, then AutoCAD's: tr, e, pl …), a command's exact name, or 4 or more letters
+   that only one command's name starts with; anything else says "Unknown command" with the 5 nearest to click — and what usage made
+   popular never changes what runs. While typing, the 6 best are listed above the line: ↑ / ↓ choose, Enter or Space runs the one
+   chosen (or the exact one), Esc closes. Enter (or Space) on an empty line repeats the last command, ↑ / ↓ on it walk the history (kept
+   in this browser), Esc leaves it. ":" from the drawing puts the cursor in it — and with Keys: AutoCAD (Settings > Keyboard shortcuts;
+   on in AutoCAD Mode by default) so does any letter typed with the pointer on the drawing. Typing in it never reaches the tool keys. */
 const CMD_KEY = "zdTakeoffCmdHist";
+const CP = {mode: "", list: [], at: -1, moved: false, q: "", head: "", L: null, sayList: []};   // the list above the command line: "sug" while typing, "unk" after an unknown line
+let CMD_SPY = null;   // tests: a function handed each command the command line would run, in its place
 function cmdHist(){ try { return JSON.parse(pref(CMD_KEY) || "[]"); } catch (e) { return []; } }
-function cmdFind(q){   // the command a typed line runs: a typed command with its number, an exact alias, else the best name match
-  const t = palTyped(q); if (t.length) return t[0];
-  const best = paletteCmds().map(c => ({c, s: palScore(c, q)})).filter(o => o.s > 0).sort((a, b) => b.s - a.s)[0];
-  return best && best.s >= 10 ? best.c : null;
+function cmdHistAdd(q){ try { pref(CMD_KEY, JSON.stringify([q].concat(cmdHist().filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 30))); } catch (e) {} }
+function palHead(t, bare){   // a command's name: its title up to " — " or " (", without "…" — bare: without a "Markup: " or "Settings: " in front
+  const h = String(t || "").split(/ — | \(/)[0].replace(/…/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  return bare ? h.replace(/^[^:]{2,24}:\s+/, "") : h;
 }
+function cmdName(q, L){   // exactly a command's name or title — else the one command whose name starts with the 4 or more letters typed (never one of several)
+  q = String(q || "").replace(/\s+/g, " ").trim().toLowerCase(); if (!q) return null;
+  const ex = L.find(c => c.t.toLowerCase() === q || palHead(c.t) === q) || L.find(c => palHead(c.t, true) === q);
+  if (ex || q.length < 4) return ex || null;
+  const M = L.filter(c => palHead(c.t).startsWith(q) || palHead(c.t, true).startsWith(q));
+  return M.length && M.every(c => c === M[0] || (c.id && c.id === M[0].id)) ? M[0] : null;
+}
+function cmdFind(q, L){   // the command a typed line runs, or null: typed with its number / name, an alias (yours first), an exact name, a unique 4+ letter start
+  q = String(q || "").trim(); if (!q) return null;
+  const t = palTyped(q); if (t.length) return t[0];
+  L = L || paletteCmds(); const ql = q.toLowerCase().replace(/\s+/g, " ");
+  return (L.amap && L.amap.get(ql)) || cmdName(ql, L);
+}
+function cmdSuggest(q, L, n){   // what the command line lists for a line: the exact one first, then the best by palScore without the usage weighting
+  q = String(q || "").trim(); if (!q) return {ex: null, list: []};
+  L = L || paletteCmds(); const ex = cmdFind(q, L), out = ex ? [ex] : [];
+  palTyped(q).forEach(c => { if (out.length < n && !out.some(o => o.t === c.t)) out.push(c); });
+  L.map(c => ({c, s: palScore(c, q, true)})).filter(o => o.s > 0).sort((a, b) => b.s - a.s).forEach(o => { if (out.length < n && !out.includes(o.c)) out.push(o.c); });
+  return {ex, list: out};
+}
+function cmdList(){ return CP.L || (CP.L = paletteCmds()); }   // (kept while one line is typed)
+function cmdShort(c){ return String(c && c.t || "").split(" — ")[0]; }
+function cmdAl(c, q){ const A = (c.al || []).slice().sort((a, b) => a.length - b.length), ql = String(q || "").trim().toLowerCase(); return A.includes(ql) ? ql : A[0] || ""; }
+function cmdExec(c){ if (CMD_SPY) { try { CMD_SPY(c); } catch (e) {} return; } Promise.resolve().then(c.run).catch(e => toast(String(e && e.message || e), 5000)); }
+function cmdSay(html, err, title){ const s = $("cmdSay"); if (!s) return; s.innerHTML = html; s.className = "cmdsay" + (err ? " err" : ""); s.title = title || s.textContent; }
 function cmdRun(q){
-  q = String(q || "").trim(); const H = cmdHist();
-  if (!q) q = S.cmdLast || ""; if (!q) return null;   // Enter alone: the last command that ran, again
-  try { pref(CMD_KEY, JSON.stringify([q].concat(H.filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 30))); } catch (e) {}   // every line typed, for ↑ (a typo too, to fix it)
-  const c = cmdFind(q), say = $("cmdSay");
-  if (!c) { if (say) { say.textContent = "Unknown command: " + q; say.className = "cmdsay err"; } toast("Unknown command “" + q + "” — Ctrl+K lists every command", 3000); return null; }
-  S.cmdLast = q;
-  if (say) { say.textContent = q.toUpperCase() + " → " + c.t; say.className = "cmdsay"; }
-  Promise.resolve().then(c.run).catch(e => toast(String(e && e.message || e), 5000));
+  q = String(q || "").trim(); if (!q) q = S.cmdLast || ""; if (!q) return null;   // Enter alone: the last command that ran, again
+  cmdHistAdd(q);   // every line typed, for ↑ (a typo too, to fix it)
+  const L = paletteCmds(), c = cmdFind(q, L);
+  if (!c) { cmdUnknown(q, L); return null; }
+  S.cmdLast = q; cmdPopClose();
+  cmdSay(esc(q.toUpperCase()) + " → " + esc(c.t));
+  cmdExec(c);
   return c.t;
 }
+function cmdPick(c){   // a command chosen from the list (↑ / ↓ and Enter or Space, or a click)
+  if (!c) return null; const inp = $("cmdLine"), a = c.g === "Command" ? CP.q : cmdAl(c, CP.q) || c.t;
+  cmdHistAdd(a); S.cmdLast = a; cmdPopClose();
+  if (inp) { inp.value = ""; if (document.activeElement === inp) inp.blur(); }
+  cmdSay((a !== c.t ? esc(a.toUpperCase()) + " → " : "") + esc(c.t));
+  cmdExec(c);
+  return c.t;
+}
+function cmdUnknown(q, L){   // "Unknown command ‘x’ — did you mean: …": the 5 nearest (palScore) to click; nothing runs
+  const ql = q.toLowerCase().replace(/\s+/g, " "), u = L.aUser && L.aUser.get(ql), b = PAL_ALIAS.some(x => x[0] === ql), N = cmdSuggest(q, L, 5).list;
+  const msg = u != null ? "‘" + q + "’ (your alias for " + u + ") is not available here" : b ? "‘" + q + "’ is not available here" : "Unknown command ‘" + q + "’";
+  CP.sayList = N;
+  cmdSay(esc(msg) + (N.length ? " — did you mean: " + N.map((c, i) => `<a href="#" data-cs="${i}">${esc(cmdShort(c))}</a>`).join(", ") : " — Ctrl+K lists every command"), true, msg + (N.length ? " — did you mean: " + N.map(cmdShort).join(", ") : ""));
+  cmdPopShow("unk", q, N, msg + (N.length ? " — did you mean:" : " — nothing like it; Ctrl+K lists every command"), -1);
+  const inp = $("cmdLine"); if (!inp || !inp.offsetParent) toast(msg + (N.length ? " — did you mean: " + N.slice(0, 3).map(cmdShort).join(", ") : "") + " · Ctrl+K lists every command", 3500);   // (the status bar hidden)
+}
+const CMD_ARG = [[/^(ro|rot|rotate)$/i, "the angle in degrees"], [/^(sc|scale)$/i, "the factor"], [/^(f|fil|fillet)$/i, "the radius in ft"], [/^(cha|chamfer)(\s+-?[\d.]+)?$/i, "the distance(s) in ft"],
+  [/^(o|off|offset)$/i, "the distance in ft"], [/^(pol|polygon)$/i, "the number of sides"], [/^(la|layer|layers)(\s.*)?$/i, "a layer or block name"]];
+function cmdArg(q, L){   // the line waits for a number or a name after a space (ro 37, la A-WALL) — not when it is your own alias
+  q = String(q || "").trim(); if (L && L.aUser && L.aUser.has(q.toLowerCase())) return "";
+  const m = CMD_ARG.find(([rx]) => rx.test(q)); return m ? m[1] : "";
+}
+function cmdSpaceRuns(q){   // Space ends the line, as in AutoCAD: an alias runs at once — but after ro, sc, f, cha, o, pol, la their number or name follows; a name (or a typo) ends there unless a longer name goes on with a space ("auto" → "auto area")
+  const L = cmdList(); if (cmdArg(q, L)) return false;
+  const ql = q.toLowerCase().replace(/\s+/g, " ");
+  if (L.amap && L.amap.has(ql)) return true;
+  return !L.some(c => palHead(c.t).startsWith(ql + " ") || palHead(c.t, true).startsWith(ql + " "));
+}
+function cmdTyping(v){   // the list above the command line while a line is typed (an empty line lists nothing: the drawing keeps the keys)
+  const q = String(v || "").trim(); if (!q) { cmdPopClose(); return; }
+  const L = cmdList(), r = cmdSuggest(q, L, 6), arg = cmdArg(q, L);
+  cmdPopShow("sug", q, r.list, arg ? q.toUpperCase() + ": Space, then " + arg + (r.ex ? " — or Enter: " + cmdShort(r.ex) : "") : "", r.ex ? 0 : -1);
+}
+function cmdPopShow(mode, q, list, head, at){ Object.assign(CP, {mode, q, list, head: head || "", at: at == null ? -1 : at, moved: false}); cmdPopPaint(); }
+function cmdPopPaint(){
+  const pop = $("cmdPop"), inp = $("cmdLine"); if (!pop || !inp || !CP.mode) return;
+  const q = CP.q;
+  pop.innerHTML = (CP.head ? `<div class="cmdpop-h${CP.mode === "unk" ? " err" : ""}">${esc(CP.head)}</div>` : "") +
+    CP.list.map((c, i) => { const al = c.g === "Command" ? "" : cmdAl(c, q); return `<div class="cmdopt${i === CP.at ? " on" : ""}" id="cmdOpt${i}" role="option" aria-selected="${i === CP.at}" data-co="${i}"><span class="cmdopt-al">${esc(al.toUpperCase())}</span><span class="cmdopt-t">${palHi(c.t, q)}</span>${c.k ? `<kbd>${esc(c.k)}</kbd>` : ""}<span class="cmdopt-g">${esc(c.g)}</span></div>`; }).join("") +
+    (CP.list.length || CP.head ? "" : '<div class="cmdpop-h">Nothing matches — Enter says so · Ctrl+K lists every command</div>') +
+    '<div class="cmdpop-f">&#8593; &#8595; choose · Enter or Space runs · Esc closes · <a href="#" data-cal="1">Aliases…</a></div>';
+  pop.hidden = false; inp.setAttribute("aria-expanded", "true");
+  if (CP.at >= 0) inp.setAttribute("aria-activedescendant", "cmdOpt" + CP.at); else inp.removeAttribute("aria-activedescendant");
+  const r = inp.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(4, Math.min(r.left, innerWidth - w - 4)) + "px";
+  if (r.top > h + 8) { pop.style.top = ""; pop.style.bottom = (innerHeight - r.top + 4) + "px"; } else { pop.style.bottom = ""; pop.style.top = (r.bottom + 4) + "px"; }   // above the line — below it when it sits at the top
+}
+function cmdPopClose(){
+  const pop = $("cmdPop"), inp = $("cmdLine"); Object.assign(CP, {mode: "", list: [], at: -1, moved: false, head: "", L: null});
+  if (pop) pop.hidden = true; if (inp) { inp.setAttribute("aria-expanded", "false"); inp.removeAttribute("aria-activedescendant"); }
+}
+/* the keys on the drawing: "pdf" — the single-letter tool keys of Bluebeam / PlanSwift (A Length, E Circle, C Count …); "cad" — a letter typed on
+   the drawing goes into the command line and Space or Enter runs it, as AutoCAD. Settings > Keyboard shortcuts: on in AutoCAD Mode, off in PDF Mode. */
+function keyScheme(){ const o = setPref(); return (S.edMode === "cad" ? o.typeCad !== false : o.typePdf === true) ? "cad" : "pdf"; }
+function keyChip(){   // the "Keys: AutoCAD / PDF" chip beside the command line
+  const b = $("cmdKeys"); if (!b) return; const c = keyScheme() === "cad", md = S.edMode === "cad" ? "AutoCAD Mode" : "PDF Mode";
+  b.textContent = "Keys: " + (c ? "AutoCAD" : "PDF"); b.classList.toggle("cad", c); b.setAttribute("aria-pressed", String(c));
+  b.title = c ? "Keys: AutoCAD (" + md + ") — letters typed on the drawing go into the command line, Space or Enter runs them (e Erase, c Circle, pl Length, tr Trim …). Click: the single-letter tool keys instead"
+    : "Keys: PDF (" + md + ") — the single-letter tool keys on the drawing, as Bluebeam / PlanSwift (A Length, E Circle, C Count, M Measure …); type commands after : or here. Click: type commands on the drawing (AutoCAD style)";
+}
+function cmdTypeHere(e){   // Keys: AutoCAD — a plain letter typed with the pointer on the drawing (no field in use, no window open) goes into the command line
+  if (!P.proj || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !/^[a-z]$/i.test(e.key || "") || keyScheme() !== "cad") return false;
+  const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
+  if ($("dlgBack").classList.contains("on") || ($("pal") && $("pal").classList.contains("on")) || ($("ctx") && $("ctx").classList.contains("on"))) return false;
+  if (!document.querySelector(".stg:hover") || !($("cmdLine") && $("cmdLine").offsetParent)) return false;   // (the status bar hidden: the tool keys, not a line no one sees)
+  if (S.draft.length && (/^a$/i.test(e.key) || (S.typed && /^x$/i.test(e.key)))) return false;   // A while drawing a run: an arc (PLINE's A too); x in a typed L x W
+  return true;
+}
+const CMD_CSS = `.cmdpop{position:fixed;z-index:25;min-width:340px;max-width:min(560px,calc(100vw - 8px));background:#fff;border:1px solid #c9d6e4;border-radius:8px;box-shadow:0 10px 30px rgba(15,41,66,.25);font-size:12.5px;padding:4px 0;color:#1f2937}
+.cmdpop[hidden]{display:none}.cmdpop-h{padding:5px 12px 4px;font-size:11.5px;color:#475569}.cmdpop-h.err{color:#b42318;font-weight:600}
+.cmdopt{display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;white-space:nowrap}.cmdopt.on{background:var(--accent-s,#eef1fb);box-shadow:inset 3px 0 0 var(--accent,#2563eb)}
+.cmdopt-al{min-width:34px;font:600 11px ui-monospace,Consolas,monospace;color:var(--navy,#0f2942)}.cmdopt-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.cmdopt-t .pm{color:#1f4fd8;font-weight:700}
+.cmdopt kbd{font-size:10.5px}.cmdopt-g{font-size:10.5px;color:#64748b}.cmdpop-f{border-top:1px solid #e5e7eb;margin-top:3px;padding:4px 12px 2px;font-size:10.5px;color:#64748b}.cmdpop-f a{color:var(--accent,#2563eb)}
+.cmdkeys{font:600 10.5px system-ui,sans-serif;border:1px solid #cbd5e1;border-radius:10px;padding:0 7px;height:18px;line-height:16px;background:#f3f4f6;color:#374151;cursor:pointer;white-space:nowrap;flex:none}
+.cmdkeys.cad{background:#e0f2fe;border-color:#7dd3fc;color:#075985}.cmdkeys:focus-visible{outline:2px solid #e8a33d;outline-offset:1px}.cmdsay a{color:inherit;text-decoration:underline;cursor:pointer}
+#layerList .lyr.lyrhit{outline:2px solid #e8a33d;outline-offset:-2px;background:#fff7e6}.alwarn{color:#b45309}`;
 function cmdWire(){
-  const inp = $("cmdLine"); if (!inp || inp.dataset.w) return; inp.dataset.w = "1"; let at = -1;
+  const inp = $("cmdLine"); if (!inp || inp.dataset.w) return; inp.dataset.w = "1"; let at = -1;   // at: the place in the history walk
+  if (!$("cmdCss")) { const st = document.createElement("style"); st.id = "cmdCss"; st.textContent = CMD_CSS; document.head.appendChild(st); }
+  const pop = document.createElement("div"); pop.id = "cmdPop"; pop.className = "cmdpop"; pop.setAttribute("role", "listbox"); pop.setAttribute("aria-label", "Commands"); pop.hidden = true; document.body.appendChild(pop);
+  const chip = document.createElement("button"); chip.type = "button"; chip.id = "cmdKeys"; chip.className = "cmdkeys"; inp.insertAdjacentElement("afterend", chip);
+  inp.setAttribute("role", "combobox"); inp.setAttribute("aria-autocomplete", "list"); inp.setAttribute("aria-controls", "cmdPop"); inp.setAttribute("aria-expanded", "false");
+  inp.title = "Type a command or an alias, then Enter or Space — e Erase, c Circle, pl Length, tr Trim, la Layers, ro 37 … It never guesses: anything else lists the nearest. ↑ ↓ choose (on an empty line: the history), Esc leaves. Press : on the drawing to type here — with Keys: AutoCAD, any letter.";
+  keyChip();
+  chip.addEventListener("click", () => { const on = keyScheme() !== "cad", md = S.edMode === "cad" ? "AutoCAD Mode" : "PDF Mode"; setSave(S.edMode === "cad" ? {typeCad: on} : {typePdf: on});
+    toast(on ? "Keys: AutoCAD in " + md + " — letters typed on the drawing go into the command line, Space or Enter runs them" : "Keys: PDF in " + md + " — the single-letter tool keys on the drawing (Bluebeam / PlanSwift)", 3500); });
+  const go = v => { at = -1; const q = String(v || "").trim() || S.cmdLast || "", ran = cmdRun(v);
+    if (ran || !q) { inp.value = ""; inp.blur(); } else { inp.value = q; inp.focus(); inp.select(); } };   // unknown: the line stays, chosen, to fix it or to pick from the list
   inp.addEventListener("keydown", e => {
     e.stopPropagation();
-    if (e.key === "Enter") { e.preventDefault(); const v = inp.value; inp.value = ""; at = -1; inp.blur(); cmdRun(v); }
-    else if (e.key === "Escape") { e.preventDefault(); inp.value = ""; at = -1; inp.blur(); }
-    else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); const H = cmdHist(); if (!H.length) return; at = Math.max(-1, Math.min(H.length - 1, at + (e.key === "ArrowUp" ? 1 : -1))); inp.value = at < 0 ? "" : H[at]; }
+    const k = e.key, sel = CP.mode && CP.moved && CP.at >= 0 ? CP.list[CP.at] : null;
+    if (k === "Enter") { e.preventDefault(); if (sel) { at = -1; cmdPick(sel); } else go(inp.value); return; }
+    if (k === " ") { const v = inp.value, q = v.trim();
+      if (sel) { e.preventDefault(); at = -1; cmdPick(sel); return; }
+      if (!q) { e.preventDefault(); go(""); return; }   // Space on an empty line: the last command again (as AutoCAD)
+      if (/\s$/.test(v) || inp.selectionStart !== v.length || inp.selectionEnd !== v.length) return;   // a space typed inside the line, or a second one
+      if (cmdSpaceRuns(q)) { e.preventDefault(); go(q); }
+      return; }
+    if (k === "Escape") { e.preventDefault(); inp.value = ""; at = -1; cmdPopClose(); inp.blur(); return; }
+    if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); const dn = k === "ArrowDown";
+      if (CP.mode && CP.list.length && inp.value.trim()) { const n = CP.list.length; CP.at = CP.at < 0 ? (dn ? 0 : n - 1) : (CP.at + (dn ? 1 : -1) + n) % n; CP.moved = true; cmdPopPaint(); return; }   // the list above
+      const H = cmdHist(); if (!H.length) return; at = Math.max(-1, Math.min(H.length - 1, at + (dn ? -1 : 1))); inp.value = at < 0 ? "" : H[at]; cmdPopClose(); }   // the history
   });
+  inp.addEventListener("input", () => { at = -1; cmdTyping(inp.value); });
+  inp.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== inp && CP.mode === "sug") cmdPopClose(); }, 0));
+  pop.addEventListener("mousedown", e => { e.preventDefault();   // (the line keeps the keyboard)
+    const r = e.target.closest("[data-co]"); if (r) { at = -1; cmdPick(CP.list[+r.dataset.co]); return; }
+    if (e.target.closest("[data-cal]")) { cmdPopClose(); inp.value = ""; inp.blur(); aliasDialog(); } });
+  pop.addEventListener("mousemove", e => { const r = e.target.closest("[data-co]"); if (!r || +r.dataset.co === CP.at) return; CP.at = +r.dataset.co; CP.moved = true;
+    pop.querySelectorAll(".cmdopt").forEach((o, i) => { o.classList.toggle("on", i === CP.at); o.setAttribute("aria-selected", String(i === CP.at)); }); inp.setAttribute("aria-activedescendant", "cmdOpt" + CP.at); });
+  pop.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); });
+  const say = $("cmdSay"); if (say) say.addEventListener("click", e => { const a = e.target.closest("[data-cs]"); if (!a) return; e.preventDefault(); cmdPick((CP.sayList || [])[+a.dataset.cs]); });
+  document.addEventListener("pointerdown", e => { if (CP.mode && !(e.target.closest && e.target.closest("#cmdPop, #cmdLine"))) cmdPopClose(); }, true);
+  addEventListener("resize", () => { if (CP.mode) cmdPopPaint(); });
   document.addEventListener("keydown", e => {
-    if (e.key !== ":" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape" && CP.mode && document.activeElement !== inp) cmdPopClose();   // (and Esc goes on to do what it did)
+    const typed = cmdTypeHere(e);
+    if (!typed && (e.key !== ":" || e.ctrlKey || e.metaKey || e.altKey)) return;
     const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
     if ($("dlgBack").classList.contains("on") || ($("pal") && $("pal").classList.contains("on"))) return;
     e.preventDefault(); e.stopPropagation(); inp.focus();
+    if (typed) { inp.value = e.key; at = -1; cmdTyping(inp.value); }   // Keys: AutoCAD — the letter starts a new line
   }, true);
+}
+/* the commands AutoCAD's aliases needed that the app had only as keys or panels */
+function cmdErase(){   // E (AutoCAD's ERASE): in AutoCAD Mode the AutoCAD objects selected; otherwise the measurements and markups selected
+  if (S.edMode === "cad" && cadOn()) { if (cadSelAny()) return cadErase(); if (selIds().size) return delSelected(); if (S.tool !== "cadsel") setTool("cadsel"); return toast("Erase: select the AutoCAD objects (click, or drag a box), then Delete — or E again", 3200); }
+  if (selIds().size) return delSelected();
+  toast("Erase: select what to delete first (V, then click it), then E or Delete", 2600);
+}
+function cmdLayers(){ if (S.lHide) { S.lHide = false; setPanels(); } const t = $("tLay"); if (t) t.click(); }   // LA: the Layers list
+function cmdProps(){   // LI / PR / MO (AutoCAD's LIST and PROPERTIES): the Properties box with the details of what is selected
+  if (S.lHide) { S.lHide = false; setPanels(); }
+  const b = $("propsBox"); if (b) b.classList.remove("min");
+  renderProps(); if (b) b.scrollIntoView({block: "nearest"});
+  if (!selIds().size && !cadSelAny()) toast("Properties: select a measurement, a markup or an AutoCAD object to see its details", 2600);
+}
+function cmdRegen(){ if (!S.page) return toast("Open a drawing page first", 2000); renderAll(); toast("Regen — the drawing is drawn again", 1400); }   // RE / R: REGEN, REDRAW
+function cmdLayer(name){   // la <name>: that layer of the drawing (an AutoCAD drawing's, or a PDF's own) shown in the Layers list — else the blocks so named, selected
+  const q = String(name || "").trim(), ql = q.toLowerCase(); if (!ql) return cmdLayers();
+  const cfg = S.ocgs && S.ocgs[S.fileId], G = cfg ? Object.entries(cfg.getGroups()) : [], nm = g => String(g && g.name || "").toLowerCase();
+  const hit = G.find(([, g]) => nm(g) === ql) || G.find(([, g]) => nm(g).startsWith(ql)) || G.find(([, g]) => nm(g).includes(ql));
+  if (hit) {
+    cmdLayers(); const f = $("lyrQ"); if (f) { f.value = q; f.dispatchEvent(new Event("input", {bubbles: true})); }
+    const row = [...document.querySelectorAll("#layerList .lyr")].find(l => { const i = l.querySelector("[data-lid]"); return i && i.dataset.lid === hit[0]; });
+    document.querySelectorAll("#layerList .lyrhit").forEach(x => x.classList.remove("lyrhit"));
+    if (row) { row.classList.add("lyrhit"); row.scrollIntoView({block: "nearest"}); }
+    const n = G.filter(([, g]) => nm(g).includes(ql)).length;
+    toast("Layer " + hit[1].name + (ocOn(cfg, hit[0]) ? "" : " (off)") + (n > 1 ? " — " + n + " layers have “" + q + "” in their name" : ""), 2600);
+    return hit[1].name;
+  }
+  const pg = cadOn() ? cadPage() : null;
+  if (pg) { const hid = cadHidden(S.fileId, S.cadSc[S.fileId]), I = (pg.ents || []).map((r, ei) => r && r.t === "INSERT" && r.n && r.L >= 0 && !hid[r.L] ? [ei, String(r.n)] : null).filter(Boolean);
+    let B = I.filter(([, n]) => n.toLowerCase() === ql); if (!B.length) B = I.filter(([, n]) => n.toLowerCase().includes(ql));
+    if (B.length) { const names = [...new Set(B.map(x => x[1]))]; if (S.tool !== "cadsel") setTool("cadsel"); cadSelSet(B.map(x => x[0])); cadSelAct("zoom");
+      toast("Block " + names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : "") + ": " + B.length + " selected", 2600); return names[0]; } }
+  toast(cfg || pg ? "No layer" + (pg ? " or block" : "") + " named “" + q + "” on this drawing" : "This page has no layers — la <name> finds the layers (and blocks) of an AutoCAD drawing or a layered PDF", 3200);
+  return null;
+}
+/* your own command aliases (Settings > Keyboard shortcuts, or Aliases… in the command line's list), kept in this browser with the other settings:
+   [{a: "ww", c: "Auto area"}] — c is a command's name or title, a built-in alias, or a command typed with its number ("ro 90") */
+function aliasUser(){ const A = setPref().alias; return (Array.isArray(A) ? A : []).filter(x => x && typeof x.a === "string" && x.a && typeof x.c === "string" && x.c); }
+function aliasRows(){
+  const B = new Set(PAL_ALIAS.map(x => x[0])), U = aliasUser();
+  return U.length ? U.map((x, i) => `<tr><td><kbd>${esc(x.a.toUpperCase())}</kbd></td><td>${esc(x.c)}${B.has(x.a) ? ' <span class="small alwarn">(instead of the built-in ' + esc(x.a) + ")</span>" : ""}</td><td><button class="btn sm dng" data-alrm="${i}" title="Remove this alias" aria-label="Remove ${esc(x.a)}">&#10005;</button></td></tr>`).join("")
+    : '<tr><td class="small">No aliases of your own yet.</td></tr>';
+}
+function aliasHtml(){
+  const L = paletteCmds(), cmds = L.filter(c => c.g !== "Page"), byId = new Map(), G = new Map();
+  L.forEach(c => { if (c.id && !byId.has(c.id)) byId.set(c.id, c); });
+  PAL_ALIAS.forEach(([a, id]) => { if (!G.has(id)) G.set(id, []); G.get(id).push(a); });
+  const built = [...G].map(([id, as]) => { const c = byId.get(id); return c ? `<b>${esc(as.join(", "))}</b> ${esc(cmdShort(c))}` : ""; }).filter(Boolean).join(" · ");
+  return `<p class="small" style="margin:0 0 6px">A short name for a command, typed in the command line as in AutoCAD's acad.pgp — <b>ww</b> for Auto area, <b>r9</b> for <b>ro 90</b>. Yours come before the built-in ones.${P.proj ? "" : " Open a project to list every command."}</p>
+    <div class="skadd"><input type="text" id="alA" maxlength="12" placeholder="Alias" aria-label="Alias" autocomplete="off" spellcheck="false" data-enter="alAdd" style="width:90px"><input type="text" id="alC" list="alCmds" placeholder="Command — type to search, or ro 90" aria-label="Command it runs" autocomplete="off" data-enter="alAdd"><datalist id="alCmds">${cmds.map(c => `<option value="${esc(c.t)}">`).join("")}</datalist><button class="btn sm pri" id="alAdd">Add</button></div>
+    <div class="small" id="alMsg" role="status" style="min-height:16px;margin-top:4px"></div>
+    <table class="sktbl" id="alTbl">${aliasRows()}</table>
+    ${built ? `<details class="small" style="margin-top:6px"><summary>Built-in aliases</summary><p style="margin:4px 0;line-height:1.6">${built}</p></details>` : ""}`;
+}
+function aliasWire(){   // → the Add (for the Aliases… window's Done)
+  const A = $("alA"), C = $("alC"), add = $("alAdd"), msg = $("alMsg"), tb = $("alTbl"); if (!A || !C || !add || !tb) return null;
+  const addNow = () => { const r = aliasAdd(A.value, C.value); if (msg) { msg.textContent = r.msg; msg.className = "small" + (!r.ok ? " err" : r.warn ? " alwarn" : ""); }
+    if (r.ok) { A.value = ""; C.value = ""; tb.innerHTML = aliasRows(); if (r.warn) toast(r.msg, 4000); } A.focus(); return r.ok; };
+  add.onclick = () => { addNow(); };
+  tb.onclick = e => { const b = e.target.closest("[data-alrm]"); if (!b) return; const x = aliasUser()[+b.dataset.alrm]; aliasRemove(+b.dataset.alrm); tb.innerHTML = aliasRows(); if (msg) { msg.textContent = x ? x.a.toUpperCase() + " removed" : ""; msg.className = "small"; } };
+  return addNow;
+}
+function aliasAdd(a, target){   // → {ok, warn, msg}: a built-in alias, or a command's name, taken over is said so (yours is used instead)
+  a = String(a || "").trim().toLowerCase(); target = String(target || "").trim();
+  if (!/^[a-z][a-z0-9]{0,11}$/.test(a)) return {ok: false, msg: "An alias is 1 to 12 letters or digits, starting with a letter — no spaces"};
+  if (!target) return {ok: false, msg: "Pick the command " + a.toUpperCase() + " runs"};
+  const L = paletteCmds(), c = aliasTarget(target, L);
+  if (!c && P.proj && S.page) return {ok: false, msg: "‘" + target + "’ is not a command — pick one from the list, or type an alias or ‘ro 90’"};
+  if (c && c.g !== "Command" && !(L.abuilt && L.abuilt.has(target.toLowerCase()))) target = c.t;   // kept by the command's full title (a few letters could later fit two)
+  const bi = PAL_ALIAS.find(x => x[0] === a), b = L.abuilt && L.abuilt.get(a), nm = !bi && cmdName(a, L), nmEx = nm && (nm.t.toLowerCase() === a || palHead(nm.t) === a || palHead(nm.t, true) === a);
+  const warn = bi ? "‘" + a + "’ is a built-in alias" + (b ? " (" + cmdShort(b) + ")" : "") + " — yours is used instead" : nmEx ? "‘" + a + "’ is the name of a command (" + cmdShort(nm) + ") — your alias is used instead" : "";
+  setSave({alias: aliasUser().filter(x => x.a !== a).concat([{a, c: target}])}); CP.L = null;
+  return {ok: true, warn: !!warn, msg: (warn ? "Note: " + warn + ". " : "") + a.toUpperCase() + " → " + (c ? cmdShort(c) : target) + (c ? "" : " (checked when a drawing is open)")};
+}
+function aliasRemove(i){ setSave({alias: aliasUser().filter((x, j) => j !== i)}); CP.L = null; }
+async function aliasDialog(){   // the Aliases… window (from the command line's list, or Ctrl+K "Command aliases")
+  let addNow = null;
+  const pr = ask("Command aliases", aliasHtml(), "Done", () => { const a = document.activeElement, A = $("alA"), C = $("alC");
+    if (a && a.dataset && a.dataset.enter === "alAdd") { if (addNow) addNow(); return ""; }   // Enter in a field adds it; the window stays
+    if (A && C && (A.value.trim() || C.value.trim()) && addNow && !addNow()) return "";   // Done with one typed: added first (or the line says why not)
+    return true; }, "alA");
+  addNow = aliasWire(); const cx = $("dlgCancel"); if (cx) cx.textContent = "Close";
+  await pr; CP.L = null;
 }
 function openPalette(){
   if ($("dlgBack").classList.contains("on")) return;
@@ -14162,7 +14413,7 @@ function keysDialog(){
     ${G("AutoCAD-style editing (Modify tab)", [["Shift+T | Shift+X", "Trim · Extend (Shift+click flips one into the other)"], ["Fillet | Chamfer", "pick two runs, or two legs of one run · Enter changes the radius / distances"], ["Shift+S", "Stretch: crossing window, base point, destination"], ["Rotate… | Scale…", "any angle · any factor (or reference), about the selection's middle, in place or as a copy"], ["Shift+C", "full-screen cross-hair"], ["Shift+G", "magnifier: a 3× glass at the cursor while drawing, measuring or moving a point"]])}
     ${G("Pages (Forma Takeoff sheets)", [["Tick a thumbnail | Shift+tick", "tick pages to export, read sheet info or OCR together · Shift: the pages in between"], ["Ctrl+click | Shift+click a thumbnail", "tick / untick it without opening it"], ["☆ on a thumbnail", "pin the page to the top"], ["Double-click a sheet no. on the drawing", "open that sheet (right-click lists the sheets referenced)"]])}
     ${G("Markups (Bluebeam)", [["T | Q | N", "text box · callout · note"], ["Shift+L | Y | G", "line · polyline · polygon"], ["Shift+R | Shift+E | U", "rectangle · ellipse · cloud"], ["P | Shift+H", "pen · highlighter pen"], ["X | I", "stamp · image"], ["Markup ▾", "every markup tool: hyperlink, file attachment, redaction, erase…"], ["Dbl-click a markup", "edit its text · open a link or an attached file"], ["Drag a handle", "resize a box, move a line's end or a point"], ["Alt+L", "Markups list: every markup — filter, sort, status, replies, layers, CSV / XML / PDF summary"]])}
-    ${G("Command line (status bar)", [[":", "put the cursor in the command line"], ["alias + Enter", "l, rec, ci, pol, tr, ex, f, cha, o, m, co, ro, sc, mi, br, j, x, ar, qs, inv, u, re…"], ["with a number", "pol 8 · ro 37 · sc 1.5 · f 0.5 · cha 0.5 0.75 · o 0.375"], ["Enter on an empty line", "repeat the last command"], ["↑ | ↓", "history"], ["Esc", "leave the command line"]])}
+    ${G("Command line (status bar)", [[":", "put the cursor in the command line — with Keys: AutoCAD (the chip beside it; on in AutoCAD Mode) any letter typed on the drawing does"], ["alias + Enter | Space", "AutoCAD's: e erase, c circle, pl / l length run, t text, la layers, ma match, dli dimension, rev cloud, li properties, bo auto area, tr, ex, f, cha, o, m, co, ro, sc, mi, br, j, x, ar, re regen, u … — your own: Aliases… (Settings › Keyboard shortcuts)"], ["with a number | a name", "pol 8 · ro 37 · sc 1.5 · f 0.5 · cha 0.5 0.75 · o 0.375 · la A-WALL (a layer, or a block)"], ["anything else", "never a guess: only an alias, a command's exact name or 4+ letters only one name starts with run — else ‘Unknown command’ with the 5 nearest"], ["↑ | ↓", "while typing: choose from the list above the line, Enter or Space runs it · on an empty line: the history"], ["Enter | Space on an empty line", "repeat the last command"], ["Esc", "leave the command line"]])}
     ${G("Clipboard", [["Ctrl+C | Ctrl+X", "copy / cut the selection"], ["Ctrl+V", "paste at the cursor (same real size)"], ["Ctrl+Shift+V", "paste in place (same spot, any page)"], ["Ctrl+D", "duplicate"], ["Ctrl+arrow", "copy at a distance / array"], ["Ctrl+A", "select all on the page"]])}
     ${G("Fast takeoff", [["J", "the condition list — the recent ones first, a filter, Quick items, New condition (also the condition button beside the ribbon tabs)"], ["`", "back to the condition used before"], ["1 … 9", "the first nine conditions"], ["Alt+↑ | Alt+↓", "move the selected condition up / down the list — or the ▴ ▾ on a row, drag a row, right-click → Move up / down / to the top / to the bottom"], ["*3 | Enter", "while drawing: this shape gets Nos 3 (the ribbon's Nos sets it for every new one)"], ["Enter", "with nothing drawn or selected: the last measuring tool again"]])}
     ${G("Drawing", [["A | R | W | E | C", "draw · rectangle · auto area · circle · count"], ["D | O", "deduction · opening"], ["F8 | F10", "Ortho (0° / 90°) · Polar tracking (every 15°…) — Shift frees one click while Ortho is on"], ["Snap ▾ (toolbar)", "choose the object snaps: endpoint, midpoint, intersection, perpendicular, nearest"], ["A (while drawing)", "next click is on an arc, the one after its end"], ["Ctrl+click", "place a point with no snap"], ["Shift", "0° / 90°"], ["Ctrl+Z | Backspace", "take back the last point (or arc)"], ["Ctrl+Y", "put it back"], ["Enter | double-click | right-click", "finish"], ["Esc", "cancel"], ["B", "break a run (Shift+click: delete a segment)"], ["M | Shift+M", "measure · angle (arm, corner, arm) — not saved, Esc clears"], ["Radius (ribbon / Ctrl+K)", "centre, edge → R, Ø, circumference — not saved"]])}
@@ -19872,7 +20123,7 @@ function setEdMode(m, quiet){
   if (!quiet) toast(S.edMode === "pdf" ? "PDF mode — dimmer 60 %, white, monochrome, line weights · Offset, Trim, Extend, Fillet, Break, Join and Explode edit the takeoff's markups"
     : "AutoCAD mode — no dimming, black, colours · Offset, Trim, Extend, Fillet, Break, Join and Explode edit the AutoCAD drawing's own lines, polylines, arcs and circles" + (cadOn() ? "" : " (open a DWG / DXF page)"), 5000);
 }
-function edModeMark(){ const a = $("bModePdf"), b = $("bModeCad"); if (a) a.classList.toggle("on", !cedOn()); if (b) b.classList.toggle("on", cedOn()); }
+function edModeMark(){ const a = $("bModePdf"), b = $("bModeCad"); if (a) a.classList.toggle("on", !cedOn()); if (b) b.classList.toggle("on", cedOn()); keyChip(); }
 
 /* the drawing's edits, kept in the project by file: {v (changes with every edit), ver, n, tn (the scene they were made on), hp (primitives taken
    out), ht (texts taken out), add: [{id, li (layer), si (style), pts, cl (closed), cv (per segment: 0 straight, else the arc it is part of)}]} */
@@ -20986,6 +21237,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
     mkStyle, mkClean, mkSanitize, mkFit, mkWrap, stampSub, assetRec, mkAssetsFor, mkMenu, exportPdf, exportBundle, importBundle, exportAll, exportAllDialog, importAll, bundleHead, bundleStore, migrate, mlToggle, mlRows, mkLayers, mkSpaceOf, mlSummary, recoverDialog, orphanBackups, backupPids, squareToWalls, squareUpSel, autoAreaWindow, rasterRooms, parsePitch, pitchOf, slopeF, pitchIn, pitchText, dimText, rowDesc, measText, cornerDeg, exportExcel, exportCsv, itemTotalsList, condTotalsList, backupsDialog, showStart, dmyHm, mergeFile, mergeBuf, mergeProject, bundleUnpack, verCheck, verReload, autoUpd, APP_V, trashProject, trashBack, trashPurge, liveKeys, TRASH_DAYS, unmeasured, unmToggle, unmHit, roomKind, kindNamer, nameRooms, colVals, colsDialog, colXl, colKey, colsOf, copyToPagesDialog, dupOnPage, polyBool, boolArea, floorFin, overlapCheck, overlapFix, overlapDialog, combineAreas, unmergeAreas, zoomTo, pdfPreview, prevAlways, pdfMerge, expSave, plotTkOpts, plotShow, plotInfo, PLOT_LBL, plotPref, reportBuild, reportHtml, reportDialog, reportExcel, reportCsv, repPref, xlCol, setMag, magDraw, MAG, rotSync, rotOf, vpOf, ovPlan, unmAuto, unmAt, unmGeo, pvSig,
     settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow,
+    cmdSpy: f => { CMD_SPY = typeof f === "function" ? f : null; }, cmdSuggest, cmdName, cmdPick, cmdTypeHere, keyScheme, keyChip, palHead, PAL_ALIAS, aliasDialog, aliasAdd, aliasUser, aliasRemove, cmdLayer, cmdLayers, cmdErase, cmdProps, cmdRegen,
     floorsOf, floorAt, floorOf, floorTotals, floorAdd, floorMove, floorRename, floorDelete, floorSetBox, floorOrder, floorSplitCounts, floorSplitConds, floorShareSet, condShort, floorTitleName, floorDetect, floorRank, keyOf, mutate, renderConds,
     floorsDialog, floorAddMany, floorNext, floorTitleIn, floorZoom, floorMenu, floorBoxStart, floorNewAsk, floorLegends, floorLegendSplit, legendFloorSet, legendFit, legendTitle, floorTitleOf,
     flRep, repOf, repFloor, floorRepSet, floorRepAsk, flRepOwn, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
