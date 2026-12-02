@@ -19052,12 +19052,15 @@ function cadLoad(fid, proj = P.proj){
   })().catch(e => { S.cadSc[fid] = null; delete S.cadP[fid]; toast("Shown from its PDF — the drawing's objects could not be read here (" + (e.message || e) + ")", 6000); return null; });
 }
 /* a DWG / DXF read off the page's thread, in a worker (cad-worker.js): the page stays responsive while a big drawing is read, and
-   the reader's memory goes with the worker. Resolves {scene, pdf}, or null when this browser cannot start the worker (then it is
-   read here) */
+   the reader's memory goes with the worker. A DWG the first reader cannot read whole: that worker is let go (its memory with it)
+   before the second reader reads it in a frame of this page, and a new worker takes the second reader's DXF — the two readers'
+   memory never at once (JADE Stair Details, 34 MB: 1.8 GB + 1.5 GB). Resolves {scene, pdf}, or null when this browser cannot
+   start the worker (then it is read here) */
 const PDFLIB_ESM = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.esm.min.js";
 function cadWorker(buf, name, map, reader){   // reader: "acadsharp" — a DWG straight to the second DWG reader
   return new Promise((ok, bad) => {
-    let w; try { w = new Worker(new URL("./cad-worker.js" + CADV, import.meta.url), {type: "module"}); } catch (e) { return ok(null); }
+    let w, w2 = false; const mk = () => new Worker(new URL("./cad-worker.js" + CADV, import.meta.url), {type: "module"});
+    try { w = mk(); } catch (e) { return ok(null); }
     const t0 = Date.now(), first = !S.cadRead, label = {load: "Loading the AutoCAD reader…", read: "Reading " + name + (first ? " — the first drawing loads the reader (about 10 MB, once)" : "") + "…",
       read2: "Reading " + name + " again with the second DWG reader (the first could not read it whole)…", read2dxf: "Reading " + name + " — the second DWG reader is handing it over…",
       scene: "Drawing " + name + "…", pdf: "Writing " + name + " as a layered PDF…"};
@@ -19065,14 +19068,22 @@ function cadWorker(buf, name, map, reader){   // reader: "acadsharp" — a DWG s
     const say = () => busy((label[step] || "Reading " + name + "…") + (Date.now() - t0 > 3000 ? " " + Math.round((Date.now() - t0) / 1000) + " s" : ""));
     const tick = setInterval(() => { say(); if (Date.now() - last > 15 * 60000) { done(); bad(new Error("the reader stopped answering — the drawing may be too big for this browser")); } }, 1000);
     const done = () => { clearInterval(tick); try { w.terminate(); } catch (e) {} };
-    w.onmessage = e => { const d = e.data || {}; last = Date.now(); if (d.step) { step = d.step; if (d.step !== "load") started = true; return say(); }
-      if (d.need2) {   // the second DWG reader, in a frame of this page (cad.js): the drawing handed back to the worker as a binary DXF
+    const go = (x, moved) => { const copy = buf.slice(0); w.postMessage(Object.assign({buf: copy, name, map: map || null, pdfLib: PDFLIB_ESM, reader: reader || ""}, x), [copy, ...moved]); };
+    const on = e => { const d = e.data || {}; last = Date.now();
+      if (d.step) { if (!(w2 && /^(load|read2?)$/.test(d.step))) step = d.step; if (d.step !== "load") started = true; return say(); }   // (the new worker's first steps: still the second reader's hand-over)
+      if (d.need2) {   // the second DWG reader, in a frame of this page (cad.js): the drawing handed back as a binary DXF
+        const old = d.first ? w : null;   // (to the worker that asked; with first, to a new one — the first reader's memory let go first)
+        if (old) { try { old.terminate(); } catch (e) {} }
+        const back = x => { if (!old) return w.postMessage(x, x.dxf2 ? [x.dxf2] : []);
+          try { w = mk(); } catch (e) { done(); return bad(new Error("the drawing could not be read (" + (e && e.message || e) + ")")); }
+          w2 = true; w.onmessage = on; w.onerror = er; go(Object.assign({first: d.first}, x), x.dxf2 ? [x.dxf2] : []); };
         cadMod().then(C => C.cadNetFrame(new Uint8Array(buf), s => { step = s; last = Date.now(); say(); }))
-          .then(r => { last = Date.now(); const b = r.dxf.buffer; w.postMessage({dxf2: b, notes: r.notes}, [b]); }, er => w.postMessage({err2: String(er && er.message || er)}));
+          .then(r => { last = Date.now(); back({dxf2: r.dxf.buffer, notes: r.notes}); }, e2 => back({err2: String(e2 && e2.message || e2)}));
         return; }
       done(); if (d.ok) { S.cadRead = true; ok(d); } else bad(new Error(d.error || "the drawing could not be read")); };
-    w.onerror = e => { done(); if (!started) ok(null); else bad(new Error("the drawing was too big for this browser to read" + (e && e.message ? " (" + e.message + ")" : ""))); };
-    say(); const copy = buf.slice(0); w.postMessage({buf: copy, name, map: map || null, pdfLib: PDFLIB_ESM, reader: reader || ""}, [copy]);
+    const er = e => { done(); if (!started) ok(null); else bad(new Error("the drawing was too big for this browser to read" + (e && e.message ? " (" + e.message + ")" : ""))); };
+    w.onmessage = on; w.onerror = er;
+    say(); go({}, []);
   });
 }
 /* a DWG opened by the AutoCAD on this computer: its helper (tools/cad-bridge.js, on 127.0.0.1 only) runs AutoCAD's console on a

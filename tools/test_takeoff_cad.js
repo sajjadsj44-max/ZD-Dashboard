@@ -429,6 +429,21 @@ const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 1e-6 : t);
     const md = await C.cadRead(u8, "zd_table_2018.dwg", {net: () => Promise.reject(new Error("no second reader here"))}), sc = C.cadScene(md);
     return {rdr: md.rdr || "", ents: sc.stats.ents, skipped: sc.stats.skipped}; }, fx("zd_table_2018.dwg"));
   ok(!tl.rdr && tl.ents === 2 && tl.skipped.ACAD_TABLE === 1, "…and when the second reader cannot, LibreDWG's read is kept and the table is said to be not shown, not lost without a word → " + JSON.stringify(tl));
+  /* the first reader's worker is let go before the second reader takes its own memory (JADE Stair Details, 34 MB: the first reader's
+     1.8 GB beside the second's 3 GB was more than the laptop had free): the page ends that worker and hands the second reader's DXF
+     to a new one. In the new one the first read, gone with its worker, is read again only when it is kept */
+  const hv = await T(async b64 => { const u8 = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), W0 = window.Worker; let made = 0, ended = 0;
+    window.Worker = class extends W0 { constructor(...a){ super(...a); made++; } terminate(){ ended++; return super.terminate(); } };
+    let r; try { r = await zdTakeoff.cadWorker(u8.buffer.slice(0), "zd_table_2018.dwg", null, ""); } finally { window.Worker = W0; }
+    const C = await import("./cad.js?v=zd-handover"), net = () => C.cadNetFrame(u8.slice()), no = () => Promise.reject(new Error("no second reader here"));
+    const more = await C.cadRead(u8.slice(), "zd_table_2018.dwg", {net, first: {n: 1e9, lost: 0, tabs: 0, e1: ""}});
+    const back = await C.cadRead(u8.slice(), "zd_table_2018.dwg", {net: no, first: {n: 2, lost: 0, tabs: 1, e1: ""}});
+    const kept = await C.cadRead(u8.slice(), "zd_table_2018.dwg", {net, first: {n: 1, lost: 0, tabs: 1, e1: ""}});
+    let gone = ""; try { await C.cadRead(u8.slice(), "zd_table_2018.dwg", {net: no, first: {n: -1, lost: 0, tabs: 0, e1: "LibreDWG said no"}}); } catch (e) { gone = e.message; }
+    return {rdr: r.scene.rdr, made, ended, more: more.rdr || "", back: back.rdr || "", kept: kept.rdr || "", gone}; }, fx("zd_table_2018.dwg"));
+  ok(hv.rdr === "ACadSharp" && hv.made === 2 && hv.ended === 2, "the worker that read it first is let go before the second reader runs, and a new one takes its DXF → " + JSON.stringify(hv));
+  ok(hv.more === "" && hv.back === "" && hv.kept === "ACadSharp", "in the new worker the first read is read again only when it is kept (the second read fewer objects, or failed) → " + JSON.stringify(hv));
+  ok(/LibreDWG said no/.test(hv.gone) && /second DWG reader could not read it either/.test(hv.gone), "…and when neither reader can, both readers' errors are said → " + hv.gone);
   /* a raster image's picture is a file of its own, never in the DWG, and an OLE object (an Excel table pasted in) is not drawn: their
      frames are, as AutoCAD draws an image it cannot find — 4 x 2 pixels of 10" at 0,-100 (40" x 20"); the same image clipped to a
      triangle (pixel corners from the picture's top left) at 100,-100; an OLE frame 200,-60 to 260,-100 */

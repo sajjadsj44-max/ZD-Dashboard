@@ -276,7 +276,8 @@ function netHere(u8, say){   // the reader in this thread -> {dxf, notes}
    its own) in a process of its own: the page stays responsive while a big drawing is read, and the reader's memory — some GB for a
    big one — goes with the frame. (Not a worker: Chrome 156 crashes a worker that starts .NET.) The frame loads dwg/_framework from
    this site across origins (GitHub Pages answers with Access-Control-Allow-Origin: *). The page's own — a worker asks its page
-   (cad-worker.js). -> {dxf, notes} */
+   (cad-worker.js). Its .NET heap is held near 512 MB (MONO_GC_PARAMS soft-heap-limit: past it, a full collection every few MB it
+   grows): WebAssembly's memory never shrinks, and JADE Stair Details (34 MB) went past 3 GB without it, 2.7 GB with it. -> {dxf, notes} */
 export function cadNetFrame(u8, say){
   return new Promise((ok, bad) => {
     const f = document.createElement("iframe"), parts = [], mb = u8.length / 1048576;
@@ -286,7 +287,7 @@ addEventListener("message", async e => {
   if (e.source !== parent) return;
   try {
     const {dotnet} = await import(${JSON.stringify(netUrl("./dwg/_framework/dotnet.js"))});
-    const rt = await dotnet.withRuntimeOptions(${JSON.stringify(JIT_OFF)}).create();
+    const rt = await dotnet.withRuntimeOptions(${JSON.stringify(JIT_OFF)}).withEnvironmentVariable("MONO_GC_PARAMS", "soft-heap-limit=512m").create();
     rt.setModuleImports("zddwg", {chunk: v => { const b = v.slice(); parent.postMessage({part: b}, "*", [b.buffer]); }, step: s => parent.postMessage({step: s}, "*"), restart: () => parent.postMessage({restart: 1}, "*")});
     const X = (await rt.getAssemblyExports("ZdDwg.dll")).ZdDwg;
     parent.postMessage(JSON.parse(X.ToDxf(new Uint8Array(e.data.buf))), "*");
@@ -305,32 +306,36 @@ parent.postMessage({ready: 1}, "*");
     addEventListener("message", on); document.body.appendChild(f);
   });
 }
-/* net(u8): how the reader is reached from here ({dxf, notes} for the DWG) — a worker asks its page; a page uses a frame; tests
-   (LIB.net) and anything else, this thread */
-async function readDwgNet(u8, say, net){
+/* net(u8, f): how the reader is reached from here ({dxf, notes} for the DWG) — a worker asks its page (f: what the first reader
+   made of it, {n, lost, tabs, e1} — with it the page lets that worker go, and the first reader's memory with it, before the second
+   reader takes its own); a page uses a frame; tests (LIB.net) and anything else, this thread */
+async function readDwgNet(u8, say, net, f){
   if (say) say("read2");
   const page = typeof document !== "undefined" && document.body && !LIB.net;
-  const {dxf, notes} = await (net && !LIB.net ? net(u8) : page ? cadNetFrame(u8, say) : netHere(u8, say));
+  const {dxf, notes} = await (net && !LIB.net ? net(u8, f) : page ? cadNetFrame(u8, say) : netHere(u8, say));
   const md = await readDxf(netDxfFix(dxf), netDxFix); md.fmt = "DWG"; md.ver = head(u8, 6); md.rdr = "ACadSharp"; md.warn = notes || 0;
   return md;
 }
 const head = (u, n) => String.fromCharCode.apply(null, Array.from(u.subarray(0, n)));
 /* a DWG / DXF file -> the drawing as one model (whichever the reader, the same fields). o: {say(step) — "read2" / "read2dxf" when the
-   second DWG reader takes over, net(u8) — how a worker reaches it (its page), reader: "acadsharp" to read a DWG with it alone} */
+   second DWG reader takes over, net(u8, f) — how a worker reaches it (its page), reader: "acadsharp" to read a DWG with it alone,
+   first: what the first DWG reader made of it in a worker now gone ({n, lost, tabs, e1}, as net's f) — the drawing goes straight to
+   the second reader (net), and the first reader reads it again only if its read is kept} */
 export async function cadRead(buf, name, o){
   const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf), say = o && o.say, net = o && o.net;
   if (!u8.length) throw new Error("the file is empty (0 bytes) — copy or download it again");
-  if (/^AC1\d{3}/.test(head(u8, 6))) return o && o.reader === "acadsharp" ? readDwgNet(u8, say, net) : readDwg(u8, say, net);
+  if (/^AC1\d{3}/.test(head(u8, 6))) return o && o.reader === "acadsharp" && !o.first ? readDwgNet(u8, say, net) : readDwg(u8, say, net, o && o.first);
   if (/^AutoCAD Binary DXF/.test(head(u8, 18))) return readDxf(u8);   // (a DWG kept as the DXF this computer's AutoCAD saved of it)
   if (/\.dwg$/i.test(name || "")) throw new Error("this is not a DWG file (it does not start like one — is it complete?)");
   return readDxf(u8);
 }
 /* a DWG: LibreDWG first (quick, and what the drawings so far were read by); a drawing it cannot read, reads wrong (most objects
    empty, or a real-sized drawing with nothing in model space) or reads in part (a tenth or more empty) is read again by the second
-   reader, ACadSharp — its read kept when it has more */
-async function readDwg(u8, say, net){
+   reader, ACadSharp — its read kept when it has more. f: the first read made in a worker now gone (cadRead's o.first) */
+async function readDwg(u8, say, net, f){
   const ver = head(u8, 6);
   if (ver < "AC1012") throw new Error("AutoCAD " + (VERS[ver] || ver) + " drawings are too old for the DWG reader — save it again in AutoCAD as a newer DWG, or as DXF");
+  if (f) return readDwg2(u8, say, net, f, null, ver);
   let md = null, e1 = null;
   try { md = await readLibre(u8, ver); } catch (e) { e1 = e; }
   const lost = md ? md.bogus || 0 : 0, blank = md && !md.ents.length && u8.length > 2e5;   // (a real-sized drawing with nothing in model space: read wrong, not empty — the ARX 11th floor plan, 52 MB, came out so)
@@ -339,12 +344,19 @@ async function readDwg(u8, say, net){
   const tabs = md ? [md.ents, ...[...md.blocks.values()].map(b => b.ents)].reduce((a, L) => a + L.filter(e => e.t === "ACAD_TABLE" && !e.bh && !e.n).length, 0) : 0;
   if (md && !blank && !(lost > 50 && lost > 0.1 * (lost + md.ents.length)) && !tabs) return md;
   dwgP = null; dwgUsed = false;   // (LibreDWG's memory let go before the second reader takes its own)
-  try { const m2 = await readDwgNet(u8, say, net); if (!md || m2.ents.length > md.ents.length || tabs && m2.ents.length >= 0.98 * md.ents.length) return m2; }
-  catch (e2) {
-    if (!md || lost > 9 * md.ents.length) throw new Error((md ? "this DWG came out unreadable in the browser's DWG reader (" + lost.toLocaleString() + " of its objects could not be read)" : e1.message) +
+  return readDwg2(u8, say, net, {n: md ? md.ents.length : -1, lost, tabs, e1: e1 ? e1.message : ""}, md, ver);
+}
+/* the second reader's read, kept when it has more than the first's (f: {n objects — -1 when it could not read it, lost, tabs, e1
+   its error}); md: the first read, or null when it was made in a worker now gone — then it is read again, only if it is kept */
+async function readDwg2(u8, say, net, f, md, ver){
+  try {
+    const m2 = await readDwgNet(u8, say, net, f);
+    if (f.n < 0 || m2.ents.length > f.n || f.tabs && m2.ents.length >= 0.98 * f.n) return m2;
+  } catch (e2) {
+    if (f.n < 0 || f.lost > 9 * f.n) throw new Error((f.n >= 0 ? "this DWG came out unreadable in the browser's DWG reader (" + f.lost.toLocaleString() + " of its objects could not be read)" : f.e1) +
       ", and the second DWG reader could not read it either (" + e2.message + ") — start the AutoCAD helper on this computer (it opens the DWG in AutoCAD, whole — set it up once with tools\\cad-bridge-setup.cmd) and add it again, or in AutoCAD use SAVEAS → DXF and add the .dxf");
   }
-  return md;
+  return md || readLibre(u8, ver);   // (read again: the first read went with its worker, to free its memory for the second reader)
 }
 async function readLibre(u8, ver){
   const {m, lib} = await dwgLib(), W = lib.wasmInstance; dwgUsed = true;
