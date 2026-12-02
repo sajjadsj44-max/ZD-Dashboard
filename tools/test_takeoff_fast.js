@@ -182,7 +182,7 @@ const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 0.005 : t);
   console.log("Auto takeoff menu, opening height");
   await page.click('[data-rtab="takeoff"]'); await page.click("#rbAuto"); await wait(150);
   const menu = await T(() => document.getElementById("ctx").classList.contains("on") ? [...document.querySelectorAll("#ctx .ci .ct")].map(x => x.textContent) : []);
-  ok(["Full takeoff", "Rooms in a window", "Trace the whole floor", "Walls", "Block masonry", "Doors / windows", "Finishes", "Check the takeoff"].every(w => menu.some(t => t.startsWith(w))), "Auto takeoff lists the free agents and fast tools (" + menu.length + " items)");
+  ok(["Full takeoff", "Rooms in box", "Trace floor", "Walls", "Block masonry", "Doors / windows", "Finishes", "Check takeoff"].every(w => menu.some(t => t.startsWith(w))), "Auto takeoff lists the free agents and fast tools (" + menu.length + " items)");
   await page.keyboard.press("Escape"); await wait(80);
   await T(() => { const Z = zdTakeoff; Z.P.proj.last.oh = 7; Z.gotoPage(Z.S.fileId, 2); }); await wait(500);
   ok(await T(() => zdTakeoff.P.proj.last.oh) === 7 && await T(() => zdTakeoff.P.proj.last.page) === 2, "the opening height typed (7 ft) is kept on the next page");

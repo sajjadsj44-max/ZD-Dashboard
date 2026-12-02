@@ -10,7 +10,10 @@
    the shared table); My tools saved with the old keys (Export, Typical on Review …) still shows its tools and is saved back under
    the new tabs; every top-bar button has an SVG icon and no emoji; the tab row is one line at 1366 px in all three looks and each
    tab's tools one row; labels at most two lines; the View ▾ lists the View tab's switches in its order with its "on" tile; the
-   screenshot pin at the bottom of a menu; the dimmer's label agrees with its slider; the interface size shows its %. */
+   screenshot pin at the bottom of a menu; the dimmer's label agrees with its slider; the interface size shows its %.
+   And: the Auto takeoff menu and Ctrl+K name each ribbon command as the ribbon does (once), a shortcut saved under an old name
+   still works, a hidden tab falls back to Takeoff (not File), a group's order saved before the move keeps the new tools in place,
+   My tools' switches show their state at once, the team view hides Backups / Recover in My tools too, Classic's File tab is blue. */
 const path = require("path"), fs = require("fs");
 let pw;
 try { pw = require("playwright"); } catch (e) { pw = require("/opt/node22/lib/node_modules/playwright"); }
@@ -124,9 +127,9 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   ok(await T(() => { const b = document.getElementById("bCmd").querySelector("use"); return b && b.getAttribute("href") === "#i-cmdpal"; }), "Commands shows a command-palette icon");
 
   console.log("each Auto-tab button runs its Auto takeoff menu entry");
-  const MENU = {fulltakeoff: "Full takeoff — rooms", rooms: "Rooms — every named room", tracefloor: "Trace the whole floor", apartment: "Apartment — one unit", walls: "Walls — from", beams: "Beams — centre", slabs: "Slabs — outline", blocks: "Block masonry —",
-    doorswin: "Doors / windows — tags", finishes: "Finishes — plaster", namerooms: "Name rooms by contents", learnapply: "Apply learned skills", learned: "Learned skills — how", ocr: "Read the drawing (OCR)", scanlines: "Show the lines read from the scan",
-    details: "Drawing details", checktakeoff: "Check the takeoff", askagent: "Ask the Takeoff agent"};
+  const MENU = {fulltakeoff: "Full takeoff — rooms", rooms: "Rooms — every named room", tracefloor: "Trace floor — the whole floor", apartment: "Apartment — one unit", walls: "Walls — from", beams: "Beams — centre", slabs: "Slabs — outline", blocks: "Block masonry —",
+    doorswin: "Doors / windows — tags", finishes: "Finishes — plaster", namerooms: "Name rooms by contents", learnapply: "Apply skills —", learned: "Learned skills — how", ocr: "Read (OCR) —", scanlines: "Scan lines — show the lines",
+    details: "Drawing details", checktakeoff: "Check takeoff —", askagent: "Takeoff agent — ask"};
   const keys = await T(() => Object.keys(zdTakeoff.AUTO_RUN).sort().join());
   const onTab = await T(() => [...document.querySelectorAll('#tools .rpanel[data-rp="auto"] [data-fn]')].map(b => b.dataset.fn).sort().join());
   ok(keys === onTab && keys === Object.keys(MENU).sort().join(), "the Auto tab has a button for each menu entry of the shared table (" + onTab.split(",").length + ")");
@@ -151,6 +154,17 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   await T(() => zdTakeoff.AUTO_RUN.askagent()); await wait(150);
   ok(await T(() => document.getElementById("aiPanel").classList.contains("on")), "Takeoff agent opens the agent's panel");
   await page.click("#bClaude"); await wait(150);
+  await T(() => { const g = zdTakeoff.S.geo[zdTakeoff.S.key]; window.__vec = g.vec; if (!g.vec) g.vec = {spy: 1}; zdTakeoff.autoMenu(); }); await wait(100);
+  const sameName = await T(() => { const M = [...document.querySelectorAll("#ctx .ci .ct")].map(x => x.textContent.replace(/^(🧠|✓)\s*/u, "").trim());
+    const B = [...document.querySelectorAll('#tools .rpanel[data-rp="auto"] [data-fn]')].concat(['autowin', 'hatchsplit', 'symbols', 'levels', 'cutfill'].map(f => document.querySelector(`#tools .rpanel[data-rp="takeoff"] [data-fn="${f}"]`)));
+    return B.map(b => b.querySelector(".tl").textContent.trim()).filter(n => !M.some(t => t === n || t.startsWith(n + " ")) ); });
+  await page.keyboard.press("Escape"); await T(() => { const g = zdTakeoff.S.geo[zdTakeoff.S.key]; if (window.__vec == null) delete g.vec; });
+  ok(!sameName.length, "each ribbon button in the Auto takeoff menu goes by the same name there (Rooms in box, Hatch areas, My symbols, Scan lines …)" + (sameName.length ? " — not: " + sameName.join(", ") : ""));
+  const palOnce = await T(() => { const L = zdTakeoff.paletteCmds().map(c => c.t), n = re => L.filter(t => re.test(t)).length;
+    return {trace: n(/^Trace (the whole )?floor\b/), learned: n(/^Learned skills\b/), name: n(/^Name rooms\b/), box: n(/^Rooms in box\b|every room in a window/), hatch: n(/^(Hatch areas|Areas by hatch)\b/), apply: n(/^Apply (learned )?skills\b/), cutfill: n(/^Cut \/ fill\b/), scan: n(/^Scan lines\b|lines read from a scan/), backups: n(/^Backups\b/)}; });
+  ok(Object.values(palOnce).every(v => v === 1), "Ctrl+K lists each of those once, by its ribbon name " + JSON.stringify(palOnce));
+  const renamed = await T(() => ["Measure", "Defaults", "Trace the whole floor — every room, washroom, corridor", "Apply learned skills to the rooms on this page", "Areas by hatch pattern — ceilings / floors", "Name rooms by contents (this page) — Bath"].map(t => (zdTakeoff.keyCmd(t) || {t: "—"}).t.split(" — ")[0]).join(" | "));
+  ok(renamed === "Distance | Material defaults | Trace floor | Apply skills | Hatch areas | Name rooms", "a shortcut saved under a command's old name still runs it (" + renamed + ")");
 
   console.log("My tools saved with the old keys");
   await T(() => localStorage.setItem("zdTakeoffTb", JSON.stringify({mine: ["export/bAdd", "review/typical", "costing/bNewCond", "review/sheetlinks", "costing/validate", "takeoff/draw", "gone/rect"],
@@ -173,6 +187,28 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   await T(() => { localStorage.removeItem("zdTakeoffTb"); zdTakeoff.mineSet(zdTakeoff.MINE_START.slice()); }); await wait(150);
   ok(await T(() => zdTakeoff.MINE_START.includes("file/bAdd") && !zdTakeoff.MINE_START.some(k => k.startsWith("export/")) && zdTakeoff.MINE_START.every(k => zdTakeoff.tbAll().some(x => x.k === k)) && document.querySelectorAll("#mineBox [data-mine]").length === zdTakeoff.MINE_START.length),
     "the owner's starting My tools: the same " + await T(() => zdTakeoff.MINE_START.length) + " tools, in order, all found");
+  const eyes = await T(() => { zdTakeoff.mineSet(zdTakeoff.MINE_START.slice()); const C = [...document.querySelectorAll("#mineBox [data-mine]")];   // (checked at once, before the 0.8 s sync)
+    return {bad: C.filter(c => c.__src && c.classList.contains("on") !== c.__src.classList.contains("on")).map(c => c.dataset.mine), on: C.filter(c => c.classList.contains("vis") && c.classList.contains("on")).length}; });
+  ok(!eyes.bad.length && eyes.on >= 1, "a rebuilt My tools shows each switch as it is at once (" + eyes.on + " eye switches on, none shown hidden by mistake)" + (eyes.bad.length ? " — wrong: " + eyes.bad.join(", ") : ""));
+
+  console.log("a hidden tab, and a group's order saved before the tools moved");
+  await T(() => localStorage.setItem("zdTakeoffTb", JSON.stringify({tabs: ["mine"]})));   // My tools tab unticked, the start-up tab left as My tools
+  await open();
+  ok(await tab() === "takeoff", "with the My tools tab hidden the ribbon opens on Takeoff, not File (" + await tab() + ")");
+  await ribTo("review");
+  await T(() => { const o = JSON.parse(localStorage.getItem("zdTakeoffTb")); o.tabs = ["mine", "review"]; localStorage.setItem("zdTakeoffTb", JSON.stringify(o)); zdTakeoff.mineSet(zdTakeoff.tbPref().mine); }); await wait(120);
+  ok(await tab() === "takeoff", "hiding the tab you are on brings Takeoff forward (" + await tab() + ")");
+  const OLD ={"takeoff/5": ["takeoff/floors", "takeoff/floorbox"], "takeoff/fast": ["takeoff/quick", "takeoff/rbAuto", "takeoff/rbNos"],
+    "markup/0": ["markup/cloud", "markup/note", "markup/arrow", "markup/dimension", "markup/hilite"],   // (Cloud put before Note by the user: kept)
+    "view/2": ["view/bDim", "view/bBg_auto", "view/bBg_black", "view/bBg_white", "view/bBoost", "view/bMono", "view/bPdfBw", "view/bLayers"]};
+  await T(O => localStorage.setItem("zdTakeoffTb", JSON.stringify({order: O})), OLD);
+  await open();
+  const grp = await T(() => { const key = b => b.dataset.tool || b.dataset.mod || b.dataset.rv || b.dataset.px || b.dataset.fn || b.id;
+    const g = (p, id) => { const G = [...document.querySelectorAll(`#tools .rpanel[data-rp="${p}"] .rg`)].find((x, i) => (x.dataset.g || "") === id) || [...document.querySelectorAll(`#tools .rpanel[data-rp="${p}"] .rg`)][+id]; return [...G.querySelector(".rgb").children].map(key).join(" "); };
+    return {setup: g("takeoff", "5"), fast: g("takeoff", "fast"), ann: g("markup", "0"), view: [...document.querySelector('#tools .rpanel[data-rp="view"] [data-px="bLw"]').closest(".rgb").children].map(key).join(" ")}; });
+  ok(grp.setup === "cal floors floorbox typical" && grp.fast === "quick bNewCond rbAuto rbNos", "an order saved before the move: Scale first in Setup, New condition after Quick items (" + grp.setup + " | " + grp.fast + ")");
+  ok(grp.ann === "cloud note mk_text mk_callout arrow dimension hilite" && /bBoost bLw bMono/.test(grp.view), "…the user's own order kept, each new tool beside the one it follows (" + grp.ann + " | Line weights: " + grp.view + ")");
+  await T(() => { localStorage.removeItem("zdTakeoffTb"); }); await open();
   ok(await T(() => { const o = zdTakeoff.setPages().find(p => p.id === "general").rows.find(r => r.n === "Ribbon tab when the app opens").o.map(x => x[0]); return o.includes("file") && o.includes("auto") && !o.includes("export"); }), "Settings › start-up tab offers File and Auto (not Export)");
   await page.click("#bCustTb"); await wait(250);
   ok(await T(() => ["file", "auto"].every(t => document.querySelector(`#dlgB [data-tbtab="${t}"]`)) && !!document.querySelector('#dlgB [data-tbk="takeoff/typical"]') && !document.querySelector('#dlgB [data-tbk="review/typical"]')), "Customize lists the File and Auto tabs and Typical under Takeoff");
@@ -191,8 +227,13 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
     await T(l => zdTakeoff.setSave({look: l}), look); await wait(250);
     const r = await T(() => { const vis = e => e.offsetParent !== null && e.getBoundingClientRect().width > 0;
       const tabs = [...document.querySelectorAll("#tools .rtab")].filter(vis).map(e => e.getBoundingClientRect()), tops = [...document.querySelectorAll("#topTools .tool, #snapLbl")].filter(vis).map(e => e.getBoundingClientRect());
-      const all = tabs.concat(tops); return {n: tabs.length, spread: Math.round(Math.max(...all.map(b => b.top + b.height / 2)) - Math.min(...all.map(b => b.top + b.height / 2))), h: Math.round(document.querySelector(".rtabs").getBoundingClientRect().height)}; });
+      const all = tabs.concat(tops); const probe = document.createElement("i"); probe.style.background = "var(--blue)"; document.body.appendChild(probe); const blue = getComputedStyle(probe).backgroundColor; probe.remove();
+      const ft = document.querySelector('#tools .rtab[data-rtab="file"]');
+      return {n: tabs.length, spread: Math.round(Math.max(...all.map(b => b.top + b.height / 2)) - Math.min(...all.map(b => b.top + b.height / 2))), h: Math.round(document.querySelector(".rtabs").getBoundingClientRect().height),
+        hdr: Math.round(document.querySelector("header").getBoundingClientRect().height), inbox: !!document.querySelector("#bChat .tl") && document.querySelector("#bChat .tl").offsetParent !== null, fileBg: getComputedStyle(ft).backgroundColor, blue}; });
     ok(r.n === 10 && r.spread <= 6 && r.h <= 44, look + ": the ten tabs and the top strip on one line (" + r.h + " px high)");
+    ok(r.inbox && (look !== "pro" || r.hdr < 60), look + ": Inbox keeps its name in the top bar" + (look === "pro" ? ", still one row" : " (two rows in this look, as before)") + " (" + r.hdr + " px high)");
+    if (look === "classic") ok(r.fileBg === r.blue, "classic: the File tab in Classic's own blue, the ribbon's accent there (" + r.fileBg + ")");
     if (look === "pro") await shot("tabs-1366");
   }
   await T(() => zdTakeoff.setSave({look: "pro"})); await wait(200);
@@ -218,9 +259,13 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   await page.click('#tools [data-px="bExportAll"]'); await wait(300);
   ok(await T(() => document.getElementById("dlgBack").classList.contains("on")), "Export all projects opens its window");
   await T(() => document.getElementById("dlgCancel").click()); await wait(150);
+  const mine0 = await T(() => zdTakeoff.tbPref().mine.slice());
+  await T(m => zdTakeoff.mineSet(m.concat(["file/backups"])), mine0); await wait(60);
   await T(() => document.documentElement.classList.add("zd-team")); await wait(60);
   ok(await T(() => ["backups", "recover"].every(f => document.querySelector(`#tools [data-fn="${f}"]`).offsetParent === null)), "the team view hides Backups and Recover");
+  ok(await T(() => { const c = document.querySelector('#mineBox [data-mine="file/backups"]'); return !!c && c.hasAttribute("data-bak") && getComputedStyle(c).display === "none"; }), "…and their copy in My tools");
   await T(() => document.documentElement.classList.remove("zd-team"));
+  await T(m => zdTakeoff.mineSet(m), mine0); await wait(60);
 
   console.log("View ▾ = the View tab's switches");
   await ribTo("view"); await page.click("#bView"); await wait(150);

@@ -1186,8 +1186,9 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 /* the ribbon in workflow order (File, My tools, Takeoff, Auto, Modify, Markup, Review, Costing, Material, View): one name, one icon and
    one home per command. Layout and the File tab only — the looks' colours stay as they are */
 /* the File tab: filled with the look's accent, white text, as Office's File tab */
-html[data-look] .rtab[data-rtab="file"]{background:var(--purple);background-image:none;color:#fff;border-radius:6px 6px 0 0;margin-right:4px;box-shadow:none}
-html[data-look] .rtab[data-rtab="file"]:hover{background:var(--accent-h,#3a2d73);color:#fff;box-shadow:none}
+html[data-look] .rtab[data-rtab="file"]{--file-tab:var(--accent,var(--blue));background:var(--file-tab);background-image:none;color:#fff;border-radius:6px 6px 0 0;margin-right:4px;box-shadow:none}
+html[data-look="classic"] .rtab[data-rtab="file"]{--file-tab:var(--blue)}   /* (Classic's ribbon accent is its blue: the active tab's line, the tiles that are on) */
+html[data-look] .rtab[data-rtab="file"]:hover{background:color-mix(in srgb,var(--file-tab) 84%,#000);color:#fff;box-shadow:none}
 html[data-look] .rtab[data-rtab="file"].on{color:#fff;box-shadow:inset 0 -3px 0 rgba(255,255,255,.7)}
 html[data-look] .rtab[data-rtab="file"]:focus-visible{outline:2px solid #fde68a;outline-offset:-3px}
 .rtab[data-rtab="auto"],.rpanel[data-rp="auto"],#mineBox [data-mine^="auto/"]{--cat:var(--c-auto);--tile:var(--t-auto);--soft:var(--s-auto)}
@@ -1252,7 +1253,9 @@ header > .btn,header .projpill > .btn,#bChat{display:inline-flex;align-items:cen
 header .edmode .btn{display:inline-flex;align-items:center;gap:3px}
 header .edmode .btn > svg.ic{width:14px;height:14px}
 #bAddM{padding-left:5px;padding-right:5px}
-@media (max-width:1700px){header .edmode .btn > svg.ic,#bChat .tl{display:none}}   /* a narrower screen: the mode switch by its words, Inbox by its icon (the name in the tooltip) */
+@media (max-width:1700px){header .edmode .btn > svg.ic{display:none}}   /* a narrower screen: the mode switch by its words */
+@media (max-width:1100px){#bChat .tl{display:none}}   /* Inbox / Feedback keep their name on a laptop (the friends' way to the owner); a narrow window: the icon, the name in the tooltip */
+#teamWho > svg.ic{width:16px;height:16px;vertical-align:-3px;margin-right:2px}
 @media (max-width:1600px){header #bClaude .tl{display:none}}   /* (the top bar stays one row in Professional: the icons are a little wider than the old symbols) */
 @media (max-width:860px){header :is(#bNewTop,#bAdd) .tl{display:none}}   /* a phone: New and PDF / CAD by their icons, so the top bar keeps its four rows */
 html[data-look="pro"] header .findw #findIn{min-width:0}   /* the search box shrinks with its place, never under the PDF / AutoCAD switch */
@@ -1364,7 +1367,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
         <div class="rg" data-g="fast"><div class="rgb">
           <button class="tool tlg" data-fn="quick" title="Quick items — your common QS items in one gallery (floor tile, plaster, 9&quot; wall, block work, slab, doors…): a click makes the condition, or takes the one already in the project, and starts its tool; H / T are asked only where the item needs them. Tick several to add a whole trade"><svg class="ic"><use href="#i-gallery"/></svg><span class="tl">Quick items</span></button>
           <button class="tool" data-px="bNewCond" title="New condition — then set its BOQ code, Rate Analysis code and assemblies in Edit"><svg class="ic"><use href="#i-plusc"/></svg><span class="tl">New condition</span></button>
-          <button class="tool" id="rbAuto" aria-haspopup="menu" title="Auto takeoff — the free agents and fast tools in one menu: Full takeoff, Rooms, Rooms in a window, Trace the whole floor, Apartment, Walls, Block masonry, Doors / windows, Finishes, Name rooms, Check (each also on the Auto tab)"><svg class="ic"><use href="#i-wand"/></svg><span class="tl">Auto takeoff</span> <svg class="ic ch"><use href="#i-chev"/></svg></button>
+          <button class="tool" id="rbAuto" aria-haspopup="menu" title="Auto takeoff — the free agents and fast tools in one menu: Full takeoff, Rooms, Rooms in box, Trace floor, Apartment, Walls, Beams, Slabs, Block masonry, Doors / windows, Finishes, Name rooms, Check takeoff (each also on the Auto tab)"><svg class="ic"><use href="#i-wand"/></svg><span class="tl">Auto takeoff</span> <svg class="ic ch"><use href="#i-chev"/></svg></button>
           <button class="tool" id="rbNos" aria-haspopup="menu" title="Nos for each new measurement — ×2, ×3 … for typical rooms, units or floors measured once (counts stay one each). While drawing, type *3 and Enter for one shape. Set back to ×1 when done"><svg class="ic"><use href="#i-hash"/></svg><span class="tl">Nos ×1</span> <svg class="ic ch"><use href="#i-chev"/></svg></button>
         </div><div class="rgl">Fast takeoff</div></div>
         <div class="rg" data-g="0"><div class="rgb">
@@ -1376,7 +1379,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
         </div><div class="rgl">Measure</div></div>
         <div class="rg" data-g="1"><div class="rgb">
           <button class="tool" data-tool="auto" title="Auto area (Dynamic fill) — click inside a room; its area is traced from the walls (W)"><svg class="ic"><use href="#i-auto"/></svg><span class="tl">Auto area</span> <kbd>W</kbd></button>
-          <button class="tool" data-fn="autowin" title="Rooms in box — box part of the plan (a window): every closed room inside it is traced at once, Auto area for many rooms (the Auto takeoff menu's Rooms in a window)"><svg class="ic"><use href="#i-rooms"/></svg><span class="tl">Rooms in box</span></button>
+          <button class="tool" data-fn="autowin" title="Rooms in box — box part of the plan (a window): every closed room inside it is traced at once, Auto area for many rooms (also in the Auto takeoff menu)"><svg class="ic"><use href="#i-rooms"/></svg><span class="tl">Rooms in box</span></button>
           <button class="tool" data-tool="fence" title="Fence — draw a line across an opening where Auto area leaks; it counts as a wall for Auto area"><svg class="ic"><use href="#i-fence"/></svg><span class="tl">Fence</span></button>
           <button class="tool tsm" id="bAutoSet" title="Auto area settings: door gap, furniture, wall lines"><svg class="ic"><use href="#i-cog"/></svg></button>
           <button class="tool" data-fn="hatchsplit" title="Hatch areas — ceilings / floors grouped by the hatch pattern drawn inside them, each pattern its own condition"><svg class="ic"><use href="#i-hatchsplit"/></svg><span class="tl">Hatch areas</span></button>
@@ -1405,7 +1408,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
         <div class="rg" data-g="run"><div class="rgb">
           <button class="tool" data-fn="fulltakeoff" title="Full takeoff (free, no API key): rooms, walls, doors / windows and finishes in one run — this page, every page of the PDF or the whole project; one Ctrl+Z takes it back"><svg class="ic"><use href="#i-bolt"/></svg><span class="tl">Full takeoff</span></button>
           <button class="tool" data-fn="rooms" title="Rooms (free, instant): every room named on this page traced and checked against its written size"><svg class="ic"><use href="#i-roomsag"/></svg><span class="tl">Rooms</span></button>
-          <button class="tool" data-fn="tracefloor" title="Trace the whole floor — every room, washroom, corridor, threshold and wall run from the drawing's wall layers (a CAD PDF, or the AutoCAD plan on screen)"><svg class="ic"><use href="#i-trace"/></svg><span class="tl">Trace floor</span></button>
+          <button class="tool" data-fn="tracefloor" title="Trace floor — the whole floor: every room, washroom, corridor, threshold and wall run from the drawing's wall layers (a CAD PDF, or the AutoCAD plan on screen)"><svg class="ic"><use href="#i-trace"/></svg><span class="tl">Trace floor</span></button>
           <button class="tool" data-fn="apartment" title="Apartment (free): every room of one apartment by its number, e.g. 107, with the apartment total"><svg class="ic"><use href="#i-apartment"/></svg><span class="tl">Apartment</span></button>
         </div><div class="rgl">Run</div></div>
         <div class="rg" data-g="struct"><div class="rgb">
@@ -1420,7 +1423,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
           <button class="tool" data-fn="namerooms" title="Name rooms by contents (this page): Bath, Kitchen, Stair, Lift / Shaft, Balcony, Store — from the fittings and lines in each outline"><svg class="ic"><use href="#i-nameroom"/></svg><span class="tl">Name rooms</span></button>
         </div><div class="rgl">Openings &amp; finishes</div></div>
         <div class="rg" data-g="team"><div class="rgb">
-          <button class="tool" data-fn="learnapply" title="Apply learned skills — what your team takes off with each room, put on the rooms of this page"><svg class="ic"><use href="#i-skillapply"/></svg><span class="tl">Apply skills</span></button>
+          <button class="tool" data-fn="learnapply" title="Apply skills — the learned skills: what your team takes off with each room, put on the rooms of this page"><svg class="ic"><use href="#i-skillapply"/></svg><span class="tl">Apply skills</span></button>
           <button class="tool" data-fn="learned" title="Learned skills — how your team takes off, learned from your own takeoffs: see, edit, share"><svg class="ic"><use href="#i-skills"/></svg><span class="tl">Learned skills</span></button>
         </div><div class="rgl">Team method</div></div>
         <div class="rg" data-g="read"><div class="rgb">
@@ -1429,7 +1432,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
           <button class="tool" data-fn="details" title="Drawing details — this page's rooms, sizes, tags and levels read from its text, with tasks to do"><svg class="ic"><use href="#i-details"/></svg><span class="tl">Drawing details</span></button>
         </div><div class="rgl">Read</div></div>
         <div class="rg" data-g="check"><div class="rgb">
-          <button class="tool" data-fn="checktakeoff" title="Check the takeoff (free): rooms not measured, areas measured twice, double counts, tags not counted, counts against the schedule — each with Show / Fix"><svg class="ic"><use href="#i-inspect"/></svg><span class="tl">Check takeoff</span></button>
+          <button class="tool" data-fn="checktakeoff" title="Check takeoff (free): rooms not measured, areas measured twice, double counts, tags not counted, counts against the schedule — each with Show / Fix"><svg class="ic"><use href="#i-inspect"/></svg><span class="tl">Check takeoff</span></button>
         </div><div class="rgl">Check</div></div>
         <div class="rg" data-g="ask"><div class="rgb">
           <button class="tool" data-fn="askagent" title="Takeoff agent — ask it in words to read the drawing and measure (e.g. measure every bedroom); opens its panel"><svg class="ic"><use href="#i-agent"/></svg><span class="tl">Takeoff agent</span></button>
@@ -1788,6 +1791,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
       <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13.5 5.5 5h13l2.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/></symbol>
       <symbol id="i-feedback" viewBox="0 0 24 24"><path d="M4.5 4h15A1.5 1.5 0 0 1 21 5.5v10a1.5 1.5 0 0 1-1.5 1.5H12l-5 4v-4H4.5A1.5 1.5 0 0 1 3 15.5v-10A1.5 1.5 0 0 1 4.5 4z"/><path d="M7.5 9h9M7.5 12.5h6"/></symbol>
       <symbol id="i-modepdf" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><rect x="3" y="12" width="13" height="6.5" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.2c.9-3.7 3.8-5.9 7.2-5.9s6.3 2.2 7.2 5.9"/></symbol>
       <symbol id="i-modecad" viewBox="0 0 24 24"><path d="M4 20V4.5L19.5 20z"/><path d="M8 16v-3.5l3.5 3.5z"/><path d="M4 8h2M4 12h2"/></symbol>
     </defs></svg>
     <div class="cbar" id="cbar">
@@ -1906,7 +1910,7 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-02a"></script>
+<script type="module" src="takeoff.js?v=2026-12-02k"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with

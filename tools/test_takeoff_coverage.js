@@ -212,10 +212,10 @@ const P5 = sheet(0, 0);
   // the palette command: labels cleared (or Room n) are named again in one step
   const nr = await T(() => { const Z = zdTakeoff, S = Z.S, its = Z.P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.kind === "shape" && i.id !== "UR3");
     its.forEach(i => { i.label = /Kitchen/.test(i.label) ? "" : /Bath/.test(i.label) ? "Room 12" : i.label; }); const u0 = S.undo.length; const r = Z.nameRooms();
-    return {r, undo: S.undo.length - u0, labels: its.map(i => i.label).sort(), cmd: Z.paletteCmds().some(c => /name rooms by contents/i.test(c.t))}; });
+    return {r, undo: S.undo.length - u0, labels: its.map(i => i.label).sort(), cmd: Z.paletteCmds().filter(c => /^name rooms\b/i.test(c.t)).length === 1}; });
   ok(nr.labels.includes("Kitchen 1") && nr.labels.includes("Bath 1") && nr.undo === 1, "Name rooms by contents: the cleared kitchen and the bath called Room 12 named again, one undo step (" + nr.labels.join(", ") + ")");
   ok(nr.labels.filter(l => /^Room [45]$/.test(l)).length === 2, "rooms already Room n keep their numbers");
-  ok(nr.cmd, "the palette has “Name rooms by contents (this page)”");
+  ok(nr.cmd, "the palette has “Name rooms” (the Auto tab's button), once");
 
   ok(errors.length === 0, "no console or page errors" + (errors.length ? " — " + errors.slice(0, 5).join(" | ") : ""));
   await browser.close();

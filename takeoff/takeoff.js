@@ -10628,7 +10628,8 @@ function tbFind(k, all){ all = all || tbAll(); return all.find(x => x.k === k) |
 function mineBuild(){
   const box = $("mineBox"), L = tbPref().mine || [], all = tbAll(); box.innerHTML = "";
   L.forEach(k => { const src = tbFind(k, all); if (!src) return;
-    const c = document.createElement("button"); c.className = "tool" + (src.b.classList.contains("vis") ? " vis" : ""); c.dataset.mine = k; c.title = src.b.title + " — right-click to take it out, or use Customize → My tools"; c.innerHTML = src.b.innerHTML; c.__src = src.b;
+    const c = document.createElement("button"); c.className = "tool" + (src.b.classList.contains("vis") ? " vis" : "") + (src.b.classList.contains("on") ? " on" : ""); c.dataset.mine = k; c.title = src.b.title + " — right-click to take it out, or use Customize → My tools"; c.innerHTML = src.b.innerHTML; c.__src = src.b;
+    if (src.b.hasAttribute("data-bak")) c.setAttribute("data-bak", "");   // (Backups / Recover: the team view hides the copy too)
     c.addEventListener("click", () => { S.ribHold = true; try { src.b.click(); } finally { S.ribHold = false; } setTimeout(syncMine, 60); });   // a tool picked from My tools keeps My tools open
     c.addEventListener("contextmenu", e => { e.preventDefault(); mineRemove(k); });
     box.appendChild(c); });
@@ -10640,7 +10641,8 @@ function tbApply(){
   const o = tbPref(), off = new Set(o.off || []), tabsOff = new Set(o.tabs || []), ord = o.order || {};
   tbGroups().forEach(G => {   // original order remembered once, so Reset can put it back; then the saved order is applied inside each group
     if (!G.box.__orig) G.box.__orig = [...G.box.children];
-    const want = ord[G.id] || [], by = new Map(G.box.__orig.map(b => [G.panel + "/" + tbKey(b), b])), seq = want.map(k => by.get(k)).filter(Boolean).concat(G.box.__orig.filter(b => !want.includes(G.panel + "/" + tbKey(b))));
+    const want = ord[G.id] || [], by = new Map(G.box.__orig.map(b => [G.panel + "/" + tbKey(b), b])), seq = [...new Set(want.map(k => by.get(k)).filter(Boolean))];
+    G.box.__orig.forEach((b, i) => { if (seq.includes(b)) return; let j = i - 1; while (j >= 0 && !seq.includes(G.box.__orig[j])) j--; seq.splice(j >= 0 ? seq.indexOf(G.box.__orig[j]) + 1 : 0, 0, b); });   // a tool the saved order does not know (new, or moved into this group) goes back beside the tool it follows in the original order, not to the end
     seq.forEach(b => G.box.appendChild(b));
   });
   document.querySelectorAll("#tools .rrow .tool").forEach(b => { const pn = b.closest("[data-rp]"); b.style.display = pn && off.has(pn.dataset.rp + "/" + tbKey(b)) ? "none" : ""; });
@@ -10650,7 +10652,7 @@ function tbApply(){
   const rs = document.querySelector("#topTools .rsel"); if (rs) rs.style.display = [...rs.querySelectorAll(".tool")].some(b => b.style.display !== "none") ? "" : "none";
   mineBuild();
   document.querySelectorAll("#tools .rg:not(#mineHint)").forEach(g => { const vis = [...g.querySelectorAll(".tool")].some(b => b.style.display !== "none"); g.style.display = vis ? "" : "none"; });
-  const cur = document.querySelector("#tools .rtab.on"); if (cur && cur.style.display === "none") { const f = [...document.querySelectorAll("#tools .rtab")].find(b => b.style.display !== "none"); if (f) ribShow(f.dataset.rtab); }
+  const cur = document.querySelector("#tools .rtab.on"); if (cur && cur.style.display === "none") { const V = [...document.querySelectorAll("#tools .rtab")].filter(b => b.style.display !== "none"), f = V.find(b => b.dataset.rtab === "takeoff") || V.find(b => b.dataset.rtab !== "file") || V[0]; if (f) ribShow(f.dataset.rtab); }   // the tab shown is hidden: Takeoff, not File (the first tab)
 }
 async function tbDialog(){
   const o = tbPref(), off = new Set(o.off || []), tabsOff = new Set(o.tabs || []), W = wsPref();
@@ -10663,7 +10665,7 @@ async function tbDialog(){
   const body = `<p class="small">Tick what you want on the toolbar and use ▲ ▼ to change the order inside a group. Nothing is deleted — the shortcuts and Ctrl+K still reach every tool.</p>
     <label class="pk"><input type="checkbox" id="tbIcons"${W.tb === "icons" ? " checked" : ""}> Icons only (no labels)</label>
     <div id="tbList" style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin-top:6px"><div class="tbmine"><b style="color:var(--navy)">&#9733; My tools</b> <span class="small">— add any tool from any tab to your own tab; ✕ takes it out again. You can also drag a tool straight onto the My tools tab.</span><div id="tbMine">${(o.mine || []).map(k => mineRow(k)).join("")}</div>
-      <select id="tbAdd" style="margin:6px 0 2px 22px"><option value="">+ Add a tool…</option>${tbAll().map(x => `<option value="${esc(x.k)}">${esc(x.k.split("/")[0])} › ${esc(tbName(x.b))}</option>`).join("")}</select></div>
+      <select id="tbAdd" style="margin:6px 0 2px 22px"><option value="">+ Add a tool…</option>${tbAll().filter(x => !(TEAM && x.b.hasAttribute("data-bak"))).map(x => `<option value="${esc(x.k)}">${esc(x.k.split("/")[0])} › ${esc(tbName(x.b))}</option>`).join("")}</select></div>
       <div class="tbmine" style="border-style:solid;margin-top:8px"><b style="color:var(--navy)">Top bar</b> <span class="small">— tick the buttons shown on the top bar (Delete, Select, Ortho …); untick to take one off. Customize itself always stays.</span><div>${topEls.map(topRow).join("")}</div></div>` +
     tabs.map(t => `<div style="margin:8px 0"><label class="pk" style="font-weight:700!important;color:var(--navy)!important"><input type="checkbox" data-tbtab="${t.dataset.rtab}"${tabsOff.has(t.dataset.rtab) ? "" : " checked"}> ${esc(t.textContent)} tab</label>` +
       GR.filter(G => G.panel === t.dataset.rtab).map(G => `<div class="tbgrp" data-tbg="${G.id}"><div class="small" style="margin:4px 0 0 22px">${esc(G.label)}</div>${[...G.box.children].map(b => row(G, b)).join("")}</div>`).join("") + "</div>").join("") + `</div>
@@ -10868,16 +10870,16 @@ function autoMenu(){
   const r = ribAnchor("rbAuto").getBoundingClientRect(), pg = !!S.page, ag = k => () => AUTO_RUN[k]();
   ctxShow([{h: "Auto takeoff", s: "free — no API key · one Ctrl+Z takes each run back" + (S.learnNew ? " · 🧠 " + S.learnNew + " new thing" + (S.learnNew === 1 ? "" : "s") + " learned (Learned skills)" : "")},
     {t: "Full takeoff — rooms, walls, doors / windows, finishes…", fn: ag("fulltakeoff")},
-    {t: "Rooms — every named room on this page", fn: ag("rooms"), dis: !pg}, {t: "Rooms in a window — box part of the plan", fn: autoWindowUI, dis: !pg},
-    {t: "Trace the whole floor — from the drawing's wall layers", fn: ag("tracefloor"), dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("apartment"), dis: !pg}, {sep: 1},
+    {t: "Rooms — every named room on this page", fn: ag("rooms"), dis: !pg}, {t: "Rooms in box — box part of the plan (a window)", fn: autoWindowUI, dis: !pg},
+    {t: "Trace floor — the whole floor from the drawing's wall layers", fn: ag("tracefloor"), dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("apartment"), dis: !pg}, {sep: 1},
     {t: "Walls — from their two face lines…", fn: ag("walls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("beams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("slabs"), dis: !pg || !$("agSlabs")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("blocks"), dis: !pg || !$("agBlock")},
     {t: "Doors / windows — tags and schedules…", fn: ag("doorswin"), dis: !pg}, {t: "Finishes — plaster, paint, skirting, ceiling per room…", fn: ag("finishes"), dis: !pg},
-    {t: "Name rooms by contents (this page)", fn: ag("namerooms"), dis: !pg}, {t: "Ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply learned skills — what your team takes off with each room", fn: ag("learnapply"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: ag("learned")}, {t: "Count my symbols — WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {sep: 1},
-    {t: "Earthworks: spot levels — click in, or read those written…", fn: () => levelsMenu(), dis: !pg}, {t: "Earthworks: cut / fill from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
-    {t: "Read the drawing (OCR) — words and lines of a scan or photo…", fn: ag("ocr"), dis: !P.proj || !P.proj.files.length},
-    {t: (S.vecShow && S.vecShow.on ? "✓ " : "") + "Show the lines read from the scan", fn: ag("scanlines"), dis: !pg || !(S.geo[S.key] && S.geo[S.key].vec)}, {sep: 1},
-    {t: "Check the takeoff — rooms missed, counted twice…", fn: ag("checktakeoff")}, {t: "Drawing details — rooms, sizes, tags, levels", fn: ag("details"), dis: !pg},
-    {t: "Ask the Takeoff agent…", fn: ag("askagent")}], r.left, r.bottom + 4);
+    {t: "Name rooms by contents (this page)", fn: ag("namerooms"), dis: !pg}, {t: "Hatch areas — ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply skills — what your team takes off with each room", fn: ag("learnapply"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: ag("learned")}, {t: "My symbols — count the WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {sep: 1},
+    {t: "Spot levels — earthworks: click in, or read those written…", fn: () => levelsMenu(), dis: !pg}, {t: "Cut / fill — earthworks from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
+    {t: "Read (OCR) — the words and lines of a scan or photo…", fn: ag("ocr"), dis: !P.proj || !P.proj.files.length},
+    {t: (S.vecShow && S.vecShow.on ? "✓ " : "") + "Scan lines — show the lines read from the scan", fn: ag("scanlines"), dis: !pg || !(S.geo[S.key] && S.geo[S.key].vec)}, {sep: 1},
+    {t: "Check takeoff — rooms missed, counted twice…", fn: ag("checktakeoff")}, {t: "Drawing details — rooms, sizes, tags, levels", fn: ag("details"), dis: !pg},
+    {t: "Takeoff agent — ask it in words…", fn: ag("askagent")}], r.left, r.bottom + 4);
 }
 async function autoWindowUI(){
   const w = await pickWindow("Auto area: click one corner of the area to scan, then the opposite corner"); if (!w) return;
@@ -10946,7 +10948,12 @@ function keyCombo(e){   // "Ctrl+Alt+L", "F3", "Ctrl+Shift+1" — "" for a modif
   return [e.ctrlKey || e.metaKey ? "Ctrl" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : "", n].filter(Boolean).join("+");
 }
 const keyOk = k => /^F([1-9]|1[0-2])$/.test(String(k).split("+").pop()) || /^(Ctrl|Alt)\+./.test(String(k));
-function keyCmd(t){ const L = paletteCmds(), t0 = String(t || "").split(" — ")[0]; return L.find(c => c.t === t) || L.find(c => c.t.split(" — ")[0] === t0) || null; }
+/* a shortcut saved by the name a command had before (Measure is Distance now, Material's Defaults is Material defaults; the palette's own
+   entries that copied a ribbon button go by the button's name) still runs it */
+const KEY_RENAMED = {"Measure": "Distance", "Defaults": "Material defaults", "Trace the whole floor": "Trace floor", "Auto area: every room in a window…": "Rooms in box", "Apply learned skills to the rooms on this page": "Apply skills",
+  "Areas by hatch pattern": "Hatch areas", "Name rooms by contents (this page)": "Name rooms", "Cut / fill from spot levels (earthworks)": "Cut / fill", "Show / hide the lines read from a scan": "Scan lines", "Backups of this project": "Backups"};
+function keyCmd(t){ const L = paletteCmds(); t = String(t || ""); let t0 = t.split(" — ")[0]; const n = KEY_RENAMED[t] || KEY_RENAMED[t0]; if (n && !L.some(c => c.t === t)) { t = n; t0 = n; }
+  return L.find(c => c.t === t) || L.find(c => c.t.split(" — ")[0] === t0) || null; }
 function settingsInit(){
   setApply(); $("snapOn").checked = setPref().snapStart !== false;
   document.addEventListener("keydown", e => {
@@ -11587,13 +11594,13 @@ function teamInit(){   // the team view: who is signed in, and Sign out (the pag
     const s = document.createElement("span"); s.id = "teamWho"; s.className = "small"; s.style.cssText = "white-space:nowrap;margin-left:6px";
     if (document.documentElement.hasAttribute("data-zd-guest")) {   // the login is switched off for now: in as a guest, counted
       s.title = "Open to everyone for now — no login needed. Each visit is counted (device and place) so the owner sees how many use the takeoff.";
-      s.innerHTML = `&#128100; Guest <button class="btn sm" id="bSignIn" title="Sign in with your team login — for the Feedback chat under your name">Sign in</button>`;
+      s.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Guest <button class="btn sm" id="bSignIn" title="Sign in with your team login — for the Feedback chat under your name">Sign in</button>`;
       $("bExport").after(s); $("bSignIn").onclick = async () => { try { await flushSave(); } catch (e) {} if (window.zdTeamSignIn) window.zdTeamSignIn(); };
       let told = "1"; try { told = localStorage.getItem("zd-guest-told") || ""; localStorage.setItem("zd-guest-told", "1"); } catch (e) {}
       if (!told) setTimeout(() => toast("Open to everyone for now — no login needed. Visits are counted (device and place) for the owner.", 7000), 1500);
       return;
     }
-    s.innerHTML = `&#128100; ${esc(n || "owner")} <button class="btn sm" id="bSignOut" title="Sign out — this computer forgets the login and the page asks for a username and password again; the login can then be used on another computer">Sign out</button>`;
+    s.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>${esc(n || "owner")} <button class="btn sm" id="bSignOut" title="Sign out — this computer forgets the login and the page asks for a username and password again; the login can then be used on another computer">Sign out</button>`;
     $("bExport").after(s); $("bSignOut").onclick = async () => { try { await flushSave(); } catch (e) {} try { if (window.zdTeamSignOut) await window.zdTeamSignOut(); } catch (e) {} location.reload(); }; };
   show(); window.addEventListener("zd-signed-in", show);
 }
@@ -11689,7 +11696,7 @@ function ribbonInit(){
     document.querySelectorAll("#viewPop [data-vpx]").forEach(b => { const t = $(b.dataset.vpx); b.classList.toggle("on", !!t && t.classList.contains("on")); });   // the View ▾ copies of the View tab's own switches
     const sl = document.querySelector('#tools [data-fn="scanlines"]'); if (sl) sl.classList.toggle("on", !!(S.vecShow && S.vecShow.on && S.vecShow.key === S.key)); };
   document.querySelectorAll("#viewPop [data-vpx]").forEach(b => b.addEventListener("click", () => { const t = $(b.dataset.vpx); if (t && !t.disabled) t.click(); syncPx(); }));
-  syncPx(); setInterval(() => { syncPx(); syncMine(); }, 800);
+  syncPx(); syncMine(); setInterval(() => { syncPx(); syncMine(); }, 800);
   $("propsHead").addEventListener("click", () => $("propsBox").classList.toggle("min"));
   /* left panel: filter and type tabs of the condition list */
   $("pageStrip").addEventListener("click", e => { const t = e.target.closest("[data-pg]"); if (!t) return; const [f, p2] = t.dataset.pg.split("|"); gotoPage(f, +p2); });
@@ -13597,14 +13604,14 @@ function paletteCmds(){
   const L = [], seen = new Set();
   const add = (t, run, g, k) => { t = palClean(t); if (!t || seen.has(g + "|" + t)) return; seen.add(g + "|" + t); L.push({t, run, g, k: k || ""}); };
   const btn = (b, g) => {
-    if (b.disabled || b.closest("#dlgBack,#pal,#ctx")) return;
+    if (b.disabled || b.closest("#dlgBack,#pal,#ctx") || (TEAM && b.hasAttribute("data-bak"))) return;   // (the team view has no Backups / Recover)
     const k = [...b.querySelectorAll("kbd")].map(x => x.textContent).join("+"), c = b.cloneNode(true); c.querySelectorAll("kbd,.vdot").forEach(x => x.remove());
     let t = palClean(c.textContent); const ti = palClean((b.title || "").split(/ — | \(|: /)[0]);
     if (t.length < 3) t = ti; else if (ti && ti.toLowerCase() !== t.toLowerCase() && ti.length < 50 && !ti.toLowerCase().includes(t.toLowerCase())) t = t + " — " + ti;
     add(t, () => b.click(), g, k);
   };
   if (!P.proj) {
-    add("New project", () => $("bNewProj").click(), "Project"); add("Import project (.json or .zdtakeoff)", () => $("impIn").click(), "Project"); add("Export projects (.zdtakeoff) — every project with its PDFs, to another computer", exportAllDialog, "Project"); add("Recover a deleted project (from its backups)", recoverDialog, "Project"); add("Full screen", fullScreen, "View");
+    add("New project", () => $("bNewProj").click(), "Project"); add("Import project (.json or .zdtakeoff)", () => $("impIn").click(), "Project"); add("Export projects (.zdtakeoff) — every project with its PDFs, to another computer", exportAllDialog, "Project"); if (!TEAM) add("Recover a deleted project (from its backups)", recoverDialog, "Project"); add("Full screen", fullScreen, "View");
     add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,");
     return L;
   }
@@ -13617,13 +13624,10 @@ function paletteCmds(){
   add("Markups list — filter, statuses, replies, summaries (Alt+L)", () => mlToggle(true), "View");
   add("Next unchecked measurement", nextUnchecked, "Check");
   if (S.page) add((S.unmOn ? "Hide" : "Show") + " what is not measured yet — the spaces inside the walls no area covers, shaded red", () => unmToggle(), "Check");
-  if (S.page) add("Name rooms by contents (this page) — Bath, Kitchen, Stair, Lift/Shaft, Balcony, Store from the lines in each (by layer)", nameRooms, "Modify");
   add("Combine the selected areas into one (union) — merge them, small gaps between them filled", () => combineAreas(), "Modify");
-  if (S.page) add("Trace the whole floor — every room, washroom, corridor, threshold and wall run from the drawing's wall layers (a CAD PDF, or the AutoCAD plan on screen)", traceFloorUI, "Tool");
-  if (S.page) add("Auto area: every room in a window…", autoWindowUI, "Tool");
-  add("Learned skills — how your team takes off (the agent learns it from your takeoffs)", () => learnDialog(), "Tool"); if (S.page) add("Apply learned skills to the rooms on this page", () => learnApply("page"), "Tool");
-  if (S.page) { add("Areas by hatch pattern — ceilings / floors grouped by the pattern drawn inside them", () => hatchSplitDialog(), "Tool"); add("Spot levels — click in, or read the levels written on the drawing (earthworks)", levelsPlace, "Tool");
-    add("Spot levels — read those written on this page", levelsRead, "Tool"); add("Spot levels on this page — edit, delete, unit", levelsList, "Tool"); add("Cut / fill from spot levels (earthworks)", () => cutFillDialog(), "Tool"); }
+  /* (Name rooms, Trace floor, Rooms in box, Learned skills, Apply skills, Hatch areas, Cut / fill, Scan lines and Backups come from their ribbon buttons above, one entry each) */
+  if (S.page) { add("Spot levels — click in, or read the levels written on the drawing (earthworks)", levelsPlace, "Tool");
+    add("Spot levels — read those written on this page", levelsRead, "Tool"); add("Spot levels on this page — edit, delete, unit", levelsList, "Tool"); }
   add("Check before export (errors and warnings)", exportMenu, "Check");
   add("Excel measurement sheet", exportExcel, "Export"); add("CSV", exportCsv, "Export");
   if (S.page) add("DXF (AutoCAD) — this page's takeoff as drawing layers", exportDxf, "Export");
@@ -13633,7 +13637,7 @@ function paletteCmds(){
   add("All project sheets (.pdf)", () => exportPdf(true, "ui"), "Export"); add("Project (.json) — measurements only", exportJson, "Export");
   add("Project + PDFs (.zdtakeoff) — to move to another computer", exportBundle, "Export"); add("All projects + PDFs (.zdtakeoff) — every project, to another computer", exportAllDialog, "Export");
   if (S.page && !cadMeta(S.fileId)) { add("Bluebeam: import this PDF's markups — measurements become conditions", () => bbImport(S.fileId), "Page");
-    const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View"); } if (!TEAM) add("Backups of this project", () => backupsDialog(), "Project"); add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
+    const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View"); } add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
   if (S.page) add("Plot / print — a window, the view or the page, at a scale", plotDialog, "Export", "Ctrl+P");
   if (S.page && cadMeta(S.fileId)) add("AutoCAD quantities — lengths, areas and blocks from the drawing", () => cadQtyDialog(), "Page");
   add("Background: black, as AutoCAD's model space", () => setBg("black"), "View"); add("Background: white", () => setBg("white"), "View"); add("Background: auto — black for AutoCAD drawings, white for PDFs", () => setBg("auto"), "View");
@@ -13651,7 +13655,7 @@ function paletteCmds(){
   add("Export the pages with takeoff as one PDF…", () => exportPagesDialog({scope: "tk", fmt: "pdf"}), "Export"); add("Export pages as PNG images (high resolution)…", () => exportPagesDialog({fmt: "png"}), "Export");
   add("Takeoff report — print or save as PDF", reportPrint, "Export"); add("Report… — rows by condition, page or floor, your columns, totals — Excel or CSV", reportDialog, "Export");
   add("Import PDFs — choose pages, version set…", () => $("impPdfIn").click(), "Project"); add("Add a folder of PDFs…", () => $("dirIn").click(), "Project"); add("Add photos / scans as pages (JPG, PNG)…", () => $("imgIn").click(), "Project");
-  add("Sheet info from the title blocks (AI read)…", () => autoSheetDialog(), "Page"); add("Read scanned drawings — OCR: words and lines (walls, beams, columns)…", () => ocrDialog(), "Page"); add("Show / hide the lines read from a scan", () => vecToggle(), "View");
+  add("Sheet info from the title blocks (AI read)…", () => autoSheetDialog(), "Page"); add("Read scanned drawings — OCR: words and lines (walls, beams, columns)…", () => ocrDialog(), "Page");
   add("Pages panel — search, filter, pin and tick pages", () => wsLayout("pages"), "View");
   [["takeoff", "Workspace: takeoff (all panels)"], ["focus", "Workspace: drawing only"], ["pages", "Workspace: pages + drawing"], ["check", "Workspace: pages + measurement sheet"]].forEach(([l, t]) => add(t, () => wsLayout(l), "View"));
   add("Toolbar: icons only / icons and names", () => wsSet({tb: wsPref().tb === "icons" ? "full" : "icons"}), "View"); add("Minimap on / off", () => wsSet({mini: !wsPref().mini}), "View"); add("Full screen", fullScreen, "View");
