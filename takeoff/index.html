@@ -148,7 +148,7 @@ body.tbicons #tools .tool .tl,body.tbicons header > .btn .tl{display:none}body.t
 #bAdd{border-top-right-radius:0;border-bottom-right-radius:0}#bAddM{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:-8px;padding:3px 6px}
 table.sh.bill td:first-child{width:52%}
 table.sh tr.ch2 td{background:#f7f9fc;font-weight:600;border-top:1px solid var(--line)}
-table.asm{width:100%;border-collapse:collapse;font-size:11.5px}table.asm th{font-size:9.5px;text-align:left;color:var(--muted);padding:3px}table.asm td{padding:2px}table.asm input{width:100%;min-width:0;padding:4px 5px;font-size:11.5px}
+table.asm{width:100%;border-collapse:collapse;font-size:11.5px}table.asm th{font-size:9.5px;text-align:left;color:var(--muted);padding:3px}table.asm td{padding:2px}table.asm input{width:100%;min-width:0;padding:4px 5px;font-size:11.5px}table.asm input.asmnote{margin-top:2px;padding:2px 5px;font-size:10.5px;color:var(--muted)}
 .dlg:has(table.asm){width:min(980px,100%)}
 .dlg:has(.wide){width:min(860px,100%)}
 .pk{display:flex!important;gap:6px;align-items:center;padding:3px 0;text-transform:none!important;letter-spacing:0!important;font-size:12px!important;font-weight:400!important;color:var(--txt)!important}.pk input{width:auto}
@@ -1382,6 +1382,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
         <div class="rg"><div class="rgb">
           <button class="tool" data-fn="matset" title="Material setup — every condition's material, mix, wall / bed thickness, mortar joint, block / brick / tile size and waste in one table"><svg class="ic"><use href="#i-sliders"/></svg><span class="tl">Material setup</span></button>
           <button class="tool" data-fn="matdef" title="Material defaults of this project — mortar joint (3/8&quot;) and wall thickness of brick and block, tile joint, waste and bed, paint coats"><svg class="ic"><use href="#i-cog"/></svg><span class="tl">Defaults</span></button>
+          <button class="tool" data-fn="matsteel" title="Steel factors of this project — kg of reinforcement per cft of concrete by element (raft 3.0, columns 6.5, slab &amp; beams 4.5 …), read live by the RCC assemblies; reset to the owner&#39;s standard"><svg class="ic"><use href="#i-hash"/></svg><span class="tl">Steel factors</span></button>
         </div><div class="rgl">Set up</div></div>
         <div class="rg"><div class="rgb">
           <button class="tool" data-fn="matxls" title="Materials workbook (Excel): Summary with cost, By type, By floor, By page, By measurement, By condition, and the Basis of every figure"><svg class="ic"><use href="#i-export"/></svg><span class="tl">Excel</span></button>
@@ -1701,7 +1702,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-02f1"></script>
+<script type="module" src="takeoff.js?v=2026-12-02f2"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
