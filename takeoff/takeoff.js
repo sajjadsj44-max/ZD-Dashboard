@@ -7472,12 +7472,17 @@ async function renderInk(page, sc, fid){
   await sliced(page.render({...lay(fid || S.fileId), canvasContext: ctx, viewport: vp})).promise;
   return {m: inkOf(ctx, W, H), W, H};
 }
-function matchInk(I, W, H, T, tw, th, thr){
-  const Id = dil1(I, W, H), Td = dil1(T, tw, th), tp = [], tdp = [];
+function inkPrep(ink){   // the page ink's 1 px growth and its integral image: worked out once a page, for every variant looked for on it
+  if (!ink.Id) { const I = ink.m, W = ink.W, H = ink.H, S2 = new Int32Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += I[y * W + x]; S2[(y + 1) * (W + 1) + x + 1] = S2[y * (W + 1) + x + 1] + row; } }
+    ink.Id = dil1(I, W, H); ink.S2 = S2; }
+  return ink;
+}
+function matchInk(I, W, H, T, tw, th, thr, pre){   // pre: inkPrep() of the page (worked out here when not given)
+  const Td = dil1(T, tw, th), tp = [], tdp = [];
   for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { if (T[y * tw + x]) tp.push(y * W + x); if (Td[y * tw + x]) tdp.push(y * W + x); }
   const nT = tp.length; if (nT < 6) return [];
-  const S2 = new Int32Array((W + 1) * (H + 1));   // integral image of the page ink
-  for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += I[y * W + x]; S2[(y + 1) * (W + 1) + x + 1] = S2[y * (W + 1) + x + 1] + row; } }
+  const {Id, S2} = pre && pre.Id ? pre : inkPrep({m: I, W, H});   // the page ink grown 1 px, and its integral image
   const out = [], need = Math.ceil(thr * nT);
   for (let y = 0; y + th <= H; y++) for (let x = 0; x + tw <= W; x++) {
     const nI = S2[(y + th) * (W + 1) + x + tw] - S2[y * (W + 1) + x + tw] - S2[(y + th) * (W + 1) + x] + S2[y * (W + 1) + x];
@@ -7565,13 +7570,18 @@ async function findSimilar(rect){
   const c0 = cond(S.cond); if (!c0 || c0.type !== "count") { setTool("count"); }
   const c = cond(S.cond);
   const nPdf = P.proj.files.length;
-  const v = await ask("Find similar — " + esc(c.name), `<p>Every symbol that looks like the one you boxed is found and shown to you first — untick any wrong ones, and only the ticked ones are counted into <b>${esc(c.name)}</b>.</p>
+  const pr = ask("Find similar — " + esc(c.name), `<p>Every symbol that looks like the one you boxed is found and shown to you first — untick any wrong ones, and only the ticked ones are counted into <b>${esc(c.name)}</b>.</p>
     <div class="grid" style="margin-top:10px"><div class="fg"><label>Search</label><select id="vsWhere">${areaOf() ? '<option value="cur" selected>Inside the takeoff area (boxed)</option>' : ""}<option value="area"${areaOf() ? "" : " selected"}>An area of this page — box it next</option><option value="page">This whole page</option><option value="pdf">Every page of this PDF</option>${nPdf > 1 ? `<option value="all">Every PDF of the project (${nPdf})</option>` : ""}</select></div>
     <div class="fg"><label>Match</label><select id="vsThr"><option value="0.9">Strict (90%)</option><option value="0.82" selected>Normal (82%)</option><option value="0.72">Loose (72%)</option></select></div>
     <div class="fg w2"><label><input type="checkbox" id="vsRot" style="width:auto" checked> Also find it turned 90°, 180°, 270°</label></div>
+    <div class="fg w2"><label title="The symbol flipped as in a mirror — a WC, door or wash basin drawn the other hand — and, with turned ticked, flipped and turned: 8 ways in all, a symmetric symbol fewer (never counted twice)"><input type="checkbox" id="vsMir" style="width:auto" checked> Also find it mirrored (left- / right-hand)</label></div>
+    <div class="fg w2"><label title="A symbol drawn in the drawing's legend, a schedule table, the notes or the title block is not one on the plan: it is left out — and listed apart in the next step, to tick back"><input type="checkbox" id="vsZone" style="width:auto"${zoneSkipOn() ? " checked" : ""}> Skip legends, schedules, notes and the title block</label></div>
     <div class="fg w2"><label title="Kept in this browser at its real size (from the page scale) as “${esc(c.name)}”: My symbols then counts it — with every other symbol kept — on any drawing in one go"><input type="checkbox" id="vsKeep" style="width:auto"> Keep it in <b>My symbols</b> as “${esc(c.name)}” — to count it on other drawings</label></div></div>`, "Find",
-    () => ({where: $("vsWhere").value, thr: +$("vsThr").value, rot: $("vsRot").checked, keep: $("vsKeep").checked}));
+    () => ({where: $("vsWhere").value, thr: +$("vsThr").value, rot: $("vsRot").checked, mir: $("vsMir").checked, zone: $("vsZone").checked, keep: $("vsKeep").checked}));
+  { let own = false; $("vsMir").onchange = () => { own = true; }; $("vsRot").onchange = () => { if (!own) $("vsMir").checked = $("vsRot").checked; }; }   // mirrored goes with turned until it is set on its own
+  const v = await pr;
   if (!v) { setTool("count"); return; }
+  if (v.zone !== zoneSkipOn()) zoneSkipOn(v.zone);
   let area = null;
   if (v.where === "cur") area = areaOf();
   else if (v.where === "area") { area = await boxArea(); if (!area) { setTool("count"); return toast("Search cancelled"); } }
@@ -7590,7 +7600,7 @@ async function findSimilar(rect){
     const tw = bx1 - bx0 + 1, th = by1 - by0 + 1, T0 = new Uint8Array(tw * th);
     for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) T0[y * tw + x] = here.m[(by0 + y) * here.W + bx0 + x];
     if (v.keep) { if (curScale()) { symKeep(c.name, T0, tw, th, sc, curScale()); toast("“" + c.name + "” kept in My symbols", 2200); } else toast("Not kept in My symbols: set this page's scale first (K) — a symbol is kept at its real size", 4500); }
-    const vars = [{m: T0, w: tw, h: th}]; if (v.rot) for (let r = 0; r < 3; r++) vars.push(rot90(vars[r].m, vars[r].w, vars[r].h));
+    const vars = symVariants({m: T0, w: tw, h: th}, v.rot, v.mir);
     const files = v.where === "all" ? P.proj.files : P.proj.files.filter(f => f.id === fid0);
     const pages = []; files.forEach(f => { if (v.where === "page") pages.push({f, pn: pn0}); else for (let i = 1; i <= f.pages; i++) pages.push({f, pn: i}); });
     for (let k = 0; k < pages.length; k++) {
@@ -7603,15 +7613,12 @@ async function findSimilar(rect){
         if (!cur) await loadLayers(f.id);
         ink = cur ? here : await renderInk(pg, sc, f.id);
       } catch (e) { skipped.push(f.name.replace(/\.pdf$/i, "") + " p." + pn + " (" + (e.message || e) + ")"); continue; }
-      let hits = [];
-      vars.forEach(t => { hits = hits.concat(matchInk(ink.m, ink.W, ink.H, t.m, t.w, t.h, v.thr).map(q => Object.assign(q, {r: Math.max(t.w, t.h)}))); });
-      hits.sort((a, b) => b.F - a.F);
-      const keep = [];
-      hits.forEach(q => { if (!keep.some(k2 => Math.hypot(k2.x - q.x, k2.y - q.y) < 0.6 * Math.max(k2.r, q.r))) keep.push(q); });
+      const keep = await findVariants(ink, vars, v.thr), Z = v.zone && keep.length ? await pageZones(keyOf(f.id, pn)) : [];
       const it = P.proj.items.find(i => i.cond === c.id && i.file === f.id && i.page === pn && i.kind === "shape"), near = Math.max(4, longSym * 0.5);
       keep.forEach(q => { const pt = [q.x / sc, q.y / sc]; if (it && it.pts.some(p2 => dist(p2, pt) < near)) return;   // already counted
         if (area && !inArea(area, pt)) return;   // outside the takeoff area
-        cands.push({f, pn, pt, F: q.F, img: inkThumb(ink, q.x, q.y, q.r)}); });
+        const z = zoneAt(Z, pt);   // in the legend, a schedule, the notes or the title block: listed apart, unticked
+        cands.push({f, pn, pt, F: q.F, v: q.v, zone: z ? z.kind : "", img: inkThumb(ink, q.x, q.y, q.r)}); });
     }
   } catch (e) { busy(""); toast("Search failed: " + (e.message || e), 5000); setTool("count"); return; }
   busy("");
@@ -7640,21 +7647,30 @@ function inkThumb(ink, cx, cy, r){
 }
 /* the found symbols, weakest match first, each ticked; a page can be ticked / unticked at once; resolves to the ticked ones or null */
 function reviewMatches(c, cands, thr, skipped){
-  const groups = []; cands.forEach((m, i) => { m.i = i; let g = groups.find(x => x.f === m.f && x.pn === m.pn); if (!g) groups.push(g = {f: m.f, pn: m.pn, L: []}); g.L.push(m); });
+  const groups = [], zs = []; cands.forEach((m, i) => { m.i = i; if (m.zone) { zs.push(m); return; } let g = groups.find(x => x.f === m.f && x.pn === m.pn); if (!g) groups.push(g = {f: m.f, pn: m.pn, L: []}); g.L.push(m); });
   groups.forEach(g => g.L.sort((a, b) => a.F - b.F));
-  const weak = m => m.F < thr + 0.05, shown = 400;
+  const weak = m => m.F < thr + 0.05, shown = 400, nN = cands.length - zs.length;
   let n = 0;
-  const body = `<p>${cands.length} possible match${cands.length > 1 ? "es" : ""} on ${groups.length} page${groups.length > 1 ? "s" : ""} for <b>${esc(c.name)}</b> — weakest first, the doubtful ones framed in amber. Untick the wrong ones; only the ticked ones are counted.</p>
+  /* a match's picture: its %, and under it how it was found (turned / mirrored) and, for one left out, where it is */
+  const pic = (m, attr, on, edge) => `<label title="${Math.round(m.F * 100)}% match${m.v ? " — " + VAR_NAME[m.v] : ""}${m.zone ? " — in " + ZONE_NAME[m.zone] : ""}" style="display:flex;flex-direction:column;align-items:center;border:2px solid ${edge};border-radius:5px;padding:2px;cursor:pointer;font-size:10px;background:#fff"><img src="${m.img}" width="44" height="44" style="image-rendering:pixelated;display:block"><span><input type="checkbox"${on ? " checked" : ""} ${attr} style="width:auto;margin:0 2px 0 0">${Math.round(m.F * 100)}%</span>${m.v ? `<span style="font-size:9px;line-height:1.1;color:#6b4f00;text-align:center;max-width:62px">${esc(VAR_NAME[m.v])}</span>` : ""}${m.zone ? `<span style="font-size:9px;line-height:1.1;color:#8a5a00">${esc(m.zone)}</span>` : ""}</label>`;
+  const zg = []; zs.forEach(m => { let g = zg.find(x => x.f === m.f && x.pn === m.pn); if (!g) zg.push(g = {f: m.f, pn: m.pn, L: []}); g.L.push(m); });
+  let nz = 0;
+  const zHtml = zs.length ? `<div class="rvz"${nN ? " hidden" : ""} style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)"><div class="small" style="margin-bottom:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span style="flex:1">Left out — found in a legend, a schedule, the notes or the title block. Tick any that is a real symbol on the plan: it is counted too.</span><button class="btn sm" data-rvza="1">Tick them all</button></div>${zg.map(g => `<div style="margin-bottom:6px"><div style="font-weight:700;font-size:12px">${esc(g.f.name.replace(/\.pdf$/i, ""))} — p.${g.pn} <span class="small" style="font-weight:400">(${g.L.length} left out)</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${g.L.map(m => (nz++ < 200) ? pic(m, `data-rvx="${m.i}"`, false, "#c9b38a") : `<input type="checkbox" data-rvx="${m.i}" hidden>`).join("")}</div></div>`).join("")}</div>` : "";
+  const body = `<p>${nN ? `${nN} possible match${nN > 1 ? "es" : ""} on ${groups.length} page${groups.length > 1 ? "s" : ""} for <b>${esc(c.name)}</b> — weakest first, the doubtful ones framed in amber${cands.some(m => m.v && !m.zone) ? "; one found turned or mirrored says so under it" : ""}. Untick the wrong ones; only the ticked ones are counted.` : `No match for <b>${esc(c.name)}</b> outside the legend, schedules, notes and title block.`}</p>
+    ${zs.length ? `<p class="small" id="rvZn" style="margin-top:4px;color:#8a5a00;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span><b>${zs.length} left out</b> — ${esc(zoneSay(zs))}</span><button class="btn sm" data-rvz="1">${nN ? "Show them" : "Hide them"}</button></p>` : ""}
     <div style="display:flex;gap:6px;margin:8px 0"><button class="btn sm" data-rv="all">Tick all</button><button class="btn sm" data-rv="none">Untick all</button><button class="btn sm" data-rv="weak">Untick the doubtful</button><span class="small" id="rvN" style="align-self:center"></span></div>
     <div class="rvl" style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px">${groups.map(g => `<div style="margin-bottom:8px"><label style="font-weight:700;font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" checked data-rvg="${g.L[0].i}" style="width:auto"> ${esc(g.f.name.replace(/\.pdf$/i, ""))} — p.${g.pn} <span class="small" style="font-weight:400">(${g.L.length})</span></label>
-      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${g.L.map(m => (n++ < shown) ? `<label title="${Math.round(m.F * 100)}% match" style="display:flex;flex-direction:column;align-items:center;border:2px solid ${weak(m) ? "var(--amber)" : "var(--line)"};border-radius:5px;padding:2px;cursor:pointer;font-size:10px;background:#fff"><img src="${m.img}" width="44" height="44" style="image-rendering:pixelated;display:block"><span><input type="checkbox" checked data-rvm="${m.i}" data-g="${g.L[0].i}" style="width:auto;margin:0 2px 0 0">${Math.round(m.F * 100)}%</span></label>` : `<input type="checkbox" checked data-rvm="${m.i}" data-g="${g.L[0].i}" hidden>`).join("")}</div></div>`).join("")}
-      ${n > shown ? `<p class="small">${n - shown} more not pictured (ticked) — tick / untick them with their page.</p>` : ""}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${g.L.map(m => (n++ < shown) ? pic(m, `data-rvm="${m.i}" data-g="${g.L[0].i}"`, true, weak(m) ? "var(--amber)" : "var(--line)") : `<input type="checkbox" checked data-rvm="${m.i}" data-g="${g.L[0].i}" hidden>`).join("")}</div></div>`).join("")}
+      ${n > shown ? `<p class="small">${n - shown} more not pictured (ticked) — tick / untick them with their page.</p>` : ""}${zHtml}</div>
     ${skipped.length ? `<p class="small" style="margin-top:6px;color:#8a5a00">Not searched: ${esc(skipped.slice(0, 5).join(" · "))}${skipped.length > 5 ? " · …" : ""}</p>` : ""}`;
-  const p = ask("Check the matches — " + c.name, body, "Count ticked", () => cands.filter(m => { const b = $("dlgB").querySelector(`[data-rvm="${m.i}"]`); return b && b.checked; }));
+  const p = ask("Check the matches — " + c.name, body, "Count ticked", () => cands.filter(m => { const b = $("dlgB").querySelector(m.zone ? `[data-rvx="${m.i}"]` : `[data-rvm="${m.i}"]`); return b && b.checked; }));
   const B = $("dlgB"), boxes = () => [...B.querySelectorAll("[data-rvm]")];
-  const upd = () => { const k = boxes().filter(x => x.checked).length, n2 = $("rvN"); if (!n2) return; n2.textContent = k + " of " + cands.length + " ticked"; if ($("dlgOk")) $("dlgOk").textContent = "Count " + k; };
+  const upd = () => { const k = [...B.querySelectorAll("[data-rvm],[data-rvx]")].filter(x => x.checked).length, n2 = $("rvN"); if (!n2) return; n2.textContent = k + " of " + cands.length + " ticked"; if ($("dlgOk")) $("dlgOk").textContent = "Count " + k; };
   B.querySelector(".rvl").addEventListener("change", e => { const g = e.target.dataset.rvg; if (g != null) boxes().filter(x => x.dataset.g === g).forEach(x => { x.checked = e.target.checked; }); upd(); });   // (on this list, not the dialog's body: a listener there outlived the dialog and broke the next ones)
   B.querySelectorAll("[data-rv]").forEach(b => b.onclick = () => { const w = b.dataset.rv; boxes().forEach(x => { if (w === "all") x.checked = true; else if (w === "none") x.checked = false; else if (weak(cands[+x.dataset.rvm])) x.checked = false; }); upd(); });
+  const zb = B.querySelector("[data-rvz]"); if (zb) zb.onclick = () => { const d = B.querySelector(".rvz"); d.hidden = !d.hidden; zb.textContent = d.hidden ? "Show them" : "Hide them"; if (!d.hidden) d.scrollIntoView({block: "nearest"}); };
+  const za = B.querySelector("[data-rvza]"); if (za) za.onclick = () => { B.querySelectorAll("[data-rvx]").forEach(x => { x.checked = true; }); upd(); };
   upd(); return p;
 }
 /* My symbols (PlanSwift's Auto Count, carried from one drawing to the next): a symbol boxed for Find similar can be kept — its ink
@@ -7688,9 +7704,12 @@ async function symCountDialog(){
       <button class="btn sm" data-syren="${i}" title="Rename it (the count condition it fills goes by this name)">Rename</button><button class="btn sm dng" data-sydel="${i}" title="Forget this symbol">Delete</button></div>`).join("")}</div>
     <div class="grid" style="margin-top:10px"><div class="fg"><label>Search</label><select id="syWhere">${S.page ? '<option value="page">This page</option><option value="pdf" selected>Every page of this PDF</option>' : ""}${nPdf > 1 || !S.page ? `<option value="all">Every PDF of the project (${nPdf})</option>` : ""}</select></div>
     <div class="fg"><label>Match</label><select id="syThr"><option value="0.9">Strict (90%)</option><option value="0.82" selected>Normal (82%)</option><option value="0.72">Loose (72%)</option></select></div>
-    <div class="fg w2"><label><input type="checkbox" id="syRot" style="width:auto" checked> Also find them turned 90°, 180°, 270°</label></div></div>
+    <div class="fg w2"><label><input type="checkbox" id="syRot" style="width:auto" checked> Also find them turned 90°, 180°, 270°</label></div>
+    <div class="fg w2"><label title="Each symbol flipped as in a mirror (drawn the other hand) — and flipped and turned, with turned ticked"><input type="checkbox" id="syMir" style="width:auto" checked> Also find them mirrored (left- / right-hand)</label></div>
+    <div class="fg w2"><label title="A symbol in the drawing's legend, a schedule, the notes or the title block is not one on the plan: left out, and listed apart to tick back"><input type="checkbox" id="syZone" style="width:auto"${zoneSkipOn() ? " checked" : ""}> Skip legends, schedules, notes and the title block</label></div></div>
     <p class="small">Pages with no scale are passed over (a symbol is kept at its real size, so the page scale is needed to find it). Kept in this browser — Settings › Backup &amp; reset carries them to another computer.</p>`;
-  const pr = ask("My symbols — count them all", body, "Count", () => { const pick = [...document.querySelectorAll("#dlgB [data-syck]:checked")].map(x => L[+x.dataset.syck]); return pick.length ? {pick, where: $("syWhere").value, thr: +$("syThr").value, rot: $("syRot").checked} : "Tick a symbol to look for"; });
+  const pr = ask("My symbols — count them all", body, "Count", () => { const pick = [...document.querySelectorAll("#dlgB [data-syck]:checked")].map(x => L[+x.dataset.syck]); return pick.length ? {pick, where: $("syWhere").value, thr: +$("syThr").value, rot: $("syRot").checked, mir: $("syMir").checked, zone: $("syZone").checked} : "Tick a symbol to look for"; });
+  { let own = false; $("syMir").onchange = () => { own = true; }; $("syRot").onchange = () => { if (!own) $("syMir").checked = $("syRot").checked; }; }   // mirrored goes with turned until it is set on its own
   $("dlgB").querySelectorAll("[data-syren],[data-sydel]").forEach(b => b.onclick = async () => {   // (this list closes; the question asked; the list again)
     const s = L[+(b.dataset.syren || b.dataset.sydel)]; if (ask.cur) ask.cur(null);
     if (b.dataset.sydel != null) { const ok = await ask("Forget “" + s.name + "”?", "<p>The symbol is removed from My symbols. What it counted stays.</p>", "Delete"); if (ok) symSaveAll(symList().filter(x => x.id !== s.id)); }
@@ -7699,9 +7718,11 @@ async function symCountDialog(){
     symCountDialog();
   });
   const v = await pr; if (!v) return;
+  if (v.zone !== zoneSkipOn()) zoneSkipOn(v.zone);
   return symCount(v.pick, v);
 }
-async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf | all, thr, rot} -> {counted: {name: n}, skipped}
+async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf | all, thr, rot, mir (default: as rot), zone (default: the setting)} -> {counted: {name: n}, skipped}
+  const mir = o.mir === undefined ? !!o.rot : !!o.mir, zon = o.zone === undefined ? zoneSkipOn() : !!o.zone;
   const fid0 = S.fileId, pn0 = S.pageNo, files = o.where === "all" || !fid0 ? P.proj.files : P.proj.files.filter(f => f.id === fid0), pages = [];
   files.forEach(f => { if (o.where === "page") { if (f.id === fid0) pages.push({f, pn: pn0}); } else for (let i = 1; i <= f.pages; i++) pages.push({f, pn: i}); });
   const found = pick.map(() => []), skipped = [], noScale = [];
@@ -7710,16 +7731,14 @@ async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf
       const key = keyOf(f.id, pn), k = P.proj.scales[key] && P.proj.scales[key].ptPerFt; if (!(k > 0)) { noScale.push(f.name.replace(/\.pdf$/i, "") + " p." + pn); continue; }
       busy("My symbols — page " + (n + 1) + " of " + pages.length + " (" + f.name.replace(/\.pdf$/i, "") + " p." + pn + ")…"); await new Promise(r => setTimeout(r, 10));
       let pg; try { pg = f.id === S.fileId && pn === S.pageNo ? S.page : await (await doc(f.id)).getPage(pn); await loadLayers(f.id); } catch (e) { skipped.push(f.name.replace(/\.pdf$/i, "") + " p." + pn + " (" + (e.message || e) + ")"); continue; }
-      const bv = pg.getViewport({scale: 1}), inks = new Map();   // one rendering per 6 % step of scale, shared by the symbols that need about the same
+      const bv = pg.getViewport({scale: 1}), inks = new Map(); let Z = null;   // one rendering per 6 % step of scale, shared by the symbols that need about the same; the page's zones read when something is found
       for (const [si, s] of pick.entries()) {
         const want = s.w / (s.fw * k), b = Math.round(Math.log(want) / Math.log(1.06)), sc = Math.pow(1.06, b);
         if (Math.max(bv.width, bv.height) * sc > 12000) { skipped.push(f.name.replace(/\.pdf$/i, "") + " p." + pn + " — " + s.name + " (sheet too large at this symbol size)"); continue; }
         if (!inks.has(b)) inks.set(b, await renderInk(pg, sc, f.id));
-        const ink = inks.get(b), T = symResize(symInk(s).m, s.w, s.h, sc / want), vars = [T];
-        if (o.rot) for (let r = 0; r < 3; r++) vars.push(rot90(vars[r].m, vars[r].w, vars[r].h));
-        let hits = []; vars.forEach(t => { hits = hits.concat(matchInk(ink.m, ink.W, ink.H, t.m, t.w, t.h, o.thr).map(q => Object.assign(q, {r: Math.max(t.w, t.h)}))); });
-        hits.sort((a, c) => c.F - a.F); const keep = []; hits.forEach(q => { if (!keep.some(k2 => Math.hypot(k2.x - q.x, k2.y - q.y) < 0.6 * Math.max(k2.r, q.r))) keep.push(q); });
-        keep.forEach(q => found[si].push({f, pn, pt: [q.x / sc, q.y / sc], F: q.F, img: inkThumb(ink, q.x, q.y, q.r), near: Math.max(4, 0.5 * Math.max(s.fw, s.fh) * k)}));
+        const ink = inks.get(b), T = symResize(symInk(s).m, s.w, s.h, sc / want), keep = await findVariants(ink, symVariants(T, o.rot, mir), o.thr);
+        if (keep.length && !Z) Z = zon ? await pageZones(key) : [];
+        keep.forEach(q => { const pt = [q.x / sc, q.y / sc], z = zoneAt(Z, pt); found[si].push({f, pn, pt, F: q.F, v: q.v, zone: z ? z.kind : "", img: inkThumb(ink, q.x, q.y, q.r), near: Math.max(4, 0.5 * Math.max(s.fw, s.fh) * k)}); });
       }
     }
   } catch (e) { busy(""); toast("My symbols: " + (e.message || e), 5000); return null; }
@@ -7746,6 +7765,225 @@ async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf
   const got = Object.entries(counted).filter(([, n]) => n > 0);
   toast(got.length ? "Counted " + got.map(([nm, n]) => n + " × " + nm).join(", ") + (skipped.length ? " · not searched: " + skipped.length : "") : "Nothing counted" + (pick.length ? " — no match for " + (pick.length > 1 ? "the symbols" : "“" + pick[0].name + "”") + (noScale.length === pages.length && pages.length ? " (no page has a scale)" : "") : ""), 6000);
   return {counted, skipped};
+}
+
+/* ------------------------------------------------------------------ mirrored and turned symbols
+   The symbol as boxed, turned 90° / 180° / 270° (rot), mirrored — a WC, door or wash basin drawn the other hand — and mirrored then
+   turned (mir): 8 in all. A variant the same as one before it (a symmetric symbol: a light point, a round column, a WC seen square on)
+   is left out, so nothing is looked for — or counted — twice. v: 0–3 turned v × 90°; 4–7 mirrored, then turned (v − 4) × 90°. */
+const VAR_NAME = ["", "turned 90°", "turned 180°", "turned 270°", "mirrored", "mirrored, turned 90°", "mirrored, turned 180°", "mirrored, turned 270°"];
+function flipH(m, w, h){ const o = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) o[y * w + w - 1 - x] = m[y * w + x]; return {m: o, w, h}; }
+function sameInk(a, b){   // two symbol masks alike to a pixel's give: 97 % of each one's ink on the other's, grown 1 px
+  if (a.w !== b.w || a.h !== b.h) return false;
+  const da = dil1(a.m, a.w, a.h), db = dil1(b.m, b.w, b.h); let na = 0, nb = 0, ma = 0, mb = 0;
+  for (let i = 0; i < a.m.length; i++) { if (a.m[i]) { na++; if (db[i]) ma++; } if (b.m[i]) { nb++; if (da[i]) mb++; } }
+  return na > 0 && nb > 0 && ma >= 0.97 * na && mb >= 0.97 * nb;
+}
+function symVariants(T, rot, mir){   // T: {m, w, h} -> [{m, w, h, v}], the same ones left out
+  const out = [{m: T.m, w: T.w, h: T.h, v: 0}], add = (t, v) => { if (!out.some(o => sameInk(o, t))) out.push({m: t.m, w: t.w, h: t.h, v}); };
+  if (rot) { let t = T; for (let r = 1; r < 4; r++) { t = rot90(t.m, t.w, t.h); add(t, r); } }
+  if (mir) { let t = flipH(T.m, T.w, T.h); add(t, 4); if (rot) for (let r = 1; r < 4; r++) { t = rot90(t.m, t.w, t.h); add(t, 4 + r); } }
+  return out;
+}
+/* every variant looked for on one rendered page -> the best of each overlapping group {x, y, F, r, v} (px). The page gets a turn between
+   variants (8 on a big sheet in one go froze it); the page ink's growth and integral image are worked out once, and let go after. A
+   symbol found as well by an earlier variant about as well keeps that one's name (a near-symmetric WC is not called mirrored). */
+async function findVariants(ink, vars, thr){
+  inkPrep(ink); let hits = [];
+  try {
+    for (const [n, t] of vars.entries()) { if (n) await new Promise(r => setTimeout(r, 0));
+      hits = hits.concat(matchInk(ink.m, ink.W, ink.H, t.m, t.w, t.h, thr, ink).map(q => Object.assign(q, {r: Math.max(t.w, t.h), v: t.v || 0}))); }
+  } finally { ink.Id = null; ink.S2 = null; }
+  hits.sort((a, b) => b.F - a.F || a.v - b.v);
+  const keep = [];
+  hits.forEach(q => { const k2 = keep.find(k => Math.hypot(k.x - q.x, k.y - q.y) < 0.6 * Math.max(k.r, q.r)); if (!k2) keep.push(q); else if (q.v < k2.v && q.F >= k2.F - 0.03) k2.v = q.v; });
+  return keep;
+}
+
+/* ------------------------------------------------------------------ a page's non-drawing zones
+   The legend (a LEGEND / SYMBOLS / KEY heading, the text block under it and its symbol column), schedule tables (the rows tagsOf reads
+   as a schedule, and a SCHEDULE heading with its table), NOTES blocks and the title block (its labels in sheetGuess's title-block band,
+   or the capture areas picked as a title-block template). A symbol, tag or word found there is not one on the plan: Find similar, My
+   symbols, Count all, the tag count and Labels… leave it out — and say so, each one to tick back. Read from the page's own text, once a
+   page: pageZonesAuto(key) -> [{kind: legend | schedule | notes | title, r: [x0, y0, x1, y1] page points, why}]. The counts ask
+   pageZones(), so zones kept or edited by hand can stand in for the read ones later. */
+const ZONE_NAME = {legend: "the legend", schedule: "a schedule", notes: "the notes", title: "the title block"};
+const ZN_LEGEND = /^(?:[A-Z&]+\s+){0,2}(?:LEGENDS?|SYMBOLS?)(?:\s+(?:OF|AND|&)\s+[A-Z]+)?\s*[:.]?$|^KEY(?:\s+TO\s+SYMBOLS)?\s*[:.]?$/i;
+const ZN_NOTES = /^(?:(?:GENERAL|STRUCTURAL|ARCHITECTURAL|ELECTRICAL|PLUMBING|MECHANICAL|IMPORTANT|SPECIAL|CONSTRUCTION|DESIGN|MEP|CIVIL)\s+)?NOTES?\s*(?:[:.\-–]|$)/i;
+const ZN_SCHED = /\bSCHEDULES?\b/i, ZN_REF = /^(?:SEE|REFER|AS\s+PER|PER|FOR)\b/i;
+const ZN_TB = /\b(SHEET\s*(?:NO|NUMBER)|(?:DRAWING|DWG|DRG)\.?\s*(?:NO|NUMBER|TITLE|NAME)|TITLE|SCALE|DATE|DRAWN|CHECKED|APPROVED|DESIGNED|CLIENT|PROJECT|CONSULTANTS?|ARCHITECTS?|REV(?:ISIONS?)?|SIGNATURE|OWNER|CONTRACTOR|JOB\s*NO)\b/i;
+function zonesOf(T, sz, tpl, TG){   // one page's text (sz: its size; tpl: the title-block template when it fits; TG: tagsOf(T)) -> its zones
+  const W = sz[0], H = sz[1], out = [];
+  const L = textLines(T || []).filter(l => l.s && Math.abs(Math.sin(l.r || 0)) < 0.05 && Math.cos(l.r || 0) > 0).map(l => ({s: String(l.s).replace(/\s+/g, " ").trim(), x: l.x, y: l.y, w: l.w || String(l.s).length * (l.h || 6) * 0.55, h: l.h || 6})).filter(l => l.s);
+  if (!L.length && !tpl) return out;
+  const byY = L.slice().sort((a, b) => a.y - b.y || a.x - b.x), hs = L.map(l => l.h).sort((a, b) => a - b), hMed = hs.length ? hs[hs.length >> 1] : 6;
+  const bx = l => [l.x, l.y - l.h, l.x + l.w, l.y + 0.25 * l.h], uni = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+  const pad = (r, a, b, c, d) => [r[0] - a, r[1] - b, r[2] + c, r[3] + d];
+  const isLeg = l => l.s.length <= 40 && !ZN_REF.test(l.s) && !/\bPLAN\b/i.test(l.s) && ZN_LEGEND.test(l.s);
+  const isNote = l => !isLeg(l) && ZN_NOTES.test(l.s);
+  const isSch = l => l.s.length <= 48 && l.s.split(" ").length <= 6 && !ZN_REF.test(l.s) && ZN_SCHED.test(l.s);
+  const isHead = l => isLeg(l) || isNote(l) || isSch(l);
+  /* the block under a heading: lines one under another, each within gap × the text height of the one above, starting in its column */
+  const under = (hd, left, right, gap, max) => {
+    let r = bx(hd), last = hd.y, a = 0, b = byY.length; const lines = [];
+    while (a < b) { const m = (a + b) >> 1; if (byY[m].y <= hd.y) a = m + 1; else b = m; }
+    for (let i = a; i < byY.length; i++) { const l = byY[i]; if (l === hd || l.y <= hd.y + 0.3 * hd.h) continue;
+      if (l.y - last > gap * Math.max(hd.h, l.h) || l.y - hd.y > max * hd.h) break;
+      if (l.x < hd.x - left * hd.h || l.x > hd.x + hd.w + right * hd.h) continue;
+      if (isHead(l)) break;
+      r = uni(r, bx(l)); last = l.y; lines.push(l); }
+    return {r, lines};
+  };
+  L.filter(isLeg).forEach(hd => { const h = hd.h, u = under(hd, 12, 30, 5, 80), x0 = Math.min(hd.x - 2 * h, ...u.lines.map(l => l.x - 6 * h));   // its symbols sit left of their words
+    out.push({kind: "legend", r: pad([Math.min(u.r[0], x0), u.r[1], u.r[2], u.r[3]], 0, h, 2 * h, 2.5 * h), why: hd.s}); });
+  L.filter(isNote).forEach(hd => { const h = hd.h, u = under(hd, 3, 12, 3.2, 200); out.push({kind: "notes", r: pad(u.r, h, h, h, h), why: hd.s}); });
+  /* schedules: the table under a SCHEDULE heading, and the schedule rows tagsOf read (a mark with its size; marks in a column), joined
+     where they touch (rows of one table, a table under its heading) */
+  const sch = L.filter(isSch).map(hd => ({r: under(hd, 40, 60, 4, 150).r, why: hd.s})).concat(((TG && TG.rows) || []).map(r => ({r, why: "schedule rows"})));
+  let tabs = sch;
+  for (let again = true, k = 0; again && k < 12; k++) { again = false; const got = [];   // each box, top down, into the first table it touches (3 × text height across, 5 × down), else a table of its own; again till none joins
+    tabs.slice().sort((a, b) => a.r[1] - b.r[1]).forEach(b => { const a = got.find(t => Math.max(0, t.r[0] - b.r[2], b.r[0] - t.r[2]) <= 3 * hMed && Math.max(0, t.r[1] - b.r[3], b.r[1] - t.r[3]) <= 5 * hMed);
+      if (a) { a.r = uni(a.r, b.r); if (/rows/.test(a.why)) a.why = b.why; again = true; } else got.push({r: b.r.slice(), why: b.why}); });
+    tabs = got; }
+  tabs.forEach(o => out.push({kind: "schedule", r: pad(o.r, 3 * hMed, hMed, hMed, hMed), why: o.why}));
+  /* the title block: two kinds of title-block label or more (one of them not just SCALE / DATE) near each other in the sheet's title-block
+     band, with the values written by them, carried to the sheet's edge when close to it */
+  const band = l => l.x + l.w / 2 > 0.6 * W || l.y > 0.78 * H;
+  const labs = L.filter(l => band(l) && ZN_TB.test(l.s)).map(l => ({l, k: ZN_TB.exec(l.s)[1].toUpperCase().replace(/[^A-Z]/g, "").replace(/(NUMBER|NO)$/, "NO").replace(/S$/, "")}));
+  if (labs.length >= 2) {
+    const D = 0.18 * Math.max(W, H), seen = new Set(); let best = null;
+    labs.forEach((a, i) => { if (seen.has(i)) return; const grp = [i]; seen.add(i);
+      for (let q = 0; q < grp.length; q++) { const p = labs[grp[q]].l; labs.forEach((b, j) => { if (!seen.has(j) && Math.hypot(b.l.x - p.x, b.l.y - p.y) <= D) { seen.add(j); grp.push(j); } }); }
+      const ks = new Set(grp.map(j => labs[j].k));
+      if (ks.size >= 2 && [...ks].some(k => k !== "SCALE" && k !== "DATE") && (!best || grp.length > best.length)) best = grp; });
+    if (best) { const h = Math.max(...best.map(j => labs[j].l.h)); let r = best.map(j => bx(labs[j].l)).reduce(uni); r = pad(r, 4 * h, 3 * h, 4 * h, 3 * h);
+      const r0 = r; L.forEach(l => { const cx = l.x + l.w / 2, cy = l.y - l.h / 2; if (band(l) && cx >= r0[0] && cx <= r0[2] && cy >= r0[1] && cy <= r0[3]) r = uni(r, bx(l)); });   // the values in its cells
+      if (r[2] > 0.8 * W) r[2] = W; if (r[3] > 0.8 * H) r[3] = H;
+      out.push({kind: "title", r: pad(r, h, h, 0, 0), why: "title block"}); }
+  }
+  if (tpl) { let r = null; ["no", "title", "rev", "floor"].forEach(k => { const a = tpl[k]; if (Array.isArray(a) && a.length === 4) { const q = [a[0] * W, a[1] * H, a[2] * W, a[3] * H]; r = r ? uni(r, q) : q; } });
+    if (r) { const m = 0.02 * Math.max(W, H); r = pad(r, m, m, m, m); if (r[2] > 0.75 * W) r[2] = W; if (r[3] > 0.75 * H) r[3] = H; out.push({kind: "title", r, why: "title-block template"}); } }
+  out.forEach(z => { z.r = [Math.max(0, z.r[0]), Math.max(0, z.r[1]), Math.min(W, z.r[2]), Math.min(H, z.r[3])]; });
+  return out;
+}
+const ZONE_C = new Map();
+async function pageZonesAuto(pk){   // page key -> its zones, read from its text (once, while its text, size and the title-block template stay the same)
+  if (!P.proj || !pk) return [];
+  const at = String(pk).lastIndexOf(":"), fid = String(pk).slice(0, at), pn = +String(pk).slice(at + 1);
+  const T = await pageTexts(fid, pn), sz = await pageSize(fid, pn); if (!sz) return [];
+  const t0 = P.proj.tbTpl && Array.isArray(P.proj.tbTpl.size) ? P.proj.tbTpl : null, tpl = t0 && Math.abs(sz[0] / sz[1] - t0.size[0] / t0.size[1]) < 0.03 ? t0 : null;
+  const c = ZONE_C.get(pk); if (c && c.T === T && c.n === T.length && c.tpl === tpl && c.w === sz[0] && c.h === sz[1]) return c.z;
+  let z = []; try { z = zonesOf(T, sz, tpl, tagsOf(T)); } catch (e) { z = []; }
+  ZONE_C.set(pk, {T, n: T.length, tpl, w: sz[0], h: sz[1], z}); return z;
+}
+const pageZones = pk => pageZonesAuto(pk);   // (the one every count asks: zones kept / edited by hand can stand in here)
+const zoneAt = (Z, p) => (Z || []).find(z => p && p[0] >= z.r[0] && p[0] <= z.r[2] && p[1] >= z.r[1] && p[1] <= z.r[3]) || null;
+function zoneSay(L){ const n = {}; (L || []).forEach(o => { const k = o.kind || o.zone; n[k] = (n[k] || 0) + 1; }); return Object.keys(ZONE_NAME).filter(k => n[k]).map(k => n[k] + " in " + ZONE_NAME[k]).join(" · "); }   // [{kind} or {zone}] -> "2 in the legend · 1 in a schedule"
+const ZONE_KEY = "tkZoneSkip";
+function zoneSkipOn(v){ if (v !== undefined) pref(ZONE_KEY, v ? "" : "0"); return pref(ZONE_KEY) !== "0"; }   // Skip legends, schedules, notes and the title block (on unless turned off)
+
+/* ------------------------------------------------------------------ Labels…: the tag-like labels written on the drawings
+   Every short label that looks like a tag — letters and a number (D1, W2, C3, FD-1, EF-02), a tag prefix on its own (SW), or any short
+   word written 3 times or more — read from the PDFs' text over this page, this PDF or the project, and listed by its letters (D*, W*,
+   C*) with its count and pages. Dimensions, room names, levels, grid bubbles and what is in a legend, schedule, notes or title block
+   are left out and said. Each label ticked becomes a count condition of its name with a marker on each place it is written, flagged AI
+   until checked; no BOQ / rate item is linked (the owner's rule). Prefixes of your own (EF, FCU, SP…) are kept in this browser beside
+   the door / window / ventilator ones (TAG_PFX). */
+const TAG_PFX_KEY = "zdTakeoffTagPfx";
+function tagPfxUser(v){   // your own tag prefixes (letters, up to 5), kept in this browser; v (text or a list) saves them
+  if (v !== undefined) { const L = [...new Set((Array.isArray(v) ? v : String(v || "").split(/[\s,;/]+/)).map(s => String(s).toUpperCase().replace(/[^A-Z]/g, "")).filter(s => s.length >= 1 && s.length <= 5))]; pref(TAG_PFX_KEY, L.join(",")); }
+  return (pref(TAG_PFX_KEY) || "").split(",").filter(s => /^[A-Z]{1,5}$/.test(s));
+}
+const LBL_STOP = new Set(("UP DN DOWN TO OF THE AND OR FOR IN ON AT BY NO NOS MM CM FT M EL LVL TYP SIM SEE REF OPEN ABOVE BELOW NEW OLD EXT INT MAX MIN DIA CL FROM WITH ALL ONLY AS IS BE IT NOT PLAN SCALE DATE NOTE SHEET TITLE REV MAIN WALL SLAB BEAM LINE TOP BTM BOT FIN FFL FL NGL TOS BOS SSL TOC TOB VOID DUCT AREA SIZE TYPE MARK QTY X N S E W GF FF SF TF LG UG RCC PCC").split(" "));
+function lblWord(raw, known, user){   // one word written on a drawing -> a label {k, pfx, fam, gen}, {drop: why}, {single}, or null (not a label)
+  const s0 = String(raw || "").toUpperCase(), g0 = tagParse(s0); if (g0) return {k: g0.k, pfx: g0.pfx, fam: g0.fam};
+  const s = s0.replace(/^[(\[{"“‘]+/, "").replace(/[)\]},;:."”!?]+$/, ""); if (!s) return null;
+  const g = tagParse(s); if (g) return {k: g.k, pfx: g.pfx, fam: g.fam};
+  if (/^[+±]\s*\d/.test(s) || /^(F\.?F\.?L|EL\.?|LVL|NGL|TOS|BOS|SSL|TOC|TOB)$/.test(s)) return {drop: "level"};
+  if (/\d\s*['’′"”″]/.test(s0) || /^\d+(\.\d+)?(MM|CM|M|FT|IN)$/.test(s)) return {drop: "dim"};   // (9" loses its inch mark to the trimming: looked for on the word as written)
+  if (!/\d/.test(s) && ROOM_RX.test(s)) return {drop: "room"};
+  const fam = p => { const f = tagFam(p); return f !== "Tags" ? f : user.includes(p) ? "Your prefixes" : "Labels"; };
+  const m = /^([A-Z]{1,5})[-./]?0*(\d{1,3})([A-Z]?)(['’′]{0,2})$/.exec(s);
+  if (m) { const kn = known.has(m[1]); if ((m[1].length > 4 && !kn) || s.length > (kn ? 8 : 6)) return null;
+    return {k: m[1] + m[2] + m[3] + "'".repeat(m[4].length), pfx: m[1], fam: fam(m[1])}; }
+  if (/^[A-Z]{2,4}$/.test(s) && !LBL_STOP.has(s) || (/^[A-Z]{5}$/.test(s) && user.includes(s))) return {k: s, pfx: s, fam: fam(s), gen: !known.has(s)};   // a word: kept when it is a tag prefix, else when written 3 times or more
+  if (/^[A-Z]$/.test(s)) return LBL_STOP.has(s) ? null : {single: s};
+  if (/^\d{1,2}$/.test(s)) return {single: s, num: true};
+  return null;
+}
+async function labelsScan(scope, o){   // -> {fams: [{k, pfx, fam, n, pages: {page: n}, at: [{f, i, p}]}], left: [{k, pfx, fam, f, i, p, kind}], drop: {dim, room, level, grid}, nSched}
+  o = o || {};
+  const zon = typeof o.zones === "boolean" ? o.zones : zoneSkipOn(), user = tagPfxUser(), known = new Set(TAG_ALL.filter(p => p.length <= 3).concat(user));
+  const pages = scope === "page" ? [{f: P.proj.files.find(x => x.id === S.fileId), i: S.pageNo}] : allPages().filter(p => scope === "all" || p.f.id === S.fileId);
+  const occ = [], left = [], drop = {dim: 0, room: 0, level: 0, grid: 0}, SIZE_G = new RegExp(SIZE_RX.source, "g"); let nSched = 0;
+  try {
+    for (const [n, pg] of pages.entries()) { if (!pg.f) continue;
+      if (pages.length > 1) { busy("Reading labels — page " + (n + 1) + " of " + pages.length + "…"); await new Promise(r => setTimeout(r, 0)); }
+      const key = keyOf(pg.f.id, pg.i), T = await pageTexts(pg.f.id, pg.i), Z = zon ? await pageZones(key) : [], TG = tagsOf(T), here = [], singles = [];
+      nSched += TG.inSched;   // tags in schedule rows: tagsOf leaves them out of the plan
+      Object.entries(TG.plan).forEach(([k, pts]) => { const g = tagParse(k); pts.forEach(p => here.push({k, pfx: g ? g.pfx : (/^[A-Z]+/.exec(k) || [k])[0], fam: g ? g.fam : "Tags", p})); });
+      T.forEach((t, ti) => { if (TG.joined && TG.joined.has(ti)) return;   // a tag written in two pieces: read by tagsOf
+        const h = t.h || 6, s = String(t.s || "").replace(SIZE_G, m => { drop.dim++; return " ".repeat(m.length); }), w = t.w || s.length * h * 0.55, toks = [];   // a room's or an opening's size: not labels
+        s.replace(/\S+/g, (m, at) => { toks.push({m, at}); return m; });
+        const raw = String(t.s || "").trim().split(/\s+/); if (!toks.length || (raw.length <= 8 && raw.every(x => tagParse(x)))) return;   // the tags tagsOf read (one a piece, or a row of them in one)
+        toks.forEach(x => { const c = lblWord(x.m, known, user); if (!c) return; if (c.drop) { drop[c.drop]++; return; }
+          const p = tagAt(t, s.length ? w * (x.at + x.m.length / 2) / s.length : 0, h / 2);
+          if (c.single) singles.push({s: c.single, num: !!c.num, p, h}); else here.push(Object.assign(c, {p})); }); });
+      /* grid bubbles: single letters (or numbers) three or more in a row or a column */
+      singles.forEach(a => { const mates = singles.filter(b => b !== a && b.num === a.num && (Math.abs(b.p[1] - a.p[1]) < 0.6 * a.h || Math.abs(b.p[0] - a.p[0]) < 0.6 * a.h)).length;
+        if (mates >= 2) { drop.grid++; return; } if (!a.num) here.push({k: a.s, pfx: a.s, fam: "Labels", gen: true, p: a.p}); });
+      here.forEach(q => { const z = zoneAt(Z, q.p), rec = {k: q.k, pfx: q.pfx, fam: q.fam, gen: !!q.gen, f: pg.f, i: pg.i, p: q.p}; if (z) left.push(Object.assign(rec, {kind: z.kind})); else occ.push(rec); });
+    }
+  } finally { busy(""); }
+  const by = new Map();
+  occ.forEach(q => { let F = by.get(q.k); if (!F) by.set(q.k, F = {k: q.k, pfx: q.pfx, fam: q.fam, gen: q.gen, n: 0, pages: {}, at: []}); F.n++; const pn = pageName({file: q.f.id, page: q.i}); F.pages[pn] = (F.pages[pn] || 0) + 1; F.at.push({f: q.f, i: q.i, p: q.p}); });
+  const fams = [...by.values()].filter(F => !F.gen || F.n >= 3).sort((a, b) => a.pfx.localeCompare(b.pfx) || a.k.localeCompare(b.k, undefined, {numeric: true})), kept = new Set(fams.map(F => F.k));
+  return {fams, left: left.filter(q => !q.gen || kept.has(q.k)), drop, nSched, pages: pages.length};
+}
+function labelsCount(pick, extra){   // the ticked labels (and any ticked back from a legend / schedule / notes / title block) -> count markers, one condition a label
+  const by = new Map(); (pick || []).forEach(F => by.set(F.k, {k: F.k, at: F.at.slice()}));
+  (extra || []).forEach(z => { let e = by.get(z.k); if (!e) by.set(z.k, e = {k: z.k, at: []}); e.at.push({f: z.f, i: z.i, p: z.p}); });
+  const counts = {}, added = {};
+  mutate(() => { by.forEach(({k, at}) => {
+    const c = condByName(k, "count"); if (!c.sym) { const fm = tagKind(k); c.sym = fm === "Doors" ? "square" : fm === "Windows" ? "diamond" : "circle"; c.cap = "seq"; }   // (no BOQ / rate item linked)
+    const pg = new Map(); at.forEach(a => { const key = keyOf(a.f.id, a.i); if (!pg.has(key)) pg.set(key, {f: a.f, i: a.i, L: []}); pg.get(key).L.push(a.p); });
+    let n = 0, ad = 0; pg.forEach(q => { const A = aiCountItem(c, q.f.id, q.i); q.L.forEach(p => { n++; if (!A.has(p)) { A.it.pts.push(p); ad++; } }); A.done(); });
+    counts[k] = n; added[k] = ad; }); }, "Labels: count " + by.size + " label" + (by.size === 1 ? "" : "s"));
+  refresh();
+  return {counts, added};
+}
+async function labelsDialog(){
+  if (!P.proj || !S.page) return toast("Open a drawing first", 2500);
+  const nPdf = P.proj.files.length;
+  const o = await ask("Labels — count the tags written on the drawings", `<p>Every short label written on the drawing that looks like a tag — <b>D1</b>, <b>W2</b>, <b>C3</b>, <b>FD-1</b>, <b>SW</b>, or any short word written 3 times or more — is listed with its count and pages, by its letters. You tick the ones to count: each becomes a count condition of its name, with a marker on each label, flagged <b>AI</b> until checked.</p>
+    <div class="grid" style="margin-top:8px"><div class="fg"><label>Where</label><select id="lbWhere"><option value="page">This page</option><option value="pdf">Every page of this PDF</option>${nPdf > 1 ? `<option value="all">Every PDF of the project (${nPdf})</option>` : ""}</select></div>
+    <div class="fg"><label title="Tag prefixes of your own, besides the door / window / ventilator ones (D, DR, FD, W, KW, SW, V…) — kept in this browser">Your own prefixes</label><input type="text" id="lbPfx" value="${esc(tagPfxUser().join(", "))}" placeholder="e.g. EF, FCU, SP"></div>
+    <div class="fg w2"><label><input type="checkbox" id="lbZone" style="width:auto"${zoneSkipOn() ? " checked" : ""}> Skip legends, schedules, notes and the title block</label></div></div>
+    <p class="small" style="margin-top:6px">Dimensions, room names, levels and grid bubbles are left out. No BOQ / rate item is linked — link one yourself from the condition.</p>`, "Scan",
+    () => ({where: $("lbWhere").value, pfx: $("lbPfx").value, zone: $("lbZone").checked}), "lbWhere");
+  if (!o) return;
+  tagPfxUser(o.pfx); if (o.zone !== zoneSkipOn()) zoneSkipOn(o.zone);
+  let R; try { R = await labelsScan(o.where, {zones: o.zone}); } catch (e) { return toast("Labels: " + (e.message || e), 5000); }
+  if (!R.fams.length && !R.left.length) return toast("No tag-like labels found" + (o.where === "page" ? " on this page" : "") + (R.nSched ? " (" + R.nSched + " in schedule tables, left out)" : "") + " — a scanned drawing needs OCR first: Pages → tick → OCR", 5500);
+  const groups = []; R.fams.forEach((F, n) => { F.n0 = n; let g = groups.find(x => x.pfx === F.pfx); if (!g) groups.push(g = {pfx: F.pfx, fam: F.fam, L: []}); g.L.push(F); });
+  const d = R.drop, pl = (n, w) => n + " " + w + (n === 1 ? "" : "s"), dropT = [d.dim && pl(d.dim, "dimension"), d.room && pl(d.room, "room name"), d.level && pl(d.level, "level"), d.grid && pl(d.grid, "grid bubble")].filter(Boolean).join(" · ");
+  const nLeft = R.left.length + R.nSched, leftT = [zoneSay(R.left), R.nSched ? R.nSched + " in schedule tables (marks with their sizes)" : ""].filter(Boolean).join(" · ");
+  const pagesT = F => Object.entries(F.pages).map(([p, n]) => p + (n > 1 ? " ×" + n : "")).join(" · ");
+  const body = `<p>${R.fams.length} label${R.fams.length === 1 ? "" : "s"} found, written ${R.fams.reduce((a, F) => a + F.n, 0)} times in all. Tick the ones to count.</p>
+    ${nLeft ? `<p class="small" id="lbZn" style="margin-top:4px;color:#8a5a00;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span><b>${nLeft} left out</b> — ${esc(leftT)}</span>${R.left.length ? '<button class="btn sm" data-lbz="1">Show them</button>' : ""}</p>` : ""}
+    ${dropT ? `<p class="small" id="lbDrop" style="margin-top:2px">Not labels: ${esc(dropT)}.</p>` : ""}
+    <div class="lbList" style="max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 6px;margin-top:8px">${groups.map((g, gi) => `<div style="margin-bottom:6px"><label class="pk" style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" data-lbg="${gi}"> ${esc(g.pfx)}* <span class="small" style="font-weight:400">${esc(g.fam)} · ${g.L.length} label${g.L.length > 1 ? "s" : ""}</span></label>
+      ${g.L.map(F => `<label class="pk" style="display:flex;gap:8px;align-items:baseline;margin-left:18px"><input type="checkbox" data-lbk="${F.n0}" data-g="${gi}"> <b style="min-width:52px">${esc(F.k)}</b> <span>${F.n} Nos</span> <span class="small" style="flex:1">${esc(pagesT(F))}</span></label>`).join("")}</div>`).join("")}
+      ${R.left.length ? `<div class="lbZl" hidden style="border-top:1px dashed var(--line);padding-top:4px;margin-top:4px"><div class="small">Left out — tick any that is a real label on the plan: it is counted into its label's condition too.</div>${R.left.slice(0, 400).map((z, n) => `<label class="pk" style="display:block"><input type="checkbox" data-lbx="${n}"> <b>${esc(z.k)}</b> <span class="small">— ${esc(pageName({file: z.f.id, page: z.i}))}, in ${esc(ZONE_NAME[z.kind])}</span></label>`).join("")}</div>` : ""}</div>
+    <p class="small" style="margin-top:6px">The markers are flagged <b>AI</b> until checked. No BOQ / rate item is linked.</p>`;
+  const pr = ask("Labels found", body, "Count ticked", () => { const pick = [...document.querySelectorAll("#dlgB [data-lbk]:checked")].map(x => R.fams[+x.dataset.lbk]), extra = [...document.querySelectorAll("#dlgB [data-lbx]:checked")].map(x => R.left[+x.dataset.lbx]); return pick.length || extra.length ? {pick, extra} : "Tick the labels to count"; });
+  const B = $("dlgB"), upd = () => { const k = B.querySelectorAll("[data-lbk]:checked").length, x = B.querySelectorAll("[data-lbx]:checked").length; if ($("dlgOk")) $("dlgOk").textContent = k || x ? "Count " + (k ? k + " label" + (k === 1 ? "" : "s") : "") + (x ? (k ? " + " : "") + x + " left out" : "") : "Count ticked"; };
+  B.querySelector(".lbList").addEventListener("change", e => { const g = e.target.dataset.lbg; if (g != null) B.querySelectorAll(`[data-lbk][data-g="${g}"]`).forEach(x => { x.checked = e.target.checked; }); upd(); });   // (on this list, not the dialog's body)
+  const zb = B.querySelector("[data-lbz]"); if (zb) zb.onclick = () => { const z = B.querySelector(".lbZl"); z.hidden = !z.hidden; zb.textContent = z.hidden ? "Show them" : "Hide them"; if (!z.hidden) z.scrollIntoView({block: "nearest"}); };
+  const v = await pr; if (!v) return;
+  const r = labelsCount(v.pick, v.extra), got = Object.entries(r.counts);
+  toast("Counted " + got.map(([k, n]) => k + " " + n).join(", ") + " — markers flagged AI until checked" + (nLeft && !v.extra.length ? " · " + nLeft + " left out" : ""), 5000);
+  return r;
 }
 
 /* ------------------------------------------------------------------ find text on the drawings */
@@ -7787,21 +8025,35 @@ async function findText(q){
   box.onclick = async e => {
     if (e.target.closest("[data-exact],[data-sel],[data-selall],[data-selw]")) { e.stopPropagation(); return; }
     const ca = e.target.closest("[data-cntall],[data-cnt1]");
-    if (ca) { e.stopPropagation(); return countTextHits(q, ca.dataset.cntall ? (sel.size ? hits.filter((_, n) => sel.has(n)) : hits) : [hits[+ca.dataset.cnt1]]); }
+    if (ca) { e.stopPropagation(); return countTextHits(q, ca.dataset.cntall ? (sel.size ? hits.filter((_, n) => sel.has(n)) : hits) : [hits[+ca.dataset.cnt1]], {zones: !!ca.dataset.cntall}); }
     const r = e.target.closest("[data-hit]"); if (!r) return; const h = hits[+r.dataset.hit];
     if (h.f.id !== S.fileId || h.i !== S.pageNo) await gotoPage(h.f.id, h.i);
     const s2 = Math.max(S.view.s, 2.5), st = stage(); S.view = {s: s2, tx: st.clientWidth / 2 - h.t.x * s2, ty: st.clientHeight / 2 - h.t.y * s2}; applyView(); renderHi();
     S.flash = {key: S.key, p: [h.t.x, h.t.y], until: Date.now() + 2500}; draw(); setTimeout(draw, 2600); };
 }
 
-async function countTextHits(q, hits){   // text found on the drawings -> count markers (one count condition, per page)
-  const ex = P.proj.conds.filter(x => x.type === "count");
-  const v = await ask("Count “" + q + "”", `<p>${hits.length} marker${hits.length > 1 ? "s go" : " goes"} on the found text, page by page.</p>
+async function countTextHits(q, hits, o){   // text found on the drawings -> count markers (one count condition, per page); o.zones (Count all / selected): the hits in a legend, schedule, notes or title block are listed apart, left out unless ticked back
+  const ex = P.proj.conds.filter(x => x.type === "count"), zh = [], on0 = zoneSkipOn();
+  if (o && o.zones) for (const h of hits) { const s = String(h.t.s || ""), i = Math.max(0, s.toLowerCase().indexOf(String(q).toLowerCase())), w = h.t.w || s.length * (h.t.h || 6) * 0.55;
+    const z = zoneAt(await pageZones(keyOf(h.f.id, h.i)), tagAt(h.t, s.length ? w * (i + String(q).length / 2) / s.length : 0, (h.t.h || 6) / 2)); if (z) zh.push({h, kind: z.kind}); }   // where the word itself is written
+  const zSet = new Set(zh.map(z => z.h)), lead = k => `${k} marker${k === 1 ? " goes" : "s go"} on the found text, page by page.`;
+  const pr = ask("Count “" + q + "”", `<p id="ctLead">${lead(hits.length - (on0 ? zh.length : 0))}</p>
+    ${zh.length ? `<div style="margin-top:6px"><label class="pk"><input type="checkbox" id="ctZ"${on0 ? " checked" : ""}> Skip the ${zh.length} in legends, schedules, notes and the title block</label>
+      <p class="small" style="margin-top:2px;color:#8a5a00">${esc(zoneSay(zh))} — <a href="#" id="ctZs">show them</a></p>
+      <div id="ctZl" hidden style="max-height:150px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 6px;margin-top:4px">${zh.map((z, n) => `<label class="pk" style="display:block"><input type="checkbox" data-ctz="${n}"${on0 ? "" : " checked"}> ${esc(String(z.h.t.s).trim().slice(0, 50))} <span class="small">— ${esc(z.h.f.name.replace(/\.pdf$/i, ""))} p.${z.h.i}, in ${esc(ZONE_NAME[z.kind])}</span></label>`).join("")}</div></div>` : ""}
     <div class="grid" style="margin-top:8px"><div class="fg w2"><label>Count into</label><select id="ctC"><option value="">+ New count condition “${esc(q.toUpperCase())}”</option>${ex.map(c => `<option value="${esc(c.id)}"${c.name.trim().toUpperCase() === q.trim().toUpperCase() ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
     <div class="fg"><label>Symbol (new condition)</label><select id="ctS">${Object.entries(SYMS).map(([k2, v2]) => `<option value="${k2}"${k2 === "check" ? " selected" : ""}>${v2}</option>`).join("")}</select></div>
     <div class="fg"><label>Caption (new condition)</label><select id="ctP"><option value="seq">Number</option><option value="name">Name</option><option value="none">None</option></select></div></div>`, "Count",
-    () => ({c: $("ctC").value, sym: $("ctS").value, cap: $("ctP").value}));
+    () => ({c: $("ctC").value, sym: $("ctS").value, cap: $("ctP").value, zon: $("ctZ") ? $("ctZ").checked : on0, zt: [...document.querySelectorAll("#dlgB [data-ctz]")].filter(x => x.checked).map(x => +x.dataset.ctz)}));
+  if (zh.length) { const B = $("dlgB"), upd = () => { const k = hits.length - zh.length + B.querySelectorAll("[data-ctz]:checked").length; $("ctLead").textContent = lead(k); };
+    $("ctZ").onchange = () => { B.querySelectorAll("[data-ctz]").forEach(x => { x.checked = !$("ctZ").checked; }); upd(); };
+    $("ctZl").onchange = upd; $("ctZs").onclick = e => { e.preventDefault(); const l = $("ctZl"); l.hidden = !l.hidden; e.target.textContent = l.hidden ? "show them" : "hide them"; }; }
+  const v = await pr;
   if (!v) return;
+  if (zh.length && v.zon !== on0) zoneSkipOn(v.zon);
+  const nAll = hits.length; hits = hits.filter(h => !zSet.has(h)).concat(zh.filter((z, n) => v.zt.includes(n)).map(z => z.h));
+  const nLeft = nAll - hits.length;
+  if (!hits.length) { $("findRes").classList.remove("on"); return toast("Nothing counted — the " + nLeft + " found are in a legend, schedule, notes or title block (tick them back to count them)", 4500); }
   let added = 0;
   mutate(() => {
     let c = v.c ? cond(v.c) : P.proj.conds.find(x => x.type === "count" && x.name.trim().toUpperCase() === q.trim().toUpperCase()) || null;   // (a new "D2" count, never the last one used; an existing "D2" is added to)
@@ -7812,7 +8064,7 @@ async function countTextHits(q, hits){   // text found on the drawings -> count 
     S.cond = c.id;
   });
   $("findRes").classList.remove("on");
-  toast(added + " counted" + (added < hits.length ? " (" + (hits.length - added) + " already had a marker)" : ""), 4000);
+  toast(added + " counted" + (added < hits.length ? " (" + (hits.length - added) + " already had a marker)" : "") + (nLeft ? " · " + nLeft + " left out — in a legend, schedule, notes or title block" : ""), 4000);
 }
 
 /* ------------------------------------------------------------------ markups: notes, clouds, arrows, highlights (no quantity) */
@@ -11055,7 +11307,7 @@ function autoMenu(){
     {t: "Trace the whole floor — from the drawing's wall layers", fn: traceFloorUI, dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("agUnit"), dis: !pg}, {sep: 1},
     {t: "Walls — from their two face lines…", fn: ag("agWalls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("agBeams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("agSlabs"), dis: !pg || !$("agSlabs")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("agBlock"), dis: !pg || !$("agBlock")},
     {t: "Doors / windows — tags and schedules…", fn: ag("agTags"), dis: !pg}, {t: "Finishes — plaster, paint, skirting, ceiling per room…", fn: ag("agFin"), dis: !pg},
-    {t: "Name rooms by contents (this page)", fn: nameRooms, dis: !pg}, {t: "Ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply learned skills — what your team takes off with each room", fn: () => learnApply("page"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: () => learnDialog()}, {t: "Count my symbols — WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {sep: 1},
+    {t: "Name rooms by contents (this page)", fn: nameRooms, dis: !pg}, {t: "Ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply learned skills — what your team takes off with each room", fn: () => learnApply("page"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: () => learnDialog()}, {t: "Count my symbols — WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {t: "Labels — every tag-like label (D1, W2, C3…) with its count; tick to count…", fn: () => labelsDialog(), dis: !pg}, {sep: 1},
     {t: "Earthworks: spot levels — click in, or read those written…", fn: levelsMenu, dis: !pg}, {t: "Earthworks: cut / fill from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
     {t: "Read the drawing (OCR) — words and lines of a scan or photo…", fn: () => ocrDialog(pg ? [S.key] : null), dis: !P.proj || !P.proj.files.length},
     {t: (S.vecShow && S.vecShow.on ? "✓ " : "") + "Show the lines read from the scan", fn: vecToggle, dis: !pg || !(S.geo[S.key] && S.geo[S.key].vec)}, {sep: 1},
@@ -11859,7 +12111,7 @@ function ribbonInit(){
     el.addEventListener("drop", dropHere); });
   /* ribbon tabs added for Costing / Export / View: each button runs an existing control or dialog */
   const FN = {openings: () => openingsDialog(), revcost: () => revCompareDialog(), floors: () => floorsDialog(), quick: () => quickItemsDialog(), autowin: () => S.page ? autoWindowUI() : toast("Open a drawing first", 2000),
-    symbols: () => symCountDialog(), levels: () => levelsMenu(), cutfill: () => cutFillDialog(), sheetlinks: () => sheetLinksMake(), hatchsplit: () => hatchSplitDialog(), cadcmp: () => cadCompareDialog(),   // (PlanSwift's: My symbols, earthworks, Auto Bookmark, ceilings by pattern)
+    symbols: () => symCountDialog(), labels: () => labelsDialog(), levels: () => levelsMenu(), cutfill: () => cutFillDialog(), sheetlinks: () => sheetLinksMake(), hatchsplit: () => hatchSplitDialog(), cadcmp: () => cadCompareDialog(),   // (PlanSwift's: My symbols, earthworks, Auto Bookmark, ceilings by pattern)
     matview: () => matShow(), matkind: () => matShow("kind"), matfloor: () => matShow("floor"), matpage: () => matShow("page"), matitem: () => matShow("item"), matcond: () => matShow("cond"),   // the Material tab
     mattot: () => matDialog(), matset: () => matSetupDialog(), matdef: () => matDefDialog(), matsteel: () => steelDialog(), matxls: () => exportMatExcel(), workbook: () => openWb(), wbxls: () => wbXls()};
   const PX = {bDefaults: () => settingsDialog("measure")};   // Costing → Defaults: the top bar's Defaults is now in Settings (the tool keeps its name, so My tools keeps it)
@@ -16462,7 +16714,9 @@ function tagsOf(T){   // pdf text pieces of one page -> {plan: {k: [[x, y]…]},
   }
   const plan = {};
   occ.forEach(o => { if (!inSch.has(o)) (plan[o.k] = plan[o.k] || []).push([o.x, o.y]); });
-  return {plan, sched, inSched: inSch.size};
+  const endOf = new Map(rows.map(a => [a.o, a.end]));   // each schedule mark's row as a box (the page's schedule zones)
+  const rowsB = [...inSch].map(o => { const l = o.l; return [l.x, l.y - l.h, Math.max(l.x + l.w, endOf.get(o) || 0), l.y + 0.25 * l.h]; });
+  return {plan, sched, inSched: inSch.size, rows: rowsB, joined: used};
 }
 /* door swings on the page's own lines (for drawings with no door tags): every swing arc with a 1.2–6 ft radius is a door
    leaf; two leaves hinged at either side of one opening are one double door */
@@ -16505,19 +16759,26 @@ function putCounts(res, pick, group){   // count markers from scanned tags; grou
   }));
   return lines;
 }
-async function agentCount(filter, scope, group){   // group: "mark" (one condition per tag, the default) or "type" (Doors / Windows / Ventilators apart)
+async function agentCount(filter, scope, group, opt){   // group: "mark" (one condition per tag, the default) or "type" (Doors / Windows / Ventilators apart); opt.zones: false counts tags in legends / schedules / notes / title blocks too (default: the Skip setting, on)
   scope = scope || "page";
   const fl = String(filter || "").split(/\s*(?:,|;|&|\+|\band\b)\s*/i).map(x => x.replace(/\s+/g, "").toUpperCase()).filter(Boolean), f = fl[0] || "";   // "D2, D2'" or "D2 and D2'": each mark
-  const res = await scanTags(scope), all = new Set(); res.forEach(r => Object.keys(r.T.plan).forEach(k2 => all.add(k2)));
+  const res = await scanTags(scope), all = new Set(), left = [], zon = opt && typeof opt.zones === "boolean" ? opt.zones : zoneSkipOn();
+  if (zon) for (const r of res) { const Z = await pageZones(r.key); if (!Z.length) continue; const plan = {};   // a tag in the legend, a schedule, the notes or the title block: left out, and said
+    Object.entries(r.T.plan).forEach(([k2, pts]) => pts.forEach(p => { const z = zoneAt(Z, p); if (z) left.push({r, k: k2, p, kind: z.kind}); else (plan[k2] = plan[k2] || []).push(p); }));
+    r.T = Object.assign({}, r.T, {plan}); }
+  res.forEach(r => Object.keys(r.T.plan).forEach(k2 => all.add(k2)));
   const pick = [...all].filter(t2 => !fl.length || fl.some(x => tagWanted(t2, x))).sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
   if (!pick.length) {
-    if (fl.length === 1 && !/^(DOORS?|WINDOWS?|VENT\w*|ALL|TAGS)$/.test(f) && scope === "page") { const T = await pageTexts(S.fileId, S.pageNo), hits = T.filter(x => x.s.trim().toUpperCase() === f);   // any other exact word
+    if (fl.length === 1 && !/^(DOORS?|WINDOWS?|VENT\w*|ALL|TAGS)$/.test(f) && scope === "page") { const T = await pageTexts(S.fileId, S.pageNo), Z = zon ? await pageZones(S.key) : [], hits0 = T.filter(x => x.s.trim().toUpperCase() === f);   // any other exact word
+      const hits = hits0.filter(h => !zoneAt(Z, tagAt(h, (h.w || 0) / 2, (h.h || 6) / 2)));
+      if (hits.length < hits0.length) aiLog("tool", `${esc(f)}: ${hits0.length - hits.length} written in a legend, schedule, notes or title block — left out`);
       if (hits.length) { let it; const c = condByName(f, "count"); if (!c.sym) c.sym = "circle";
         mutate(() => { const A = aiCountItem(c, S.fileId, S.pageNo); it = A.it;
           hits.forEach(h => { const p = tagAt(h, (h.w || 0) / 2, (h.h || 6) / 2); if (!A.has(p)) it.pts.push(p); }); A.done(); }, "Count " + f);
         refresh(); aiLog("tool", `${esc(f)}: <b>${hits.length} Nos</b> counted`); return {counts: {[f]: hits.length}}; } }
-    aiLog("err", "No matching tags " + (scope === "page" ? "on this page" : "in these pages") + (all.size ? " — tags found: " + [...all].map(esc).join(", ") : "") + ".");
-    return {error: "no matching tags; tags found: " + ([...all].join(", ") || "none")};
+    const lw = left.filter(o => !fl.length || fl.some(x => tagWanted(o.k, x)));
+    aiLog("err", "No matching tags " + (scope === "page" ? "on this page" : "in these pages") + (lw.length ? " outside the legend, schedules, notes and title block (" + esc(zoneSay(lw)) + " — left out)" : "") + (all.size ? " — tags found: " + [...all].map(esc).join(", ") : "") + ".");
+    return {error: "no matching tags; tags found: " + ([...all].join(", ") || "none") + (lw.length ? "; left out: " + zoneSay(lw) : "")};
   }
   let lines; mutate(() => { lines = putCounts(res, pick, group === "type" ? "type" : "mark"); }, "Count tags");
   refresh();
@@ -16526,11 +16787,17 @@ async function agentCount(filter, scope, group){   // group: "mark" (one conditi
      schedule, so not counted with it — but said, as they are easy to take for it on the sheet */
   const base = k2 => k2.replace(/[A-Z]?'*$/, ""), named = fl.map(x => tagParse(x)).filter(Boolean).map(g => base(g.k));
   const sib = [...all].filter(k2 => !pick.includes(k2) && named.includes(base(k2))).sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), nOf = k2 => res.reduce((a, r) => a + (r.T.plan[k2] || []).length, 0);
-  aiLog("tool", pick.map(t2 => { const L = lines[t2] || {n: 0, added: 0, pages: []}, sc = sched[t2];
+  const lp = left.filter(o => pick.includes(o.k));
+  const dLog = aiLog("tool", pick.map(t2 => { const L = lines[t2] || {n: 0, added: 0, pages: []}, sc = sched[t2];
     return `${esc(t2)} <span class="small">${esc(tagKind(t2).replace(/s$/, ""))}</span>: <b>${L.n} Nos</b>${L.added < L.n ? ` <span class="small">(${L.n - L.added} already marked)</span>` : ""}${scope !== "page" && L.pages.length > 1 ? ` <span class="small">— ${esc(L.pages.join(", "))}</span>` : ""}${sc ? ` <span class="small">· schedule ${uLen(sc.w)} × ${uLenT(sc.h)}${sc.qty ? ", qty " + sc.qty + (sc.qty !== L.n ? " <b style='color:#b3261e'>≠ " + L.n + " counted</b>" : " ✓") : ""}</span>` : ""}`; }).join("<br>")
     + (sib.length ? `<br><span class="small">Not in this count: ${sib.map(k2 => `<b>${esc(k2)}</b> ${nOf(k2)} Nos`).join(" · ")} — other marks, each with its own size in the schedule. Type <i>count ${esc(sib[0])}</i>, or <i>count ${esc(pick.concat(sib).join(", "))}</i> for all of them.</span>` : "")
-    + `<br><span class="small">One count condition per tag — markers sit on the tags. ${res.reduce((a, r) => a + r.T.inSched, 0) ? res.reduce((a, r) => a + r.T.inSched, 0) + " tags in schedule tables were left out. " : ""}A tag written once for several doors needs its Nos edited.</span>`);
-  return Object.assign({counts: Object.fromEntries(pick.map(t2 => [t2, (lines[t2] || {n: 0}).n]))}, sib.length ? {others: Object.fromEntries(sib.map(k2 => [k2, nOf(k2)]))} : {});
+    + `<br><span class="small">One count condition per tag — markers sit on the tags. ${res.reduce((a, r) => a + r.T.inSched, 0) ? res.reduce((a, r) => a + r.T.inSched, 0) + " tags in schedule tables were left out. " : ""}A tag written once for several doors needs its Nos edited.</span>`
+    + (lp.length ? `<br><span class="small" style="color:#8a5a00"><b>${lp.length} left out</b> — ${esc(zoneSay(lp))} (${esc([...new Set(lp.map(o => o.k))].join(", "))}) <button class="btn sm" data-agz="1">Count them too</button></span>` : ""));
+  { const b = dLog.querySelector("[data-agz]"); if (b) b.onclick = () => { b.disabled = true; let L2 = {};
+    mutate(() => { L2 = putCounts(lp.map(o => ({f: o.r.f, i: o.r.i, T: {plan: {[o.k]: [o.p]}}})), [...new Set(lp.map(o => o.k))], group === "type" ? "type" : "mark"); }, "Count tags in the legend / schedules / notes");
+    refresh(); aiLog("tool", "Counted too: " + Object.entries(L2).map(([k2, L]) => esc(k2) + " +" + L.added).join(" · ")); }; }
+  const skip = {}; lp.forEach(o => { skip[o.kind] = (skip[o.kind] || 0) + 1; });
+  return Object.assign({counts: Object.fromEntries(pick.map(t2 => [t2, (lines[t2] || {n: 0}).n]))}, sib.length ? {others: Object.fromEntries(sib.map(k2 => [k2, nOf(k2)]))} : {}, lp.length ? {skipped: skip} : {});
 }
 /* 🚪 Doors / windows agent: scan, review (tick what to count), count — this page, this PDF or the whole project */
 async function doorWinDialog(){
@@ -21243,6 +21510,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
     flRep, repOf, repFloor, floorRepSet, floorRepAsk, flRepOwn, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
     STEEL_EL, steelF, steelOf, steelRows, steelHas, steelDialog, ASM_BUILTIN, asmDialog, rccMatch, rccApply, rccOfferLog, beamReport, slabReport, matUse, condDetailHtml,
     contactPop, CONTACT_NO, quickItemsDialog, quickItemsAdd, qkCat, qkNeed, qkFind, PRESETS, QK_CATS, symList, symKeep, symCount, symCountDialog, sheetLinksMake, textPartBox, hatchSig, hatchIds, hatchSplitDialog, lvParse, lvTexts, lvHere, levelsRead, levelsPlace, levelsList, cutFillDialog, validate, followLink, itemPoly, cadCompareDialog, cadCompare, cadCompareClouds, cadCompareReport, cadQtyDialog, cadTakeoff, learnStore, learnFacts, learnSkills, learnProject, learnApply, learnDialog, learnTeamLoad, learnSend, learnSkip, learnWord, learnTake, learnPrompt, roomType, rulesPrompt, isRoomArea, condPop, condUse, condBack, condMru, renderCondPick, nosSet, nosNow, nosNew, nosMenu, nosTyped, nosSelDialog, autoMenu, autoWindowUI, mineSet, tbGroups, tbPref, MINE_START, applyChestProfile,
+    pageZones, pageZonesAuto, zonesOf, zoneAt, zoneSay, zoneSkipOn, symVariants, flipH, sameInk, findVariants, VAR_NAME, reviewMatches, countTextHits, labelsScan, labelsCount, labelsDialog, lblWord, tagPfxUser, condByName, aiCountItem,
     get SNAP_PX(){ return SNAP_PX; }, get HIT_PX(){ return HIT_PX; }};   // for tests and the console
   const last = localStorage.getItem("zdTakeoffLast");
   const all = await dbAll("projects");
