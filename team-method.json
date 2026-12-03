@@ -1,6 +1,6 @@
 {
  "about": "PDF Takeoff: how this team takes off, learned by the takeoff agent in every browser of the team and merged by tools/learn_archive.py. Item names, heights, room kinds and counts only.",
- "at": "2026-11-29T14:25:11.692Z",
+ "at": "2026-12-03T08:42:50.290Z",
  "projects": {
   "vvvcknb84sev:17a5e3f04bec": {
    "at": "2026-10-31T10:49:48.438Z",
@@ -1487,6 +1487,12 @@
   },
   "x1xjy0me59sq": {
    "at": "2026-11-29T14:25:11.692Z",
+   "missed": {},
+   "rejects": {},
+   "words": {}
+  },
+  "x7b32yoehe5h": {
+   "at": "2026-12-03T08:42:50.290Z",
    "missed": {},
    "rejects": {},
    "words": {}
