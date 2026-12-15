@@ -1,7 +1,120 @@
 {
  "about": "PDF Takeoff: how this team takes off, learned by the takeoff agent in every browser of the team and merged by tools/learn_archive.py. Item names, heights, room kinds and counts only.",
- "at": "2026-12-14T12:02:47.712Z",
+ "at": "2026-12-15T20:26:02.432Z",
  "projects": {
+  "vvvcknb84sev:024e68d55472": {
+   "at": "2026-12-15T20:25:02.119Z",
+   "conds": {
+    "clearing and grubbing of site|area|Sft": {
+     "ded": 0.0,
+     "faces": 1.0,
+     "h": 0.0,
+     "name": "Clearing and Grubbing of Site",
+     "t": 0.0,
+     "type": "area",
+     "unit": "Sft"
+    },
+    "excavation in foundation of building) depth from 5.1 ft (1.5m) to 15 ft (4.5 m):-|area|cft": {
+     "ded": 0.0,
+     "faces": 1.0,
+     "h": 0.0,
+     "name": "Excavation in foundation of building) Depth from 5.1 ft (1.5m) to 15 ft (4.5 m):-",
+     "t": 10.0,
+     "type": "area",
+     "unit": "cft"
+    },
+    "excavation in foundation of building, bridges and other structures,including dagbelling, dressing, refilling in layers around structure with excavated earth, wa": {
+     "ded": 0.0,
+     "faces": 1.0,
+     "h": 0.0,
+     "name": "Excavation in foundation of building, bridges and other structures,including dagbelling, dressing, refilling in layers a",
+     "t": 5.0,
+     "type": "area",
+     "unit": "cft"
+    },
+    "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
+     "ded": 0.0,
+     "faces": 1.0,
+     "h": 0.0,
+     "name": "Excavation in foundation of building, Depth above 15.1 ft (4.5 m)",
+     "t": 0.0,
+     "type": "area",
+     "unit": "Sft"
+    },
+    "excavation — cut (spot levels)|area|cft": {
+     "ded": 0.0,
+     "faces": 1.0,
+     "h": 0.0,
+     "name": "Excavation — cut (spot levels)",
+     "t": 0.0,
+     "type": "area",
+     "unit": "cft"
+    }
+   },
+   "rooms": {
+    "LIFT": {
+     "items": {
+      "clearing and grubbing of site|area|Sft": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      },
+      "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      }
+     },
+     "n": 2
+    },
+    "RAFT": {
+     "items": {
+      "excavation in foundation of building) depth from 5.1 ft (1.5m) to 15 ft (4.5 m):-|area|cft": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      },
+      "excavation in foundation of building, bridges and other structures,including dagbelling, dressing, refilling in layers around structure with excavated earth, wa": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      },
+      "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      }
+     },
+     "n": 1
+    },
+    "SUMP PIT": {
+     "items": {
+      "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      },
+      "excavation — cut (spot levels)|area|cft": {
+       "how": "area",
+       "n": 3,
+       "per": []
+      }
+     },
+     "n": 4
+    },
+    "UGWT TANK": {
+     "items": {
+      "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      }
+     },
+     "n": 1
+    }
+   },
+   "sent": "2026-12-15T20:26:02.432Z"
+  },
   "vvvcknb84sev:17a5e3f04bec": {
    "at": "2026-10-31T10:49:48.438Z",
    "conds": {
