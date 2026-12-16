@@ -1,10 +1,37 @@
 {
  "about": "PDF Takeoff: how this team takes off, learned by the takeoff agent in every browser of the team and merged by tools/learn_archive.py. Item names, heights, room kinds and counts only.",
- "at": "2026-12-15T20:26:02.432Z",
+ "at": "2026-12-16T19:47:04.362Z",
  "projects": {
   "vvvcknb84sev:024e68d55472": {
-   "at": "2026-12-15T20:25:02.119Z",
+   "at": "2026-12-16T19:46:04.003Z",
    "conds": {
+    "3' thick raft|area|cft": {
+     "ded": 0.0,
+     "faces": 1.0,
+     "h": 0.0,
+     "name": "3' Thick Raft",
+     "t": 3.0,
+     "type": "area",
+     "unit": "cft"
+    },
+    "42\" thick raft|area|cft": {
+     "ded": 0.0,
+     "faces": 1.0,
+     "h": 0.0,
+     "name": "42\" thick Raft",
+     "t": 3.5,
+     "type": "area",
+     "unit": "cft"
+    },
+    "cement concrete plain including placing, compacting, finishing and curing complete (including screening and washing of stone aggregate)pcc 1:4:8|area|cft": {
+     "ded": 0.0,
+     "faces": 1.0,
+     "h": 0.0,
+     "name": "Cement concrete plain including placing, compacting, finishing and curing complete (including screening and washing of s",
+     "t": 0.25,
+     "type": "area",
+     "unit": "cft"
+    },
     "clearing and grubbing of site|area|Sft": {
      "ded": 0.0,
      "faces": 1.0,
@@ -32,21 +59,12 @@
      "type": "area",
      "unit": "cft"
     },
-    "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
+    "reinforced cement concrete in slab of rafts / strip foundation, base slab of column and retaining walls; etc. and other structural members other than those ment": {
      "ded": 0.0,
      "faces": 1.0,
      "h": 0.0,
-     "name": "Excavation in foundation of building, Depth above 15.1 ft (4.5 m)",
-     "t": 0.0,
-     "type": "area",
-     "unit": "Sft"
-    },
-    "excavation — cut (spot levels)|area|cft": {
-     "ded": 0.0,
-     "faces": 1.0,
-     "h": 0.0,
-     "name": "Excavation — cut (spot levels)",
-     "t": 0.0,
+     "name": "Reinforced cement concrete in slab of rafts / strip foundation, base slab of column and retaining walls; etc. and other ",
+     "t": 2.5,
      "type": "area",
      "unit": "cft"
     }
@@ -54,21 +72,21 @@
    "rooms": {
     "LIFT": {
      "items": {
+      "3' thick raft|area|cft": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      },
+      "cement concrete plain including placing, compacting, finishing and curing complete (including screening and washing of stone aggregate)pcc 1:4:8|area|cft": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      },
       "clearing and grubbing of site|area|Sft": {
        "how": "area",
        "n": 1,
        "per": []
       },
-      "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
-       "how": "area",
-       "n": 1,
-       "per": []
-      }
-     },
-     "n": 2
-    },
-    "RAFT": {
-     "items": {
       "excavation in foundation of building) depth from 5.1 ft (1.5m) to 15 ft (4.5 m):-|area|cft": {
        "how": "area",
        "n": 1,
@@ -76,10 +94,20 @@
       },
       "excavation in foundation of building, bridges and other structures,including dagbelling, dressing, refilling in layers around structure with excavated earth, wa": {
        "how": "area",
-       "n": 1,
+       "n": 2,
        "per": []
       },
-      "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
+      "reinforced cement concrete in slab of rafts / strip foundation, base slab of column and retaining walls; etc. and other structural members other than those ment": {
+       "how": "area",
+       "n": 1,
+       "per": []
+      }
+     },
+     "n": 3
+    },
+    "PCC": {
+     "items": {
+      "cement concrete plain including placing, compacting, finishing and curing complete (including screening and washing of stone aggregate)pcc 1:4:8|area|cft": {
        "how": "area",
        "n": 1,
        "per": []
@@ -89,22 +117,22 @@
     },
     "SUMP PIT": {
      "items": {
-      "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
-       "how": "area",
-       "n": 1,
-       "per": []
-      },
-      "excavation — cut (spot levels)|area|cft": {
+      "3' thick raft|area|cft": {
        "how": "area",
        "n": 3,
+       "per": []
+      },
+      "42\" thick raft|area|cft": {
+       "how": "area",
+       "n": 1,
        "per": []
       }
      },
      "n": 4
     },
-    "UGWT TANK": {
+    "UGWT": {
      "items": {
-      "excavation in foundation of building, depth above 15.1 ft (4.5 m)|area|Sft": {
+      "3' thick raft|area|cft": {
        "how": "area",
        "n": 1,
        "per": []
@@ -113,7 +141,7 @@
      "n": 1
     }
    },
-   "sent": "2026-12-15T20:26:02.432Z"
+   "sent": "2026-12-16T19:47:04.362Z"
   },
   "vvvcknb84sev:17a5e3f04bec": {
    "at": "2026-10-31T10:49:48.438Z",
