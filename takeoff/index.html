@@ -1356,6 +1356,8 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
         <div class="rg"><div class="rgb">
           <button class="tool" data-fn="workbook" title="Workbook — the bill as an estimating workbook, as CostX, edited as in Excel: sections and headings, quantities live-linked to the takeoff (length, wall area, volume, area, count), rates from Rate Analysis or build-ups; select cells, rows or columns and move them (drag, Alt+arrows), resize, hide, freeze, fill, sort, find and replace, right-click menus; variables, markups, revisions and compare, check, Recover (deleted rows and sections, earlier versions), Excel"><svg class="ic"><use href="#i-sheet"/></svg><span class="tl">Workbook</span></button>
           <button class="tool" data-fn="wbxls" title="The workbook in Excel — Summary and a sheet per section, live formulas, quantities and rate build-ups"><svg class="ic"><use href="#i-bill"/></svg><span class="tl">Workbook Excel</span></button>
+          <button class="tool" data-fn="boq" title="BOQ (house format) — the office's own BOQ: standard items in the office wording and numbering (BOQ No. 1 Grey Structure, BOQ No. 2 Finishing), each linked to the takeoff conditions that measure it or to your own calculation rows (typed, pasted from Excel, or the AutoCAD routines' CSV), floor by floor with typical floors × N, reinforcement from the concrete by kg per cft"><svg class="ic"><use href="#i-schedule"/></svg><span class="tl">BOQ (house format)</span></button>
+          <button class="tool" data-fn="boqxls" title="BOQ Excel in the house format — Main BOQ (floor rows i- ii- …), Measurement sheet with one block per BOQ item floor-wise, BOQ Summary, Parameters &amp; Notes; every Main BOQ quantity linked to its Measurement cell"><svg class="ic"><use href="#i-bill"/></svg><span class="tl">BOQ Excel</span></button>
         </div><div class="rgl">Estimate</div></div>
         <div class="rg"><div class="rgb">
           <button class="tool" data-fn="revcost" title="Old revision against new: quantity and cost variance"><svg class="ic"><use href="#i-variance"/></svg><span class="tl">Revision variance</span></button>
@@ -1390,6 +1392,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
         <div class="rg"><div class="rgb">
           <button class="tool" data-px="bExport" title="Export: Excel, CSV, marked-up pages as PDF / PNG / JPEG, report, project"><svg class="ic"><use href="#i-export"/></svg><span class="tl">Export…</span></button>
           <button class="tool" data-px="bSaveProj" title="Save the current project now (Ctrl+S)"><svg class="ic"><use href="#i-save"/></svg><span class="tl">Save</span></button>
+          <button class="tool" data-fn="boqxls" title="BOQ Excel in the house format — Main BOQ, Measurement sheet (one block per item, floor-wise), BOQ Summary, Parameters &amp; Notes"><svg class="ic"><use href="#i-bill"/></svg><span class="tl">BOQ Excel</span></button>
         </div><div class="rgl">Output</div></div>
         <div class="rg"><div class="rgb">
           <button class="tool" data-px="bAdd" title="Add PDFs or AutoCAD drawings"><svg class="ic"><use href="#i-addfile"/></svg><span class="tl">Add PDF / DWG</span></button>
@@ -1700,7 +1703,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-02b"></script>
+<script type="module" src="takeoff.js?v=2026-12-23a"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
