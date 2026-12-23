@@ -35,6 +35,10 @@
   And for `takeoff/measure.js` (the measurement engine: geometry and QS formulas, unit-tested by
   `tools/test_takeoff_measure.js` in plain Node), and `takeoff/workbook.js` (the CostX-style Workbook, Costing → Workbook,
   tested by `tools/test_takeoff_workbook.js`).
+  And for `takeoff/boq.js` and `takeoff/boq-lib.json` (Costing → BOQ (house format): the office's standard items, Main BOQ +
+  Measurement + BOQ Summary + Parameters in Excel; tested by `tools/test_takeoff_boq.js`). The library is built from the
+  study of the office BOQs (ARX / GVR / IVORY / EON wording for BOQ No. 1, Askari-11 for BOQ No. 2): words between `** **`
+  are bold, `close: true` adds the closing sentence; never add a spec the drawings do not state, never a client-supply line.
 - `takeoff/dwg/_framework/` is the second DWG reader (ACadSharp compiled to WebAssembly, ~20 MB), built from
   `tools/takeoff-dwg/ZdDwg.cs` by `tools/takeoff-dwg/build.ps1` (.NET 10 SDK + `dotnet workload install wasm-tools`, git) on
   ACadSharp's own source (v3.8.35 + CSUtilities a6505ab, fetched by the script) with `tools/takeoff-dwg/acadsharp.patch` — a

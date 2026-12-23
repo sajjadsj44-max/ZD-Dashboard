@@ -1,0 +1,1659 @@
+{
+ "v": 2,
+ "about": "The office standard BOQ items (23-Dec-2026). BOQ No. 1 from the ARX \"Final BOQ complete\" template with GVR, EON and IVORY items; BOQ No. 2 in the Askari-11 finishing BOQ wording (9-Dec-2026). Specs not given by a drawing are \"approved\"; client-supply lines are left out. kg / cft: the office reinforcement factors.",
+ "closing": "Complete in all respects as per approved drawings, specifications and instructions of the Engineer-in-Charge.",
+ "closings": [
+  "Complete in all respects as per approved drawings, specifications and instructions of the Engineer-in-Charge.",
+  "Complete in all respects and conforming to the requirements of drawings, specifications and instructions by the Engineer In charge.",
+  "Complete in all respects and conforming to the requirements of drawings, specifications and instructions by the Employer Representative.",
+  "Complete in all respects as per drawings, specifications and instructions of The Engineer.",
+  "Complete in all respects as per approved drawings, specifications and instructions of the Employer's Representative/ Architect."
+ ],
+ "parts": [
+  {
+   "no": "1",
+   "title": "BOQ NO. 1 - GREY STRUCTURE WORKS",
+   "rows": [
+    {
+     "t": "sec",
+     "no": "1",
+     "desc": "EXCAVATION FOR FOUNDATION"
+    },
+    {
+     "t": "item",
+     "no": "1.1",
+     "key": "exc-manual",
+     "desc": "Excavation by manual methods for drop foundations, lift pits, tanks, including dressing, levelling, and backfilling (Dreashi) compacted to 95% modified AASHTO dry density (ASTM D1557), in all kinds of soil/strata encountered (including hard material, boulders, waterlogged conditions, or running sand), complete with all necessary shoring, dewatering, disposal of surplus off-site, on-site reuse of suitable material, moisture conditioning, layer compaction, proof rolling, safety measures.",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "close": true,
+     "rule": "Cft = Nos x L x W x Depth for every pit / strip, depth from the excavation start level to the bottom of PCC (GVR '1) Exc' sheet: =ROUND(PRODUCT(No,L,W,H),3), block total, then +5%). One quantity, not floor-wise.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "1.2",
+     "key": "exc-general",
+     "desc": "Excavation in all kind of soils at any level / height including clearing & grubbing, trimming / dressing out, stock piling, disposal of surplus / unsuitable material at area designated by the Engineer within or outside work site ,all lead & lift, back filling in layers not exceeding 6 inches layer to avoid any lateral displacement whereas necessary, marking alignment for layout by providing permanent bench marks and alignment pillars including levels and grid lines etc. and necessary protection / shoring / stability to excavated areas/sides, dewatering and keeping the area to dry, all operations & arrangements in connection with earthworks to complete.",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "close": true,
+     "rule": "Same as 1.1: Cft = Nos x L x W x Depth (general / bulk excavation in all soils).",
+     "src": "GVR CS"
+    },
+    {
+     "t": "item",
+     "no": "1.3",
+     "key": "exc-dressing",
+     "desc": "Dressing, levelling and compaction of the excavated bed under the raft, drop pads, lift pits and sump pits to the required levels, in all types of soil.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "rule": "Sft = plan area of the excavated bed under raft / pads / pits.",
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "2",
+     "desc": "FILL MATERIAL"
+    },
+    {
+     "t": "item",
+     "no": "2.1",
+     "key": "sand-fill",
+     "desc": "Providing & placing Sand Fill in layers including leveling, watering and compacting in layers not exceeding to 6\" (150 mm) layers & to achieve 95% modified AASHTO dry density, lead & lift and all operations & arrangements.",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "close": true,
+     "rule": "Cft = area x compacted depth of fill.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "sec",
+     "no": "3",
+     "desc": "TERMITE PROOFING TREATMENT"
+    },
+    {
+     "t": "item",
+     "no": "3.1",
+     "key": "anti-termite",
+     "desc": "Providing and Carrying out Anti-Termite treatment to subgrade soil excavated surfaces infill materials and any soils in contact with permanent building structure i.e. foundations, trenches, earth inclined areas and under floor by using FMC Biflex / Agenta / equivalent approved including treatment on stock piled excavated material to be used for back filing whereas necessary.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "rule": "Sft of soil surfaces in contact with the structure: under raft / floors + sides of pits and trenches.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "sec",
+     "no": "4",
+     "desc": "CONCRETE WORKS"
+    },
+    {
+     "t": "head",
+     "no": "4.1",
+     "desc": "NON - STRUCTURAL CONCRETE",
+     "lv": 2.5
+    },
+    {
+     "t": "head",
+     "no": "4.1.1",
+     "key": "pcc",
+     "desc": "Providing and laying Plain Cement Concrete in foundations and under floors etc. at any height/level, using ready-mix concrete, including placing, finishing, vibrating, compacting, fixing formwork/paneling & its removal, watering/curing, lead & lift, and all operations & arrangements to perform the works.",
+     "para": true,
+     "close": true,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "pcc-148-4in",
+     "desc": "Lean Concrete 1:4:8 in before waterproofing membrane and Raft foundation. 4\" Thick",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "pcc-136-2in",
+     "desc": "Lean Concrete 1:3:6 in after waterproofing membrane and before Raft foundation. 2\" Thick",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "c)",
+     "key": "pcc-136-sog-3in",
+     "desc": "Lean Concrete 1:3:6 in before SOG. 3\" Thick",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "d)",
+     "key": "pcc-124-pf-2in",
+     "desc": "**Ditto item 4.1.1 but 50mm (2\") Th. Lean Concrete 1:2:4 under finishing of flooring (Power float)**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "e)",
+     "key": "pcc-124-2in",
+     "desc": "**Ditto item 4.1.1 but 50mm (average 2\") Th. Lean Concrete 1:2:4 under finishing of flooring**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "f)",
+     "key": "pcc-124-pf-3in-roof",
+     "desc": "**Ditto item 4.1.1 but 75mm (3\" Avg) Th. Lean Concrete 1:2:4 Roof (Power float)**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "JADE ForeCasting 29-Oct-2026"
+    },
+    {
+     "t": "item",
+     "no": "g)",
+     "key": "pcc-148-walkway",
+     "desc": "**Ditto item 4.1.1 but 100mm (4\" Avg) Th. Lean Concrete 1:4:8 Walkway**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "JADE ForeCasting 29-Oct-2026"
+    },
+    {
+     "t": "item",
+     "no": "h)",
+     "key": "lean-1000psi",
+     "desc": "Lean Concrete cylindrical strength f'c 1000 psi in foundations / under Floor",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "item",
+     "no": "i)",
+     "key": "pcc-1500psi-wp-protection",
+     "desc": "2\" Thick Plain Cement Concrete cylindrical strength f'c 1500 Psi to protection of water proofing membrane to Finish",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "rule": "Description only; quantities on the a) b) ... elements.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "head",
+     "no": "4.2",
+     "desc": "STRUCTURAL CONCRETE (DESIGN MIX)",
+     "lv": 2.5
+    },
+    {
+     "t": "head",
+     "no": "4.2.1",
+     "key": "rcc-general",
+     "desc": "Providing, laying, compacting, and curing fairfaced Reinforced Cement Concrete in specified strengths for all structural elements at any level/height, including finishing, vibrating through electro-mechanical vibrator, levelling, compacting, making depressions as required, fabricating/fixing & removal of steel shuttering formwork or approved by client (watertight), watering/curing & protection, lead & lift, concrete pouring restricted to two steps only, including cost of construction joints as approved, and all necessary operations & arrangements to pour the concrete and perform the said works.",
+     "para": true,
+     "close": true,
+     "rule": "Cft = L x W x H per element; columns / walls floor-wise, height floor-to-floor (IVORY names rows 'Columns <floor> to <floor>').",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "rcc-col",
+     "desc": "**For Columns - having Cylinder Strength of f'c 6000 Psi**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "kg": 6.5,
+     "rule": "Cft = L x W x H per element; columns / walls floor-wise, height floor-to-floor (IVORY names rows 'Columns <floor> to <floor>').",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "rcc-wall",
+     "desc": "**Core / Shear / Lift Walls - having Cylinder Strength of f'c 6000Psi**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "kg": 5.0,
+     "rule": "Cft = L x W x H per element; columns / walls floor-wise, height floor-to-floor (IVORY names rows 'Columns <floor> to <floor>').",
+     "src": "ARX template"
+    },
+    {
+     "t": "head",
+     "no": "4.2.2",
+     "key": "rcc-rw",
+     "desc": "Providing, laying, compacting, and curing fairfaced Reinforced Cement Concrete for retaining wall at any level/height, including finishing, vibrating through electro-mechanical vibrator, levelling, compacting, fabricating/fixing & removal of steel shuttering formwork (or as approved by client) on one side only (other side being shoring pile / Shotcrete or block works) , watering/curing & protection, lead & lift, with concrete pouring restricted to two steps only and minimum pour length of 40 feet, including cost of construction joints as approved, and all necessary operations & arrangements to perform the said works.",
+     "para": true,
+     "close": true,
+     "rule": "Cft = wall length x thickness x height, floor-wise (IVORY: by wall height band).",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "rcc-rw-el",
+     "desc": "**RCC Retaining Walls Cylinder Strength of f'c 4500 Psi**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "kg": 3.0,
+     "rule": "Cft = wall length x thickness x height, floor-wise (IVORY: by wall height band).",
+     "src": "ARX template"
+    },
+    {
+     "t": "head",
+     "no": "4.2.3",
+     "key": "rcc-raft",
+     "desc": "**Raft Foundation having Cylinder Strength of f'c 6000 Psi**\nProviding, placing, compacting, and curing Reinforced Cement Concrete for Raft foundation including lift pits, sump pits, and deep pits at any elevation, with plain formed finish, mechanical vibrator, screeding, tamping, floating, making recesses/depressions as shown on drawings, water curing (ponding or wet hessian) protection against thermal and mechanical damage, lead and lift, concrete placement strictly as per approved pour plan and sequence, construction joint key conforming to drawing details (including waterbar if shown), preparation and cleaning of surface if required, including, rust removal, as directed by site requirements, and all associated operations, tools, small plant, and arrangements to complete the work.",
+     "para": true,
+     "close": true,
+     "rule": "Cft = raft area x thickness + drops / pits (single row). ARX layout: bold strength line numbered 3.2.3, the paragraph as a), the quantity row as i-.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "rcc-raft-el",
+     "desc": "All type of Foundations i.e.Raft / Isolated Footings / for Walls etc.",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "kg": 3.0,
+     "rule": "Cft = raft area x thickness + drops / pits (single row). ARX layout: bold strength line numbered 3.2.3, the paragraph as a), the quantity row as i-.",
+     "src": "ARX template"
+    },
+    {
+     "t": "head",
+     "no": "4.2.4",
+     "key": "rcc-slab",
+     "desc": "**RCC Slabs / Beams / Projections / Shades / Ramps etc.**\nProviding, laying, compacting, and curing Reinforced Cement Concrete for slab & beams at any level/height, with plain formed finish, including finishing, vibrating through electro-mechanical vibrator, levelling, compacting, making depressions as required, fabricating/fixing & removal of formwork using approved vertical support steel pipe standards (scaffolding grade) with complete bracing system comprising diagonal cross-braces, horizontal runners, and base, and shuttering using premium grade plywood (minimum 18 mm thickness, edge-sealed) , (formwork and bracing system methodology subject to Engineer-in-Charge's written approval before execution), watering/curing & protection, lead & lift, with concrete pouring as per approved plan, including cost of construction joints as approved, and all necessary operations & arrangements to perform the said works.",
+     "para": true,
+     "close": true,
+     "rule": "Cft = slab area x thickness + beam drops below slab, floor-wise. Askari (no slab drawings): Sft provisional, re-measure in Cft.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "rcc-slab-el",
+     "desc": "**RCC Slabs / Beams 6000 PSI**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "kg": 4.5,
+     "rule": "Cft = slab area x thickness + beam drops below slab, floor-wise. Askari (no slab drawings): Sft provisional, re-measure in Cft.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "rcc-stair",
+     "desc": "**RCC Stair**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "kg": 3.4,
+     "rule": "Cft = slab area x thickness + beam drops below slab, floor-wise. Askari (no slab drawings): Sft provisional, re-measure in Cft.",
+     "src": "EON Feasibility 19-Oct-2026"
+    },
+    {
+     "t": "item",
+     "no": "c)",
+     "key": "rcc-ramp",
+     "desc": "**Ramps**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "kg": 4.5,
+     "rule": "Cft = slab area x thickness + beam drops below slab, floor-wise. Askari (no slab drawings): Sft provisional, re-measure in Cft.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "d)",
+     "key": "rcc-tanks",
+     "desc": "**RCC Concrete for all following Tanks / Pits / Wells etc., with approved water proofing agent / adhesives.**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "kg": 4.3,
+     "rule": "Cft = slab area x thickness + beam drops below slab, floor-wise. Askari (no slab drawings): Sft provisional, re-measure in Cft.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "e)",
+     "key": "rcc-parapet",
+     "desc": "**RCC Parapet**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "kg": 4.5,
+     "rule": "Cft = slab area x thickness + beam drops below slab, floor-wise. Askari (no slab drawings): Sft provisional, re-measure in Cft.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "head",
+     "no": "4.2.5",
+     "key": "rcc-same-psi",
+     "desc": "**Same as item 4.2.1 above but having Cylinder Strength of f'c 3000Psi**",
+     "para": true,
+     "rule": "Elements as rows / a) b) c); Cft each.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "rcc-drain",
+     "desc": "RCC Drain (for Plumbing Works)",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "kg": 2.2,
+     "rule": "Elements as rows / a) b) c); Cft each.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "rcc-lintels-steps",
+     "desc": "Ext Steps, Lintels, Counter Slabs etc.",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "kg": 5.5,
+     "rule": "Elements as rows / a) b) c); Cft each.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "item",
+     "no": "c)",
+     "key": "rcc-mep-pads",
+     "desc": "MEP RCC Concrete Pads",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "kg": 1.6,
+     "rule": "Elements as rows / a) b) c); Cft each.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "head",
+     "no": "4.2.6",
+     "key": "rcc-pour-only",
+     "desc": "Pouring of ready-mix concrete for columns, shear walls, lift walls, and retaining walls including all vibration, compaction, curing, and finishing as per approved drawings and Engineer's instructions. Complete with all labour, equipment, vibrators, curing materials, and quality records.",
+     "para": true,
+     "rule": "Use only when formwork is billed separately (4.3). Elements floor-wise Cu.Ft.",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "rcc-col-pour",
+     "desc": "For Columns - having Cylinder Strength of f'c 6500Psi by use Plasticizer BASF 850 or equivalent in percentage by weight of Cement to enhance strength of Column.",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "kg": 6.5,
+     "rule": "Use only when formwork is billed separately (4.3). Elements floor-wise Cu.Ft.",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "rcc-wall-pour",
+     "desc": "**Core/Shear/Lift Walls - having Cylinder Strength of f'c 6500Psi**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "kg": 5.0,
+     "rule": "Use only when formwork is billed separately (4.3). Elements floor-wise Cu.Ft.",
+     "src": "IVORY"
+    },
+    {
+     "t": "head",
+     "no": "4.3",
+     "desc": "FORMWORK",
+     "lv": 2.5
+    },
+    {
+     "t": "head",
+     "no": "4.3.1",
+     "key": "fw-steel",
+     "desc": "**MS Fair Face Formwork with M.S Pipes Scaffolding**\nSupply, erection, alignment, bracing, maintenance, and removal of steel formwork for columns, shear walls, lift walls, and retaining walls including all panels, tie rods, clamps, walers, bracing, oiling, taping, and accessories.",
+     "para": true,
+     "close": true,
+     "rule": "Sft of contact area. IVORY: measured on 'Formwork' sheet; early floors estimated as concrete Cft x factor (columns x1.8-2.05, walls x1.72-1.8, RW x1.05).",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "fw-col",
+     "desc": "**For Columns - MS Fair Face Formwork with M.S Pipes Scaffolding**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sft of contact area. IVORY: measured on 'Formwork' sheet; early floors estimated as concrete Cft x factor (columns x1.8-2.05, walls x1.72-1.8, RW x1.05).",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "fw-wall",
+     "desc": "**Core/Shear/Lift Walls**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sft of contact area. IVORY: measured on 'Formwork' sheet; early floors estimated as concrete Cft x factor (columns x1.8-2.05, walls x1.72-1.8, RW x1.05).",
+     "src": "IVORY"
+    },
+    {
+     "t": "head",
+     "no": "4.3.2",
+     "key": "fw-same",
+     "desc": "**Same as item 4.3.1 above for following elements of concrete item 4.2 (type of formwork as specified against each element)**",
+     "para": true,
+     "rule": "Sft contact area per element; {ref:concrete} = the concrete item these elements belong to.",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "fw-raft-key",
+     "desc": "Raft Construction Joint Key Formwork (Shear Key) - All type of Foundations i.e. Raft/ Isolated Footings /Walls/Tank Footings etc.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "rule": "Sft contact area per element; {ref:concrete} = the concrete item these elements belong to.",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "fw-rw",
+     "desc": "**RCC Walls i.e. Retaining Walls, RW-Columns etc.,,**\n**FAIR FACE FORMWORK WITH M.S PIPES SCAFFOLDING.**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sft contact area per element; {ref:concrete} = the concrete item these elements belong to.",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "c)",
+     "key": "fw-slab",
+     "desc": "**RCC Slabs & Beams / Swimming Pool/ Projections/ Shades/ Ramps etc.**\n**Best Quality Ply wood Formwork (4 x time use Only) with M.S Pipe Scaffolding.**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sft contact area per element; {ref:concrete} = the concrete item these elements belong to.",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "d)",
+     "key": "fw-stair",
+     "desc": "RCC Stair",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sft contact area per element; {ref:concrete} = the concrete item these elements belong to.",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "e)",
+     "key": "fw-tanks",
+     "desc": "**Tanks/Pits/Wells etc., with approved water proofing agent/adhesives.**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "rule": "Sft contact area per element; {ref:concrete} = the concrete item these elements belong to.",
+     "src": "IVORY"
+    },
+    {
+     "t": "head",
+     "no": "4.3.3",
+     "key": "fw-same-3000",
+     "desc": "**Same as item 4.3.1 above for following elements of concrete item 4.2.5**",
+     "para": true,
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "fw-lintels",
+     "desc": "RCC Lintels Beams etc.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "fw-mep-pads",
+     "desc": "MEP RCC Concrete Pads",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "4.3.4",
+     "key": "fw-raft-sides",
+     "desc": "Providing, erecting and stripping formwork to sides of raft.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "rule": "Sft = raft perimeter x raft depth.",
+     "src": "NSIT Pulse One Plaza 26-Nov-2026"
+    },
+    {
+     "t": "sec",
+     "no": "5",
+     "desc": "STEEL REINFORCEMENT"
+    },
+    {
+     "t": "head",
+     "no": "5.1",
+     "key": "steel",
+     "desc": "Providing, cutting, bending, fabricating, placing, and installing deformed steel bar reinforcement in specified positions at any height/level for all concrete elements, including binding wire (18 SWG), chairs, concrete cover spacers, loading/unloading, proper stacking on dunnage, handling & storage under cover, splices, welding where required, lead & lift, testing sample preparation, and all operations & arrangements to perform the works.",
+     "para": true,
+     "close": true,
+     "rule": "Ton = kg from BBS / 1000 (ARX =Steel!H15/1000; HIVE =('Steel Summary'!H16+H15*wastage)/1000). Without BBS: kg/cft factors raft 3.0, columns 6.5, slab & beams 4.5, lift wall 5.0. GVR text: only laps shown on drawings or instructed are payable.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "steel-g60",
+     "desc": "**Grade-60 (min. 60,000 psi yield strength)**",
+     "unit": "Ton",
+     "qt": "ton",
+     "fw": false,
+     "steelAuto": true,
+     "rule": "Ton = kg from BBS / 1000 (ARX =Steel!H15/1000; HIVE =('Steel Summary'!H16+H15*wastage)/1000). Without BBS: kg/cft factors raft 3.0, columns 6.5, slab & beams 4.5, lift wall 5.0. GVR text: only laps shown on drawings or instructed are payable.",
+     "src": "ARX template"
+    },
+    {
+     "t": "sec",
+     "no": "6",
+     "desc": "MASONRY WORK"
+    },
+    {
+     "t": "head",
+     "no": "6.1",
+     "key": "block",
+     "desc": "Providing and laying concrete block masonry having 1500 psi compressive cube strength at 28 days for Internal / External walls as in specified thickness & laid in specified cement sand mortar, placed at any height / level masonry to be laid in courses true to line, level and plumb, protected and properly cured including scaffolding, wastage, deep joints to receive rendering, chiseling including all dowels / steel bars / anchoring / GI wall ties / strip etc., to be installed horizontally / vertically as specified in general notes / details drawing typical, curing, excluding placing of all embedded items as necessary related to MEP provisions.",
+     "para": true,
+     "close": true,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "6.1.1",
+     "key": "block-8-solid",
+     "desc": "**200mm(8\") Th. Solid Concrete Block Masonry in 1:4 CS Mortar**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "6.1.2",
+     "key": "block-8-hollow",
+     "desc": "**Ditto item 6.1 but 200mm(8\") Th. Hollow Concrete block masonry in 1:4 mortar. & P.C.C filling with Steel reinforcement.**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "6.1.3",
+     "key": "block-4-solid",
+     "desc": "**Ditto item 6.1 but 100mm(4\") Th. Solid Concrete block masonry in 1:4 mortar.**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "6.1.4",
+     "key": "block-8-ext",
+     "desc": "**200mm(8\") Th. Solid Concrete Block Masonry in 1:4 CS Mortar (External Wall)**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "item",
+     "no": "6.1.5",
+     "key": "block-4-hollow",
+     "desc": "**Ditto item 6.1 but 100mm(4\") Th. Hollow Concrete Block Masonry in 1:4 CS Mortar**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "6.1.6",
+     "key": "block-6-solid",
+     "desc": "**Ditto item 6.1 but 150mm(6\") Th. Solid Concrete block masonry in 1:4 mortar.**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "JADE ForeCasting 29-Oct-2026"
+    },
+    {
+     "t": "item",
+     "no": "6.1.7",
+     "key": "block-6-parapet",
+     "desc": "**Ditto item 6.1 but 6\" thick roof parapet wall, 3'-0\" high.**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "6.1.8",
+     "key": "brick-4-ohwt",
+     "desc": "**Ditto item 6.1 but 100mm(4\") Th. Brick masonry in 1:5 CS Mortar for OHWT**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "rule": "Sq.Ft (ARX, GVR 4\", Askari Sft) = wall length x height less openings; Cft (EON, IVORY, GVR 8\") = Sq.Ft x thickness. Floor-wise rows; Askari: SUMIFS by floor, typical floors / multiplier.",
+     "src": "GVR CS"
+    },
+    {
+     "t": "head",
+     "no": "6.2",
+     "key": "clc-block",
+     "desc": "Providing and laying concrete CLC block masonry having 600 psi compressive cube strength at 28 days for Internal / External walls as in specified thickness & laid in specified cement sand mortar, placed at any height / level masonry to be laid in courses true to line, level and plumb, protected and properly cured including scaffolding, wastage, deep joints to receive rendering, chiseling including all dowels / steel bars / anchoring / GI wall ties / strip etc., to be installed horizontally / vertically as specified in general notes / details drawing typical, curing, excluding placing of all embedded items in position i.e. conduits / sleeves / anchors / all other fittings / accessories etc., as necessary related to MEP provisions.",
+     "para": true,
+     "close": true,
+     "src": "GVR ForeCasting"
+    },
+    {
+     "t": "item",
+     "no": "6.2.1",
+     "key": "clc-8",
+     "desc": "**200mm(8\") Th. Solid Concrete Block Masonry in 1:4 CS Mortar (CLC Blocks)**",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "src": "GVR ForeCasting"
+    },
+    {
+     "t": "item",
+     "no": "6.2.2",
+     "key": "clc-4",
+     "desc": "**Ditto item 6.2 but 100mm(4\") Th. Solid Concrete block masonry in 1:4 mortar. (CLC Blocks)**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "src": "GVR ForeCasting"
+    },
+    {
+     "t": "item",
+     "no": "6.3",
+     "key": "block-behind-rw",
+     "desc": "Providing and laying Concrete Block Masonry 4\" Thick having 1250 psi compressive cube strength at 28 days on retaining wall back /between pile pockets/pile facing as in specified thickness & laid in specified cement sand mortar, placed at any height/level masonry to be laid in courses true to line, level and plumb, protected and properly cured including scaffolding, wastage, deep joints to receive rendering, chiseling, removal of soil including all dowels/ steel bars / anchoring/ GI wall ties/strip etc., to be installed horizontally/ vertically as specified in general notes / details to finish.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "JADE Sft floor-wise; IVORY 9.3 and EON 6.4.1 bill it in Cu.Ft / Cu-ft.",
+     "src": "JADE ForeCasting 29-Oct-2026"
+    },
+    {
+     "t": "sec",
+     "no": "7",
+     "desc": "CEMENT PLASTER"
+    },
+    {
+     "t": "item",
+     "no": "7.1",
+     "key": "plaster-ceiling",
+     "desc": "Providing and applying 1/2\" thick CS Plaster in (1:4) CS mortar at any floor or at any height on Ceiling i.e. soffit of slabs, projections, up stands, down stands, shelves and Stair etc., by using approved quality fine aggregate sand, including all bends, corners, recesses and hacking the concrete surfaces, wastage and scaffolding to complete. All plaster to be finished smooth with steel float in true level, line and properly cured, keeping the roof slab properly wet.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Sft = soffit area of slabs + projections, stairs, etc., floor-wise.",
+     "src": "ARX template"
+    },
+    {
+     "t": "head",
+     "no": "7.2",
+     "key": "plaster-wall",
+     "desc": "Providing and applying of Cement Sand Plaster at any floor or any height using approved quality sand preferably machine mixed mortar, including all bends corners recess including scaffolding, wastage, hacking the concrete surfaces, racking the masonry joints and providing 8\" wide galvanized 17 SWG 3/4\" x 3/4\" size welded mesh fixed with G.I staples on masonry concrete joints. All plaster to be finished smooth with steel float in true level, line, plumb and properly cured, making Special Features whereas required like grooves, cuttings, Ideas, curves, cornices, sides, moulding, stripping, designing pergolas, MEP Shafts as necessary to finish the works.",
+     "para": true,
+     "close": true,
+     "rule": "Sft = wall length x height both faces less openings, floor-wise.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "7.2.1",
+     "key": "plaster-int",
+     "desc": "Internal Surfaces of all Vertical Surfaces i.e. Walls / Columns etc. 1/2\" thick minimum cement sand plaster 1:4",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "rule": "Sft = wall length x height both faces less openings, floor-wise.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "7.3",
+     "key": "plaster-ext",
+     "desc": "**¾\" thick minimum cement sand plaster 1:4 to all External Surfaces**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "rule": "Sft of external faces (one quantity or floor-wise).",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "7.4",
+     "key": "plaster-shotcrete",
+     "desc": "**1\" to 1.5\" Avg. THICK PLASTER ON Shortcrete SURFACE AT RETAINING WALL**\nProviding and applying 1\" to 1.5\" Average Thick Plaster over Shotcrete retaining wall/tanks external face having CS 1:5 Mortar, placed at any height/level, by using of approved quality sand including mixing, placing, finishing.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "7.5",
+     "key": "plaster-block-rw",
+     "desc": "Providing, laying and applying 1\" Thick Plaster over block masonry retaining wall/tanks external face having CS 1:5 Mortar, placed at any height/level, by using of approved quality sand including mixing, placing, finishing, plate form/ scaffolding arrangements/ removal as necessary, wastage, watering/ curing, lead & lift, and all operations & arrangements to perform the works.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "IVORY"
+    },
+    {
+     "t": "item",
+     "no": "7.6",
+     "key": "plaster-piles",
+     "desc": "Providing, laying and spray Avg. 1\" Thick Plaster with wire mesh on piles face / retaining wall external face having CS 1:2 Mortar, placed at any height / level, by using of approved quality Sand including mixing, placing, finishing, vibrating, compacting, plate form arrangements / removal as necessary, wastage, watering / curing, lead & lift and all operations & arrangements to perform the works.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "GVR CS"
+    },
+    {
+     "t": "sec",
+     "no": "8",
+     "desc": "WATER PROOFING TREATMENT"
+    },
+    {
+     "t": "item",
+     "no": "8.1",
+     "key": "wp-membrane",
+     "desc": "Providing, laying and applying 4mm thick Plasto Grip (Roof Grip water proofing bituminous membrane torch applied polymerized containing non woven polyester coated on both side with APP modified bitumen compound having upper and lower surface with polyethylene film and applying Roof Grip Primer @ 3 to 4 Sq.M per liter on RCC surface & other specified positions and unrolling, including all overtops, wastage, transportation loading/ unloading, storage and with all necessary operations & arrangements to finish the said works.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "rule": "Sft: under raft = raft plan + edges; vertical = RW outer face area.",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "8.2",
+     "key": "wp-tank-plaster",
+     "desc": "Providing and laying 3/4\" thick (1:3) Cement Sand Plaster mixed with sika, imporient or equivalent waterproofing compound material @ 3% of binder content by weight and 2 coats of primer of Sika bond LA/Latex and 2 coats of seal top by Sika 105 over plaster. Keeping the walls and bottom slab properly wet, including all bends, corners, recesses and also including hacking the concrete surfaces, all plaster to be finished smooth with steel float in true level, line and properly cured.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "GVR CS"
+    },
+    {
+     "t": "item",
+     "no": "8.3",
+     "key": "wp-crystalline",
+     "desc": "Providing and applying AQUAFIN crystalline waterproofing (or approved equivalent) on the outer face of retaining wall RW-01, from the raft bottom up to road level, including surface preparation, as per the manufacturer's specification.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "8.4",
+     "key": "wp-bitumen",
+     "desc": "Providing and applying bitumen coating two coats to raft sides and outer faces of masonry below ground and to the raft bottom (30'-0\" x 37'-6\") at 14 lb per 100 Sft.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "NSIT Pulse One Plaza 26-Nov-2026"
+    },
+    {
+     "t": "head",
+     "no": "8.5",
+     "key": "wp-wet-areas",
+     "desc": "Providing and applying waterproofing to wet-area floors, turned up 6\" on the walls, including surface preparation, primer, corner fillets, overlaps and flood testing.",
+     "para": true,
+     "close": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "a)",
+     "key": "wp-baths",
+     "desc": "**Baths, powder rooms and toilets**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "b)",
+     "key": "wp-kitchens",
+     "desc": "**Kitchens and dirty kitchens**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "8.6",
+     "key": "roof-treatment",
+     "desc": "Providing and laying roof treatment (insulation, waterproofing and protective finish), including turn-ups at parapets and mumty walls, slopes to rain-water outlets and all accessories.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "9",
+     "desc": "MISCELLANEOUS WORKS"
+    },
+    {
+     "t": "item",
+     "no": "9.1",
+     "key": "water-stopper",
+     "desc": "Providing & fixing, installation of Supercast PVC Water Stopper (Thermoplastic Water Stop) 8\" / 10\" / 12\" wide at any height / level where necessary including wastage, proper jointing in position, ties, true alignment, handling and all necessary arrangements to finish satisfactory.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": false,
+     "close": true,
+     "rule": "Rft along construction joints (ARX: =ROUND(K+L+M,0) from three joint groups).",
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "9.2",
+     "key": "rear-guard",
+     "desc": "Providing & fixing, installation of Supercast PVC Rear Guard 8\" / 10\" / 12\" wide (5mm Thick) at any height / level where necessary including wastage, proper jointing in position, ties, true alignment, handling and all necessary arrangements to finish satisfactory.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": false,
+     "close": true,
+     "src": "ARX template"
+    },
+    {
+     "t": "item",
+     "no": "9.3",
+     "key": "swelling-bar",
+     "desc": "Providing and fixing swelling bar type water stopper (RX-101 or approved equivalent) in the horizontal construction joints of the retaining wall RW-01 (on the raft / slab kicker and at the beam bottom of each floor), including fixing to the concrete face.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": false,
+     "close": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "9.4",
+     "key": "water-stopper-vertical",
+     "desc": "Providing and fixing PVC water stopper in the vertical construction joints of the retaining wall RW-01 at 30'-0\" centres (Basement and Lower Ground Floor), size as approved by the Engineer-in-Charge, including jointing and fixing in position.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": false,
+     "close": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "9.5",
+     "key": "thermopore",
+     "desc": "Providing and Installation of 2\" Thick Thermopore around overhead water tank including lead/lifting, placing, fixing arrangements in position.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "Phoenix BOQ"
+    },
+    {
+     "t": "item",
+     "no": "9.6",
+     "key": "terrazzo-tanks",
+     "desc": "Providing and laying 1/2\" Terrazzo flooring with 5% pudlo powder for water proofing in all tanks / wells to finish consisting one part of cement & marble powder and two part of chips laid in position.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "GVR CS"
+    },
+    {
+     "t": "item",
+     "no": "9.7",
+     "key": "polythene",
+     "desc": "Providing and laying polythene sheet 1000 gauge under ground floor PCC, lapped 6\" and taped.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "src": "NSIT Pulse One Plaza 26-Nov-2026"
+    },
+    {
+     "t": "item",
+     "no": "9.8",
+     "key": "dismantling",
+     "desc": "Dismantling of R.C.C. beams at any level and corbels at Levels 1 & 2 of the existing structure. All debris shall be collected, transported, and disposed off from site. Upon completion, the site shall be cleaned and cleared.",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": false,
+     "close": true,
+     "src": "ARX template"
+    },
+    {
+     "t": "sec",
+     "no": "10",
+     "desc": "SCREEDING WORK"
+    },
+    {
+     "t": "item",
+     "no": "10.1",
+     "key": "pcc-pf-3in",
+     "desc": "Providing and laying 75mm (3\") thick plain cement concrete 1:2:4, power-float finished, on the Basement and Lower Ground floors including ramps, including levelling, compaction and curing.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "10.2",
+     "key": "pcc-2in-underfloor",
+     "desc": "**Ditto item 10.1 but 50mm (average 2\") thick plain cement concrete 1:2:4 under floor finishes, without power float.**",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "src": "Askari-11 PLOT 11 Finishing BOQ"
+    }
+   ]
+  },
+  {
+   "no": "2",
+   "title": "BOQ NO. 2 - FINISHING WORKS",
+   "rows": [
+    {
+     "t": "sec",
+     "no": "1",
+     "desc": "FLOOR FINISHES"
+    },
+    {
+     "t": "item",
+     "no": "1.1",
+     "key": "floor-porcelain",
+     "desc": "Providing and laying **Porcelain tile flooring** of approved size, make and colour in approved mortar / adhesive, including cutting, grouting, levelling, cleaning and protection.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Net floor area of each room from the CAD hatch / room outline (col J), wall-to-wall; typical floors measured once with Floors (x) = n.",
+     "src": "Askari-11 Finishing BOQ",
+     "subs": [
+      {
+       "no": "a)",
+       "desc": "Apartment rooms, lounges, passages, kitchens, stores, servant rooms",
+       "key": "floor-porcelain-a"
+      },
+      {
+       "no": "b)",
+       "desc": "Baths, powder rooms and dress rooms (wet areas)",
+       "key": "floor-porcelain-b"
+      },
+      {
+       "no": "c)",
+       "desc": "Terraces",
+       "key": "floor-porcelain-c"
+      },
+      {
+       "no": "d)",
+       "desc": "Lobbies, corridors, amenity and service rooms",
+       "key": "floor-porcelain-d"
+      }
+     ]
+    },
+    {
+     "t": "item",
+     "no": "1.2",
+     "key": "floor-laminate",
+     "desc": "Providing and laying **Wooden laminated flooring** of approved make and thickness, including underlay, edge trims and transition strips.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Net floor area of the rooms tagged laminate (CAD hatch).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "1.3",
+     "key": "floor-marble",
+     "desc": "Providing and laying **Marble flooring** of approved type and thickness in approved mortar, including cutting, grinding, polishing and protection.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Net floor area of the marble areas (CAD hatch).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "1.4",
+     "key": "floor-carpet",
+     "desc": "Providing and laying **Carpet** of approved make, type and colour, including underlay, grippers, edge strips and joints.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "nil": "Carpet - not shown on the drawing.",
+     "rule": "Net floor area of the carpeted rooms.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "1.5",
+     "key": "floor-ceramic",
+     "desc": "Providing and laying **Ceramic tile flooring** of approved size, make and colour in approved mortar / adhesive, including cutting, grouting, levelling, cleaning and protection.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Net floor area (CAD hatch), as item 1.1.",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "item",
+     "no": "1.6",
+     "key": "floor-granite",
+     "desc": "Providing and laying **Granite flooring** of approved type, colour and thickness in approved mortar, including cutting, grinding, polishing and protection.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Net floor area (CAD hatch), as item 1.3.",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "item",
+     "no": "1.7",
+     "key": "floor-tiles-generic",
+     "desc": "Providing and laying **floor tiles** of approved make, size, colour and shade on approved bedding, including cutting, levelling, filling of joints with approved grout, cleaning and protection till handover.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Net floor area (CAD hatch). Use when the drawing does not name the tile type.",
+     "src": "LIME-LIGHT BOQ"
+    },
+    {
+     "t": "item",
+     "no": "1.8",
+     "key": "floor-vinyl",
+     "desc": "Providing and laying **Vinyl tile flooring** of approved make, size and colour on approved adhesive, including surface preparation, cutting, edge trims, cleaning and protection.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Net floor area (CAD hatch).",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "item",
+     "no": "1.9",
+     "key": "floor-epoxy",
+     "desc": "Providing and applying **Epoxy floor coating** of approved system and thickness, including surface preparation, primer, top coats and line marking where shown.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Net floor area (CAD hatch).",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "item",
+     "no": "1.10",
+     "key": "floor-pcc-finish",
+     "desc": "Providing and laying **75mm (3\") thick plain cement concrete 1:2:4, power-float finished**, on the Basement and Lower Ground floors including ramps, including levelling, compaction and curing.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Complete floor area of the parking / service floors (CAD outline), less nothing for walls.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "2",
+     "desc": "WALL FINISHES"
+    },
+    {
+     "t": "item",
+     "no": "2.1",
+     "key": "wall-tiles-porcelain",
+     "desc": "Providing and fixing Porcelain wall tiles of approved size and make on bath, powder and toilet walls up to the ceiling, including cutting, grouting, corner trims and cleaning.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Wall girth of each bath x tile height (Parameters TILE_H, full height to ceiling), less door openings (d/d rows Floors(x) -1).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "2.2",
+     "key": "backsplash",
+     "desc": "Providing and fixing porcelain tile **Kitchen backsplash on the walls** above the kitchen counters **(height taken 2'-0\")**, including cutting, grouting and trims.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Counter run (= counter / base-cabinet run) x backsplash height (Parameters BACKSPLASH_H).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "2.3",
+     "key": "emulsion-walls",
+     "desc": "Providing and applying **emulsion paint** of approved make and colour on internal plastered **walls**, including surface preparation, putty, primer and finish coats.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Room girth x (paint height - skirting height), Add: above doors / below & above windows / jambs, Less: tiled faces; stair soffit linked from the plaster sheet.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "2.4",
+     "key": "weather-shield",
+     "desc": "Providing and applying **External weather shield texture** finish of approved system on external plastered surfaces, including surface preparation, primer and finish coats.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "rule": "= external plaster area (02 External Plaster, sub-groups 'External*'); ONE row for the building (owner rejected floor-wise).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "2.5",
+     "key": "wall-cladding",
+     "desc": "Providing and fixing (material as per elevation) **wall cladding** of approved make, size and colour on approved fixing system, including cutting, joints, sealant and cleaning.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "nil": "Wall cladding - not shown on the plans or elevations.",
+     "rule": "Face area of the cladding as on the elevations, less openings.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "2.6",
+     "key": "wall-tiles-ceramic",
+     "desc": "Providing and fixing **Ceramic wall tiles** of approved size and make on bath, toilet and kitchen walls up to the height shown high, including cutting, grouting, corner trims and cleaning.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Wall girth x tile height, less openings.",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "item",
+     "no": "2.7",
+     "key": "paint-walls-generic",
+     "desc": "Providing and applying **paint** of approved type, make and shade on internal wall surfaces including window jambs (window openings deducted), including surface preparation, putty, primer and finish coats as per manufacturer's specification, and scaffolding at any height / level.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Room girth x height, less window openings, add jambs.",
+     "src": "LIME-LIGHT BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "3",
+     "desc": "SKIRTING"
+    },
+    {
+     "t": "item",
+     "no": "3.1",
+     "key": "skirting-porcelain",
+     "desc": "Providing and fixing **Porcelain tile skirting** matching the floor tile, including cutting and grouting.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Room girth on wall and column faces (and under windows), less door widths; height in Parameters SKIRT_H (4\").",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "3.2",
+     "key": "skirting-laminate",
+     "desc": "Providing and fixing **Wooden laminated skirting** matching the laminated floor.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Girth of the laminate rooms less door widths.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "3.3",
+     "key": "skirting-marble",
+     "desc": "Providing and fixing **Marble skirting** of approved type matching the marble floor, including cutting, grinding and polishing.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Girth of the marble areas less door widths.",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "item",
+     "no": "3.4",
+     "key": "skirting-generic",
+     "desc": "Providing and fixing **floor skirting** of approved material, height and shade, including cutting, fixing, filling of joints, cleaning and protection till handover.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Room girth less door widths.",
+     "src": "LIME-LIGHT BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "4",
+     "desc": "CEILING WORKS"
+    },
+    {
+     "t": "item",
+     "no": "4.1",
+     "key": "ceiling-pop",
+     "desc": "Providing and applying Plaster of Paris **(POP) ceiling** finish, including preparation, edges and cornices as per approved details.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Ceiling area = floor area of the rooms tagged POP (CAD hatch, col J).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "4.2",
+     "key": "ceiling-pop-paint",
+     "desc": "Providing and applying **paint on POP ceilings**, including surface preparation, primer and finish coats.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "= POP ceiling area of the same floor (J =SUMIFS(K:K,B:B,<floor>,M:M,\"POP ceiling\")/E).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "4.3",
+     "key": "ceiling-gypsum",
+     "desc": "Providing and fixing **gypsum board false ceiling** of approved make and thickness on approved suspension system (main and cross runners, hangers, wall angles and fixings), including cut-outs for light fittings and AC grilles / diffusers, joint taping and compound, making good to a smooth finish ready for paint, and scaffolding at any height / level (painting measured separately).",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "nil": "Gypsum ceiling - not shown on the drawing.",
+     "rule": "Ceiling area of the rooms with false ceiling (plan area).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "4.4",
+     "key": "ceiling-gypsum-paint",
+     "desc": "Providing and applying **paint** of approved type, make and shade on gypsum board false ceiling, including surface preparation, putty, primer and finish coats as per manufacturer's specification, and scaffolding at any height / level.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "= gypsum ceiling area.",
+     "src": "LIME-LIGHT BOQ"
+    },
+    {
+     "t": "item",
+     "no": "4.5",
+     "key": "ceiling-paint-soffit",
+     "desc": "Providing and applying **emulsion paint** of approved make and colour on plastered ceilings / slab soffits, including surface preparation, putty, primer and finish coats.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Ceiling plaster area of the rooms without false ceiling.",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "sec",
+     "no": "5",
+     "desc": "STAIR MARBLE"
+    },
+    {
+     "t": "item",
+     "no": "5.1",
+     "key": "stair-marble",
+     "desc": "Providing and fixing 3/4\" thick marble of approved type on **stair treads, risers** and landings in approved mortar, including nosing, grinding and polishing.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Treads: Nos x stair width x going; risers: Nos x width x riser; landings by area (J). One Main BOQ row per floor = Treads + Risers + Corner landings.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "5.2",
+     "key": "stair-marble-skirting",
+     "desc": "Providing and fixing **marble skirting** on the main stair, along the sloped flights and the landings.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Flight length along the slope (going x SQRT(rise^2+going^2)/going) + landing walls.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "6",
+     "desc": "RAILING"
+    },
+    {
+     "t": "item",
+     "no": "6.1",
+     "key": "railing-glass",
+     "desc": "Providing and fixing **Glass Railing** on terrace edges, including fixings and finishing.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Open edge length of terraces / balconies.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "6.2",
+     "key": "railing-stair",
+     "desc": "Providing and fixing **Railing around the main stair** well (inner edge of flights and floor guard).",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Inner edge of each flight along the slope (x 1.162 slope factor in Askari) + floor guard.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "6.3",
+     "key": "railing-ms",
+     "desc": "Providing and fixing **MS railing** of approved design, 3'-0\" high, including handrail, balusters, fixings, primer and paint.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Railing length along the slope / edge.",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "item",
+     "no": "6.4",
+     "key": "railing-ss",
+     "desc": "Providing and fixing **Stainless steel railing** of approved grade and design, 3'-0\" high, including handrail, balusters / glass holders, fixings and polishing.",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Railing length along the slope / edge.",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "sec",
+     "no": "7",
+     "desc": "DOORS & WINDOWS"
+    },
+    {
+     "t": "item",
+     "no": "7.1",
+     "key": "doors-sft",
+     "desc": "Providing and fixing **Doors** complete with frames, shutters, hardware and finishes, size as per wall opening (jamb to jamb), opening height 8'-0\". Measured in Sft of the wall opening (Nos x width x 8'-0\" height).",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "rule": "Count per type / width on the measurement sheet (Nos); Main BOQ row per type: C text 'Double door - ... 6'-0\" x 8'-0\" (n Nos)', E = ROUND(Nos x I3,0) x W x H; zero-count types deleted. Rows by door type and size (Sub-group '<type> <W> x 8'-0\"')",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "7.1",
+     "key": "doors-nos",
+     "desc": "Providing and fixing **(type as per schedule) door** of size (width) x (height) complete with frame, shutter, hardware and finish as per door schedule.",
+     "unit": "Nos",
+     "qt": "count",
+     "fw": false,
+     "close": true,
+     "rule": "Count per type and size from the door schedule / CAD blocks.",
+     "src": "office sentence pattern (in no source BOQ), specs left \"approved\""
+    },
+    {
+     "t": "item",
+     "no": "7.2",
+     "key": "windows",
+     "desc": "Providing and fixing **Windows** complete with frames, glazing, hardware and sealants (width x 7'-6\" high as on the elevations).",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Width on plan x window height (Parameters WIN_H); Main BOQ per floor = SUMIFS by floor only.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "7.3",
+     "key": "glass-partition",
+     "desc": "Providing and fixing **clear tempered glass partition** of approved thickness, 9'-0\" high, in approved top and bottom channels / profiles, including silicone sealant, all fixing accessories, protection and cleaning.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Partition length x height.",
+     "src": "LIME-LIGHT BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "8",
+     "desc": "WARDROBES"
+    },
+    {
+     "t": "item",
+     "no": "8.1",
+     "key": "wardrobes",
+     "desc": "Providing and fixing **Wardrobes** complete with shutters, shelves, hardware and finish, measured as front length x 8'-0\" height (Sft).",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Front length on plan x wardrobe height (Parameters WARDROBE_H).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "item",
+     "no": "8.2",
+     "key": "wardrobe-base-pcc",
+     "desc": "Providing and laying plain cement concrete 1:3:6, 4\" thick, as base under the **wardrobes (PAD)**, measured on the wardrobe footprint = front length x 2'-0\" deep x 4\" thick (Cft).",
+     "unit": "Cft",
+     "qt": "vol",
+     "fw": true,
+     "close": true,
+     "rule": "Front length x depth x thickness.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "9",
+     "desc": "KITCHEN CABINETS"
+    },
+    {
+     "t": "item",
+     "no": "9.1",
+     "key": "kitchen-cabinets",
+     "desc": "Providing and fixing **kitchen cabinets** complete with carcass, shutters, shelves, hardware and finish, measured on front area.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Base: run (+2' at an L corner) x base height; wall: same run x wall-cabinet height.",
+     "src": "Askari-11 Finishing BOQ",
+     "subs": [
+      {
+       "no": "a)",
+       "desc": "Base cabinets (height taken {base_h})",
+       "key": "kitchen-cabinets-a"
+      },
+      {
+       "no": "b)",
+       "desc": "Wall cabinets (height taken {wall_h}; run = base run)",
+       "key": "kitchen-cabinets-b"
+      }
+     ]
+    },
+    {
+     "t": "sec",
+     "no": "10",
+     "desc": "KITCHEN COUNTER TOPS"
+    },
+    {
+     "t": "item",
+     "no": "10.1",
+     "key": "counter-tops",
+     "desc": "Providing and fixing **kitchen counter tops**, 2'-0\" deep, including edge finishing and cut-outs.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": true,
+     "close": true,
+     "rule": "Counter run x depth (Parameters COUNTER_D).",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "11",
+     "desc": "MS PERGOLA"
+    },
+    {
+     "t": "item",
+     "no": "11.1",
+     "key": "ms-pergola",
+     "desc": "Providing and fixing **MS frame pergola** with louvres on the roof, including painting.",
+     "unit": "Sft",
+     "qt": "area",
+     "fw": false,
+     "close": true,
+     "rule": "Plan area L x B, Less: open centre.",
+     "src": "Askari-11 Finishing BOQ"
+    },
+    {
+     "t": "sec",
+     "no": "12",
+     "desc": "METAL STAIR (EMERGENCY EXIT)"
+    },
+    {
+     "t": "item",
+     "no": "12.1",
+     "key": "metal-stair",
+     "desc": "Providing and fixing **metal stair** (emergency exit) including railing, U-shaped, 12'-3\" x 7'-0\" on plan: two flights 3'-6\" wide, each of 10 treads 10½\" going (8'-9\") and 5'-7½\" rise (storey height 11'-3\"), with a mid landing 7'-0\" x 3'-6\"; railing on the outer sides of the flights and the landing and between the flights. 4 Nos. stairs, Ground Floor to Roof. Measured in Rft: each flight along the slope (10.40') plus the landing length (7'-0\").",
+     "unit": "Rft",
+     "qt": "len",
+     "fw": true,
+     "close": true,
+     "rule": "Flights along the slope =SQRT(going^2+(storey/2)^2) x Nos + landing length x Nos, per floor.",
+     "src": "Askari-11 Finishing BOQ"
+    }
+   ]
+  }
+ ]
+}
