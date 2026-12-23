@@ -35,6 +35,10 @@
   And for `takeoff/measure.js` (the measurement engine: geometry and QS formulas, unit-tested by
   `tools/test_takeoff_measure.js` in plain Node), and `takeoff/workbook.js` (the CostX-style Workbook, Costing → Workbook,
   tested by `tools/test_takeoff_workbook.js`).
+  And for `takeoff/boq.js` and `takeoff/boq-lib.json` (Costing → BOQ (house format): the office's standard items, Main BOQ +
+  Measurement + BOQ Summary + Parameters in Excel; tested by `tools/test_takeoff_boq.js`). The library is built from the
+  study of the office BOQs (ARX / GVR / IVORY / EON wording for BOQ No. 1, Askari-11 for BOQ No. 2): words between `** **`
+  are bold, `close: true` adds the closing sentence; never add a spec the drawings do not state, never a client-supply line.
 - `takeoff/dwg/_framework/` is the second DWG reader (ACadSharp compiled to WebAssembly, ~20 MB), built from
   `tools/takeoff-dwg/ZdDwg.cs` by `tools/takeoff-dwg/build.ps1` (.NET 10 SDK + `dotnet workload install wasm-tools`, git) on
   ACadSharp's own source (v3.8.35 + CSUtilities a6505ab, fetched by the script) with `tools/takeoff-dwg/acadsharp.patch` — a
@@ -126,3 +130,19 @@
 - `app/ZD-Takeoff.exe` (friends: opens `takeoff/?team`) and `app/ZD-Takeoff-Pro.exe` (owner: the full app) are
   built from `tools/takeoff-app/App.cs` by `tools/takeoff-app/build.ps1` (Windows' own csc, WebView2 inside the
   .exe). They load the live site, so a takeoff change needs no new .exe; rebuild only when App.cs changes.
+
+# AutoBOQ (`tools/autoboq/`, the user's `D:\AutoBOQ`)
+
+- AutoBOQ = PDF Takeoff opened as `takeoff/?autoboq` (its start screen leads with New BOQ from drawings / from my calculation /
+  Calculation template; no links to the other ZD pages), as a Windows app that runs **offline from one folder**:
+  `tools/autoboq/build.ps1 [-Out D:\AutoBOQ] [-FromGitHub]` copies `takeoff/` (+ `zameen-developments/index.html` for the rate
+  library) into `<Out>\app`, downloads every jsDelivr library the code loads into `app\takeoff\lib\npm` and points the code at
+  them (it counts its changes and stops when the takeoff loads a library another way: then update the script), and builds
+  `AutoBOQ.exe` from `tools/autoboq/AutoBOQ.cs` (WebView2 serving `app\` at `https://autoboq.example/`, projects in `<Out>\data`,
+  files saved through Windows' Save dialog, `--trust=<key>` / `--untrust` for the trusted-computer key). `data\` and `Output\`
+  are never touched. `Update AutoBOQ.cmd` in the folder rebuilds from GitHub's main branch.
+- A new CDN library in takeoff.js / cad.js (or a new file one of them loads) needs its files listed in build.ps1's switch.
+- The calculation workbook import and template live in `takeoff/boq.js` (Import workbook, Template); a row goes only to the item
+  its workbook names (key, `[key]`, or number; a number in both BOQs told apart only by the block's own description) — never by
+  word likeness. `tools/test_takeoff_autoboq.js` checks the start screen, the template, the three workbook layouts and a round
+  trip of the exported Measurement sheet.
