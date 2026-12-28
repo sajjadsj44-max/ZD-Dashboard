@@ -4010,7 +4010,7 @@ let BOQK = null;
 const boqMod = () => BOQK || (BOQK = import("./boq.js" + CADV).catch(e => { BOQK = null; throw e; }));
 const boqApi = () => ({P, S, ver: CADV, save, refresh, toast, busy, ask, choose, esc, f2, f3, fq, uL, uV, isM, dmy, today, uid, cond, condQ, condQTypes, QT_NAMES, condVars, condTotals, measLines,
   billLines, rateOf, raLib, boqMatches, normU, loadExcel, saveBlob, fileBase, xlLetter, locOf, floorSort, floorGroups, pageName, kindName});
-async function openBoq(){ if (!P.proj) return toast("Open a project first", 2000); try { (await boqMod()).open(boqApi()); } catch (e) { toast("The BOQ could not be loaded — " + (e.message || e), 5000); } }
+async function openBoq(opts){ if (!P.proj) return toast("Open a project first", 2000); try { (await boqMod()).open(boqApi(), opts && opts.book ? {book: true} : null); } catch (e) { toast("The BOQ could not be loaded — " + (e.message || e), 5000); } }
 async function boqXls(){ if (!P.proj) return toast("Open a project first", 2000); try { await (await boqMod()).exportExcel(boqApi()); } catch (e) { toast("The BOQ could not be loaded — " + (e.message || e), 5000); } }
 /* a condition's quantities by type (CostX's quantity types): its own (Q, in its unit), length, wall area (× H × faces), volume
    (× H × T), area, perimeter, perimeter less doors, count — each {v, unit, name} from its measurements (only: some of them).
@@ -14419,6 +14419,14 @@ function wire(){
   $("bNewProj").onclick = async () => { const v = await ask("New project", '<div class="fg w2"><label>Project name</label><input type="text" id="dlgName" placeholder="e.g. NEO — Block A ground floor"></div>', "Create", () => ({name: $("dlgName").value.trim() || "Untitled takeoff"}), "dlgName");
     if (!v) return; const pr = newProject(v.name); await dbPut("projects", pr); keepStorage(); await openProject(pr.id); };
   $("bImport").onclick = () => $("impIn").click();
+  /* AutoBOQ (takeoff/?autoboq — the AutoBOQ Windows app opens the takeoff so): the start screen leads with a new BOQ from drawings (the
+     PDF / DWG / DXF chooser opens on the new project) or from your own calculation (the BOQ opens on Import workbook), and the template */
+  const abqNew = async title => { const v = await ask(title, '<div class="fg w2"><label>Project name</label><input type="text" id="dlgName" placeholder="e.g. NEO — Block A"></div>', "Create", () => ({name: $("dlgName").value.trim() || "Untitled BOQ"}), "dlgName");
+    if (!v) return null; const pr = newProject(v.name); await dbPut("projects", pr); keepStorage(); await openProject(pr.id); return pr; };
+  if ($("abqDraw")) {
+    $("abqDraw").onclick = async () => { if (await abqNew("New BOQ from drawings")) $("fileIn").click(); };
+    $("abqCalc").onclick = async () => { if (await abqNew("New BOQ from my calculation")) await openBoq({book: true}); };
+    $("abqTpl").onclick = async () => { try { await (await boqMod()).template(boqApi()); } catch (e) { toast("The template could not be made — " + (e.message || e), 5000); } }; }
   $("bExportAll").onclick = () => exportAllDialog();
   $("impIn").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     try { await (isBundle(await f.slice(0, 64).arrayBuffer()) ? importBundle(f) : importProject(new TextDecoder().decode(await f.arrayBuffer()))); keepStorage(); } catch (er) { toast("Could not import: " + er.message, 5000); } };   // (a project file with its PDFs: read a piece at a time)

@@ -8,7 +8,9 @@
 try { var zdSet = JSON.parse(localStorage.getItem("zdTakeoffSet") || "{}"); if (zdSet && (zdSet.look === "classic" || zdSet.look === "colourful")) document.documentElement.setAttribute("data-look", zdSet.look === "classic" ? "classic" : "colour"); if (zdSet && zdSet.condBtn === true) document.documentElement.setAttribute("data-condbtn", ""); } catch (e) {}</script>
 <link rel="manifest" href="manifest.webmanifest">
 <script>/* the friends' link takeoff/?team: its own installable app (which opens on ?team again) and the team view from the first paint */
-if (new URLSearchParams(location.search).has("team")) { document.documentElement.classList.add("zd-team"); document.querySelector('link[rel="manifest"]').href = "manifest-team.webmanifest"; }</script>
+if (new URLSearchParams(location.search).has("team")) { document.documentElement.classList.add("zd-team"); document.querySelector('link[rel="manifest"]').href = "manifest-team.webmanifest"; }
+/* AutoBOQ (takeoff/?autoboq, as the AutoBOQ Windows app opens it): the start screen leads with the BOQ, under its own name */
+if (new URLSearchParams(location.search).has("autoboq")) { document.documentElement.classList.add("zd-autoboq"); document.title = "AutoBOQ"; }</script>
 <meta name="theme-color" content="#0f2942">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -444,6 +446,10 @@ table.sh .ds{font-size:10.5px;color:var(--muted)}
 .chatp{position:fixed;right:16px;bottom:16px;z-index:9000;width:min(440px,calc(100vw - 32px));height:min(560px,calc(100vh - 90px));display:none;flex-direction:column;background:#fff;color:var(--txt);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px rgba(15,41,66,.28);overflow:hidden}.chatp.on{display:flex}.chh{display:flex;align-items:center;gap:6px;padding:9px 12px;background:var(--navy);color:#fff}.chh .sp{flex:1}.chw{flex:1;min-height:0;display:flex;flex-direction:column}.chs{display:flex;flex:1;min-height:0}.cht{width:140px;flex:none;border-right:1px solid var(--line);overflow:auto}.cht button{display:block;width:100%;text-align:left;padding:8px;border:0;border-bottom:1px solid var(--line);background:none;cursor:pointer;font:inherit;color:inherit}.cht button.on{background:#eef4ff}.cht small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cht .n,.chbadge{float:right;background:var(--red);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;font-weight:700}.chbadge{float:none;margin-left:5px}.chl{flex:1;min-height:0;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:6px;background:#f6f8fb}.chm{max-width:82%;align-self:flex-start;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 9px;font-size:13px;overflow-wrap:anywhere}.chm.me{align-self:flex-end;background:#e3eeff;border-color:#c9dcff}.chm small{display:block;color:var(--muted);font-size:10.5px;margin-top:2px}.chf{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}.chf:empty{display:none}.chf textarea{flex:1;resize:none;font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px}.chq{padding:10px 12px}   /* the Feedback / Inbox chat */
 input.secret{-webkit-text-security:disc}   /* a secret field: drawn as dots, never a browser password field (nothing offered to save) */
 .zd-team [data-bak],.zd-team #bRecover,.zd-team #exBak,.zd-team a.back,.zd-team #start h2 > a.btn{display:none !important}   /* the friends' link (?team): no backups, no links to the other ZD pages */
+.abq,.abqName{display:none}.zd-autoboq .abq{display:block}.zd-autoboq .abqName{display:inline}.zd-autoboq .tkName,.zd-autoboq #start h2 > a.btn,.zd-autoboq a.back{display:none !important}   /* AutoBOQ (?autoboq) */
+.abqGo{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px 14px}.abqGo .btn{display:flex;flex-direction:column;align-items:flex-start;gap:4px;height:auto;padding:12px 14px;text-align:left;white-space:normal;line-height:1.35}
+.abqGo .btn b{font-size:14px}.abqGo .btn span{font-weight:400;font-size:12px;opacity:.88}.abqSteps{margin:0 14px 12px 32px;line-height:1.6;color:var(--muted,#52606d)}
+@media (max-width:720px){.abqGo{grid-template-columns:1fr}}
 .stgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;max-height:260px;overflow:auto;padding:2px}   /* the stamp picker */
 .stp{position:relative;border:2px solid var(--sc);border-radius:7px;background:#fff;color:var(--sc);font:800 11px/1.2 "Segoe UI",Arial,sans-serif;letter-spacing:.3px;padding:10px 6px;cursor:pointer;text-align:center}
 .stp.on{box-shadow:0 0 0 3px rgba(43,125,233,.35);background:#f4f8ff}
@@ -1672,9 +1678,18 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 </div>
 
 <div id="start"><div class="wrap">
-  <h2>Sajjad QS PDF TAKEOFF Software <a class="btn sm" href="../dashboards/" style="float:right;font-size:12px;font-weight:600;text-decoration:none" title="Change Management, Drawing Tracker and the other ZD dashboards">All dashboards &rarr;</a></h2>
+  <h2><span class="tkName">Sajjad QS PDF TAKEOFF Software</span><span class="abqName">AutoBOQ</span> <a class="btn sm" href="../dashboards/" style="float:right;font-size:12px;font-weight:600;text-decoration:none" title="Change Management, Drawing Tracker and the other ZD dashboards">All dashboards &rarr;</a></h2>
   <p class="sub">Measure areas, lengths and counts straight off PDF drawings, with the scale read from the drawing, snapping to the
     drawing's own lines, and a measurement sheet in the house format (Nos × L × W × H, decimal feet, deductions as their own rows).</p>
+  <div class="card abq" id="abqCard"><div class="hd"><h3>Drawings and your calculation in &mdash; the BOQ in the house format out, in Excel</h3></div>
+    <div class="abqGo">
+      <button class="btn pri" id="abqDraw"><b>New BOQ from drawings</b><span>PDF, DWG or DXF &mdash; big files too. Measure on the drawing, then Costing &rarr; BOQ (house format).</span></button>
+      <button class="btn pri" id="abqCalc"><b>New BOQ from my calculation</b><span>Your Excel or CSV calculation in: each row to the BOQ item its own sheet names.</span></button>
+      <button class="btn" id="abqTpl"><b>Calculation template</b><span>An Excel sheet to fill: BOQ item from a list of the standard items, Floor, Nos &times; L &times; B &times; H.</span></button>
+    </div>
+    <ol class="abqSteps small"><li>Drawings or your calculation in (or both: measure what the calculation does not have).</li>
+      <li>Standard items in the office's own wording &mdash; BOQ No. 1 Grey Structure, BOQ No. 2 Finishing; floors, typical floors &times; N.</li>
+      <li>Export Excel: Main BOQ, Measurement sheet (one block per item, floor-wise), BOQ Summary, Parameters &amp; Notes &mdash; linked by formulas.</li></ol></div>
   <div class="card"><div class="hd"><h3>Projects</h3><input type="search" id="projectSearch" placeholder="Search projects…" aria-label="Search projects"><button class="btn" id="bExportAll" title="Every project with its PDFs in one file, to open them all on another computer">Export projects</button><button class="btn" id="bImport">Import project</button><input type="file" id="impIn" accept=".json,.zdtakeoff,application/json" hidden>
     <button class="btn pri" id="bNewProj">+ New project</button></div><div id="projList"></div></div>
   <div class="note"><b>Your drawings stay on this computer.</b> PDFs and takeoffs are saved in this browser's storage (IndexedDB) on this device only —
@@ -1703,7 +1718,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-23a"></script>
+<script type="module" src="takeoff.js?v=2026-12-23b"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
