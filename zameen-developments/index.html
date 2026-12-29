@@ -9759,6 +9759,7 @@ window.zdProd={open:showProd,data:D,rowCalc:rowCalc,schedule:schedule,liftFactor
   var CARDS = [
     ['all', 'Dashboard', 'Everything: overview, Change Management, Payments, QS Cost Control, Feasibility, Admin, Calculator, Productivity', '<rect x="3" y="3" width="7.5" height="9" rx="2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2"/><rect x="13.5" y="11.5" width="7.5" height="9.5" rx="2"/><rect x="3" y="15" width="7.5" height="6" rx="2"/>'],
     ['takeoff', 'PDF Takeoff', 'Measure quantities from PDF and CAD drawings', '<path d="M3.5 3.5v17h17z"/><path d="M7.5 16.5v-4l4 4z"/>'],
+    ['est', 'Estimate &amp; Control', 'Price a job from its bill and resources, plan it, forecast the cash, then value and control it on site', '<path d="M3 20.5h18"/><path d="M4.5 5.5h7"/><path d="M8 10.5h8"/><path d="M12.5 15.5h7"/>'],
     ['pay', 'Payments', 'Payment dashboard, bill register and payment history only', '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/><path d="M6.5 15h4"/>'],
     ['cm', 'Change Management', 'RFI &amp; design change register and its analysis only', '<path d="M17 2.5 20.5 6 17 9.5"/><path d="M3.5 11v-1a4 4 0 0 1 4-4h13"/><path d="M7 21.5 3.5 18 7 14.5"/><path d="M20.5 13v1a4 4 0 0 1-4 4h-13"/>'],
     ['ra', 'QS Cost Control', 'Rate library, GRN, MRS &amp; PBS rates, rate analysis, project BOQ, RFQs and price trends only', '<rect x="5" y="4" width="14" height="17.5" rx="2.5"/><path d="M9 2.5h6V6H9z"/><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/>'],
@@ -9869,7 +9870,7 @@ window.zdProd={open:showProd,data:D,rowCalc:rowCalc,schedule:schedule,liftFactor
     el.addEventListener('click', function (e) {
       var b = e.target.closest('[data-zd-pick]'); if (!b) return;
       var m = b.getAttribute('data-zd-pick');
-      if (m === 'takeoff') { location.href = '../takeoff/'; return; }
+      if (m === 'takeoff' || m === 'est') { location.href = m === 'est' ? '../estimate/' : '../takeoff/'; return; }
       try { history.replaceState(null, '', homeUrl() + '?app=' + m + location.hash); } catch (er) {}
       mode = m; uncover(); applyMode(m); lockNow();
     });

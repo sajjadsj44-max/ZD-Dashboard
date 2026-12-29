@@ -65,6 +65,17 @@
   `uVol(cft)`, `uLen(ft)` for a bare length — and reads a typed length with `uParse` (a bare number is in the project's units).
   Text for the AI stays in feet. `tools/test_takeoff_units.js`.
 
+# Estimate & Control (`estimate/`)
+
+- Our own estimating, programme and site-control app (what programs like RIB Candy do, in our own code, look and words: never copy
+  their name, screens or text). What it does and does not do yet: `docs/estimate-control-status.md`; keep it true.
+- `engine.js` is all the arithmetic and has no screen code; `ui.js` the grid, dialogs, Excel; `app.js` the estimate screens; `control.js`
+  the programme, money, site and report screens; `sample.js` the made-up practice job (its rates say ASSUMPTION).
+- Whenever any of its scripts changes, raise the `?v=` on all of them in `estimate/index.html`.
+- Tests: `node tools/test_estimate_engine.js` (plain Node) and `node tools/test_estimate_ui.js` (Playwright; serves the repo itself).
+- A job is changed only through `ZA.change(label, f)`: that is what undo, the change log and saving hang on.
+- Windows app, offline: `tools/estimate-app/build.ps1` (makes `D:\ZD Estimate`; its window is `tools/autoboq/AutoBOQ.cs` renamed).
+
 # Dashboard password
 
 - The dashboards' password is never saved in any browser and is asked every
@@ -74,7 +85,7 @@
 - The same for any password an app asks for (e.g. a locked PDF's open
   password): ask each time, never keep it — not in the browser, not in exports.
 - Passwords: `123` for Payments on its own (`zameen-developments/?app=pay`), `sa` for everything else
-  (the complete Dashboard `?app=all`, `?app=cm`, `?app=ra` (QS Cost Control), `?app=calc`, `?app=prod`, PDF Takeoff, Drawing Tracker, the dashboards list).
+  (the complete Dashboard `?app=all`, `?app=cm`, `?app=ra` (QS Cost Control), `?app=calc`, `?app=prod`, PDF Takeoff, Estimate & Control, Drawing Tracker, the dashboards list).
   `zameen-developments/` with no `?app=` opens the start screen that picks one of them.
 - PDF Takeoff's friends' link `takeoff/?team` asks a **username + password** per friend instead of `sa`
   (checked against `takeoff/users.json`: salted PBKDF2-SHA256 hashes only, never a plain password). The owner
@@ -106,10 +117,10 @@
   `tools/test_takeoff_chat.js` runs it against a stand-in relay.
 - One exception, asked for by the owner: a **trusted computer** (the owner's laptop) is never asked, on any
   page. Its browser keeps a random key in localStorage `zd-trusted-computer`; every page with a lock
-  (zameen-developments, takeoff, dashboards, drawing-tracker) lists only the key's SHA-256 in `TRUSTED` —
-  keep that list the same on all four. The key is set by opening `zameen-developments/#trust=<key>` once
+  (zameen-developments, takeoff, dashboards, drawing-tracker, estimate) lists only the key's SHA-256 in `TRUSTED` —
+  keep that list the same on all five. The key is set by opening `zameen-developments/#trust=<key>` once
   (the key never goes in the repo) and removed with the start screen's "Ask on this computer too". The
-  password itself is still never stored. To trust another computer, add its key's hash to all four lists.
+  password itself is still never stored. To trust another computer, add its key's hash to all five lists.
 - Browser tests type the password in with `tools/zd_unlock.js`;
   `tools/test_lock.js` checks the lock on every page.
 
@@ -121,7 +132,7 @@
   shown again (never while you are on it: then a bar offers Reload), once per version.
 - The setting "Load new versions by itself" is one for every page (localStorage `zd-auto-update` = `0` when
   off): Takeoff Settings › General, the Zameen Developments start screen, the dashboards list, the bar.
-- zameen-developments, dashboards and drawing-tracker share the same inline `ZD auto-update` script (keep
+- zameen-developments, dashboards, drawing-tracker and estimate share the same inline `ZD auto-update` script (keep
   them the same, only `PAGE` differs); PDF Takeoff's is `verCheck` in takeoff.js. A new page gets the
   attribute and that script too. `tools/test_autoupdate.js` checks them.
 
