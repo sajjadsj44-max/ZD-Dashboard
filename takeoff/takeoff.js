@@ -14332,11 +14332,11 @@ function palClean(t){ return String(t || "").replace(/[\u2190-\u2BFF\u{1F300}-\u
 function paletteCmds(){
   const L = [], seen = new Set();
   const add = (t, run, g, k, id) => { t = palClean(t); if (!t || seen.has(g + "|" + t)) return; seen.add(g + "|" + t); L.push({t, run, g, k: k || "", id: id || ""}); };
-  const btn = (b, g) => {
+  const btn = (b, g, full) => {   // full: with its title — a second button of the same name (New: a project, the agent's conversation)
     if (b.disabled || b.closest("#dlgBack,#pal,#ctx") || (TEAM && b.hasAttribute("data-bak"))) return;   // (the team view has no Backups / Recover)
     const k = [...b.querySelectorAll("kbd")].map(x => x.textContent).join("+"), c = b.cloneNode(true); c.querySelectorAll("kbd,.vdot").forEach(x => x.remove());
     let t = palClean(c.textContent); const ti = palClean((b.title || "").split(/ — | \(|: /)[0]);
-    if (t.length < 3) t = ti; else if (ti && ti.toLowerCase() !== t.toLowerCase() && ti.length < 50 && !ti.toLowerCase().includes(t.toLowerCase())) t = t + " — " + ti;
+    if (t.length < 3) t = ti; else if (ti && ti.toLowerCase() !== t.toLowerCase() && ti.length < 50 && (full || !ti.toLowerCase().includes(t.toLowerCase()))) t = t + " — " + ti;
     add(t, () => b.click(), g, k, b.dataset.tool ? "tool:" + b.dataset.tool : b.dataset.mod ? "mod:" + b.dataset.mod : b.dataset.rv ? "rv:" + b.dataset.rv : b.dataset.fn ? "fn:" + b.dataset.fn : b.id ? "#" + b.id : "");
   };
   if (!P.proj) {
@@ -14406,7 +14406,7 @@ function paletteCmds(){
     add("New condition", () => editCond(null), "Condition"); add("Custom columns… — your own figures per condition by formula (Tiles = Q / 4 * 1.05)", colsDialog, "Condition");
   add("Apply to pages / typical floors… — the selection, or a condition on this page, to the same place on other pages", () => copyToPagesDialog(selIds().size ? null : S.cond), "Edit"); add("All projects", showStart, "Project");
   if (P.proj && S.key) floorsOf(S.key).forEach(f => { const pk = S.key, n = flRep(floorNamed(pk, f.name)); add("Repeats ×N of floor “" + f.name + "” — a typical floor measured once counts N times" + (n > 1 ? " (now ×" + n + ")" : ""), () => floorRepAsk(pk, f.name), "Tool", "", "flrep:" + f.name); });   // (the floors of the page open now)
-  document.querySelectorAll("header button[id], #viewPop button[id], #qaBar button, aside button[id], .panel button[id]").forEach(b => { const n = L.length; btn(b, b.closest("#viewPop") ? "View" : b.closest("#qaBar") ? "Check" : "Button"); if (L.length > n) L[n].gen = 1; });   // gen: the panels' own buttons (Auto, New, Rooms, Check …) — in Ctrl+K and the lists, never run by a name typed in the command line
+  document.querySelectorAll("header button[id], #viewPop button[id], #qaBar button, aside button[id], .panel button[id]").forEach(b => { const n = L.length, g = b.closest("#viewPop") ? "View" : b.closest("#qaBar") ? "Check" : "Button"; btn(b, g); if (L.length === n && b.id && !L.some(c => c.id === "#" + b.id)) btn(b, g, true); if (L.length > n) L[n].gen = 1; });   // gen: the panels' own buttons (Auto, New, Rooms, Check …) — in Ctrl+K and the lists, never run by a name typed in the command line
   P.proj.conds.forEach(c => add("Use condition: " + c.name + " (" + (c.type === "count" ? "count" : c.unit || c.type) + ")", () => { S.cond = c.id; setTool(c.type === "count" ? "count" : "draw"); refresh(); toast("Condition: " + c.name, 1800); }, "Condition"));
   palAlias(L);
   let n = 0; P.proj.files.forEach(f => { for (let i = 1; i <= f.pages && n < 600; i++, n++) { const sh = (P.proj.sheets || {})[keyOf(f.id, i)] || {}; add("Go to: " + f.name.replace(/\.pdf$/i, "") + " p." + i + (sh.no ? " · " + sh.no : "") + (sh.title ? " " + sh.title : ""), () => gotoPage(f.id, i), "Page"); } });

@@ -97,7 +97,7 @@ const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 0.01 : t);
 
   console.log("AutoCAD aliases");
   const F = q => T(q => { const c = zdTakeoff.cmdFind(q); return c ? c.t : null; }, q);
-  for (const [q, rx] of [["e", /^Erase/], ["c", /^Circle$/], ["t", /^Markup: Text box$/], ["mt", /^Markup: Text box$/], ["la", /^Layers/], ["ma", /^Match$/], ["dli", /^Dimension$/], ["rev", /^Cloud$/],
+  for (const [q, rx] of [["e", /^Erase/], ["c", /^Circle$/], ["t", /^Text box$/], ["mt", /^Text box$/], ["la", /^Layers/], ["ma", /^Match$/], ["dli", /^Dimension$/], ["rev", /^Cloud$/],
     ["li", /^Properties/], ["bo", /^Auto area$/], ["pl", /^Length$/], ["l", /^Length$/], ["plot", /^Plot \/ print/], ["print", /^Plot \/ print/], ["re", /^Regen/], ["redo", /^Redo$/], ["mo", /^Properties/], ["m", /^Move$/],
     ["po", /^Polar tracking/], ["w", /^Auto area$/], ["u", /^Undo$/], ["p", /^Pan$/], ["op", /^Settings — every option/], ["el", /^Markup: Ellipse$/]]) {
     const t = await F(q); ok(t && rx.test(t), "alias " + q + " → " + (t || "nothing"));
@@ -141,11 +141,12 @@ const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 0.01 : t);
   ok(await F("mag") === null, "‘mag’ (3 letters, no alias) runs nothing, though only one name starts so");
   ok(await F("chec") === null && await F("quick") === null, "‘chec’ and ‘quick’ — several names start so (Check …, Quick items / Quick select): nothing runs");
   ok(await F("deselect all") === "Deselect all" && await F("auto area") === "Auto area" && await F("stretch") === "Stretch", "an exact name runs (deselect all, auto area, stretch)");
-  const gen = []; for (const q of ["auto", "new", "rooms", "check", "send", "save", "black", "hide", "wall", "beam", "slab", "bloc", "door", "fini"]) { const t = await F(q); if (t !== null) gen.push(q + " → " + t); }
-  ok(!gen.length, "the panels' own buttons never run by a name typed: auto, new, rooms, check, send, save, black, hide, wall, beam, slab, bloc, door, fini run nothing" + (gen.length ? " — not: " + gen.join(", ") : ""));
+  const gen = []; for (const q of ["auto", "new", "check", "send", "save", "black", "hide", "wall", "beam", "slab", "bloc", "door", "fini"]) { const t = await F(q); if (t !== null) gen.push(q + " → " + t); }
+  ok(!gen.length, "the panels' own buttons never run by a name typed: auto, new, check, send, save, black, hide, wall, beam, slab, bloc, door, fini run nothing" + (gen.length ? " — not: " + gen.join(", ") : ""));
+  ok(await T(() => { const c = zdTakeoff.cmdFind("rooms"); return !!c && c.id === "fn:rooms" && !c.gen; }), "‘rooms’ is the Auto tab's own command (Rooms), not the panel's button");
   ok(await T(() => { const L = zdTakeoff.paletteCmds(); return ["#bBg_auto", "#aiNew", "#agRooms", "#agCheck"].every(id => L.some(c => c.id === id && c.gen)); }), "…they are still listed (Ctrl+K, the lists): Auto, New, Rooms, Check");
   ok(await F("feet") === null && await F("metres") === null && await F("white") === null && await F("drawing only") === null, "‘Units:’, ‘Background:’, ‘Workspace:’ stay part of the name: feet, metres, white, drawing only run nothing");
-  ok(/^Units: feet/.test(await F("units: feet") || "") && await F("background: white") === "Background: white" && /^Markup: Text box$/.test(await F("text box") || ""), "…the whole name runs (units: feet, background: white); Markup: still drops (text box)");
+  ok(/^Units: feet/.test(await F("units: feet") || "") && await F("background: white") === "Background: white" && /^Text box$/.test(await F("text box") || "") && /^Markup: Text box$/.test(await F("markup: text box") || ""), "…the whole name runs (units: feet, background: white); Markup’s tools by their own name (text box) and by the whole one");
   await spyOn();
   await cmd("chec"); let r0 = await ran(), P0 = await pop();
   ok(!r0.length && P0.vis && P0.rows.length >= 2 && /Unknown command ‘chec’ — did you mean/.test(P0.head) && /^Check/.test(P0.rows[0]), "‘chec’ + Enter: Unknown, the Check commands offered (" + P0.rows.slice(0, 3).join(" | ") + ")");
