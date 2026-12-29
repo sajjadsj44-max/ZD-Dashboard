@@ -20,7 +20,8 @@ Read-only — anyone with the URL opens them in any browser, phone or desktop,
 with nothing to install, after entering the dashboard password. The password is
 asked every time a page is opened (also on Back / Forward) and is never saved:
 no "remember me", and the field is not a browser password field, so no browser
-or password manager offers to save or fill it. Viewers cannot edit anything.
+or password manager offers to save or fill it. Viewers cannot edit anything. Estimate & Control
+has no password.
 The lock only keeps casual visitors out — the pages themselves are in this
 public repo.
 

@@ -85,7 +85,8 @@
 - The same for any password an app asks for (e.g. a locked PDF's open
   password): ask each time, never keep it — not in the browser, not in exports.
 - Passwords: `123` for Payments on its own (`zameen-developments/?app=pay`), `sa` for everything else
-  (the complete Dashboard `?app=all`, `?app=cm`, `?app=ra` (QS Cost Control), `?app=calc`, `?app=prod`, PDF Takeoff, Estimate & Control, Drawing Tracker, the dashboards list).
+  (the complete Dashboard `?app=all`, `?app=cm`, `?app=ra` (QS Cost Control), `?app=calc`, `?app=prod`, PDF Takeoff, Drawing Tracker, the dashboards list).
+  **Estimate & Control (`estimate/`, and its Windows app) has no password**: the owner had it removed on 29-Dec-2026. Do not put it back.
   `zameen-developments/` with no `?app=` opens the start screen that picks one of them.
 - PDF Takeoff's friends' link `takeoff/?team` asks a **username + password** per friend instead of `sa`
   (checked against `takeoff/users.json`: salted PBKDF2-SHA256 hashes only, never a plain password). The owner
@@ -117,10 +118,10 @@
   `tools/test_takeoff_chat.js` runs it against a stand-in relay.
 - One exception, asked for by the owner: a **trusted computer** (the owner's laptop) is never asked, on any
   page. Its browser keeps a random key in localStorage `zd-trusted-computer`; every page with a lock
-  (zameen-developments, takeoff, dashboards, drawing-tracker, estimate) lists only the key's SHA-256 in `TRUSTED` —
-  keep that list the same on all five. The key is set by opening `zameen-developments/#trust=<key>` once
+  (zameen-developments, takeoff, dashboards, drawing-tracker) lists only the key's SHA-256 in `TRUSTED` —
+  keep that list the same on all four. The key is set by opening `zameen-developments/#trust=<key>` once
   (the key never goes in the repo) and removed with the start screen's "Ask on this computer too". The
-  password itself is still never stored. To trust another computer, add its key's hash to all five lists.
+  password itself is still never stored. To trust another computer, add its key's hash to all four lists.
 - Browser tests type the password in with `tools/zd_unlock.js`;
   `tools/test_lock.js` checks the lock on every page.
 
