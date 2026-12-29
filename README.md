@@ -1222,6 +1222,7 @@ zameen-developments/index.html      Zameen Developments dashboard
 drawing-tracker/index.html          Drawing Tracker dashboard
 takeoff/index.html, takeoff.js      PDF Takeoff (pdf.js viewer, scale, snapping, measurement sheet)
 estimate/                           Estimate & Control: estimating, programme, cash flow and site control (docs/estimate-control-status.md)
+estimate/demo.*                     its demo: the window, the video, its first picture, its chapters and captions (demo-data.js)
 tools/test_estimate_engine.js       its calculations against answers worked out by hand (plain Node)
 tools/test_estimate_ui.js           its screens in a browser (playwright)
 tools/estimate-app/build.ps1        its offline Windows app

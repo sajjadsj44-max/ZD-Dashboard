@@ -74,6 +74,10 @@
 - Whenever any of its scripts changes, raise the `?v=` on all of them in `estimate/index.html`.
 - Tests: `node tools/test_estimate_engine.js` (plain Node) and `node tools/test_estimate_ui.js` (Playwright; serves the repo itself).
 - A job is changed only through `ZA.change(label, f)`: that is what undo, the change log and saving hang on.
+- The demo: `demo.js` is the window (opens at the start until "Show this at the start" is unticked, once per tab; Demo in the top bar opens
+  it again), `demo.mp4` the video, `demo.jpg` its first picture, `demo-data.js` its chapters and captions. The four are made together:
+  replace them together, with a new `v` in `demo-data.js`. The video is filmed from the real program by the scripts in
+  `D:\CS Code\ZD Estimate demo video` (its README says how); when a screen it shows changes much, film that part again.
 - Windows app, offline: `tools/estimate-app/build.ps1` (makes `D:\ZD Estimate`; its window is `tools/autoboq/AutoBOQ.cs` renamed).
 
 # Dashboard password

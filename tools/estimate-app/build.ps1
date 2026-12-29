@@ -24,7 +24,7 @@ function Swap($t, $pairs, $what) {   # each change is counted: a source that has
 }
 if (Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Out, [StringComparison]::OrdinalIgnoreCase) }) { throw "$Name is open: close it, then run this again." }
 
-$need = @("estimate/index.html", "estimate/engine.js", "estimate/ui.js", "estimate/app.js", "estimate/control.js", "estimate/sample.js", "tools/autoboq/AutoBOQ.cs", "tools/estimate-app/build.ps1")
+$need = @("estimate/index.html", "estimate/engine.js", "estimate/ui.js", "estimate/app.js", "estimate/control.js", "estimate/sample.js", "estimate/demo.js", "estimate/demo-data.js", "estimate/demo.jpg", "estimate/demo.mp4", "tools/autoboq/AutoBOQ.cs", "tools/estimate-app/build.ps1")
 if ($FromGitHub) {
   $sha = (Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Repo/commits/$Branch" -Headers @{"User-Agent" = "ZD-Estimate-build"}).sha
   $src = Join-Path $cache "src"; if (Test-Path $src) { Remove-Item -Recurse -Force $src }
@@ -44,7 +44,7 @@ $web = "https://sajjadsj44-max.github.io/ZD-Dashboard"
 foreach ($p in @(@("ui.js", @(, @("https://cdn.jsdelivr.net/npm/$xl/dist/exceljs.min.js", "lib/exceljs.min.js", 1))), @("app.js", @(, @("'../takeoff/'", "'$web/takeoff/'", 1))), @("index.html", @(, @('href="../dashboards/"', "href=""$web/dashboards/""", 1))))) {
   $file = Join-Path $es $p[0]; [IO.File]::WriteAllText($file, (Swap ([IO.File]::ReadAllText($file, $utf8)) $p[1] $p[0]), $utf8)
 }
-$left = Get-ChildItem $es -File | Select-String -Pattern 'src="https?:|cdn\.jsdelivr'; if ($left) { throw "Still loads from the internet: $($left[0].Filename):$($left[0].LineNumber)" }
+$left = Get-ChildItem $es -File | Where-Object { ".html", ".js" -contains $_.Extension } | Select-String -Pattern 'src="https?:|cdn\.jsdelivr'; if ($left) { throw "Still loads from the internet: $($left[0].Filename):$($left[0].LineNumber)" }
 $stamp = Get-Date -Format "dd-MMM-yyyy HH:mm"
 [IO.File]::WriteAllText((Join-Path $app "estimate.json"), (@{app = $Name; built = $stamp; source = $source} | ConvertTo-Json), $utf8)
 
@@ -93,7 +93,9 @@ Open:   $Name.exe (a shortcut is put on the Desktop the first time). No password
         It runs with no internet. Jobs are kept in the data folder here; they are not the same store as the web page's.
         To move a job between the two, or to back it up: Save file, then Open job file on the other side.
 
-First:  "Open the sample job" shows every screen filled in. Its rates are made up, for practice only.
+First:  the demo opens at the start: a 5-minute video of the whole program, with chapters. Close it, and untick
+        "Show this at the start" when you have seen it. Demo, at the top, opens it again.
+        "Open the sample job" shows every screen filled in. Its rates are made up, for practice only.
 
 A job, in order
   1. Bill of quantities   type it, paste it from Excel, or Import. Pick an item and build its rate in the worksheet below it.
