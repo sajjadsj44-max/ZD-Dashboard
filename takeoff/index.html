@@ -2353,6 +2353,8 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
     Array.prototype.forEach.call(document.body.children, function (el) { if (!el.inert && el.tagName !== 'SCRIPT') { el.inert = true; inert.push(el); } });
     document.body.appendChild(lock);
     document.body.classList.add('zd-locked');
+    var late = new MutationObserver(function (L) { L.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, function (el) { if (el.nodeType === 1 && el !== lock && !el.inert && el.tagName !== 'SCRIPT') { el.inert = true; inert.push(el); } }); }); });   // what the app adds to the page while it is locked (the command line's list …) is behind the lock too
+    late.observe(document.body, {childList: true});
     var input = lock.querySelector('#zd-lock-input'), button = lock.querySelector('button'), error = lock.querySelector('.zd-lock-error'), guestB = lock.querySelector('.zd-lock-guest');
     ['copy', 'cut', 'dragstart'].forEach(function (t) { input.addEventListener(t, function (e) { e.preventDefault(); }); });
     function keep(e) {   // a browser that cannot draw the field as dots: dots are typed and the characters kept aside
@@ -2366,7 +2368,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
     input.addEventListener('input', keep);
     input.addEventListener('compositionend', keep);
     function open() {
-      lock.remove(); document.body.classList.remove('zd-locked');
+      late.disconnect(); lock.remove(); document.body.classList.remove('zd-locked');
       inert.forEach(function (el) { el.inert = false; }); inert = [];
     }
     var user = lock.querySelector('#zd-lock-user'), first = user || input;
