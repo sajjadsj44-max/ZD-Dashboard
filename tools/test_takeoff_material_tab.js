@@ -60,7 +60,7 @@ const blocks = (V, T, jIn) => { const j = jIn / 12; return V / ((1 + j) * (8 / 1
   ok(await T(() => !!document.querySelector('#tools .rtab[data-rtab="material"]')), "a Material tab in the ribbon");
   await page.click('[data-rtab="material"]'); await wait(150);
   ok(await T(() => { const p = document.querySelector('.rpanel[data-rp="material"]'); return !!p && !p.hidden && ["matview", "mattot", "matkind", "matfloor", "matpage", "matitem", "matcond", "matset", "matdef", "matxls"].every(f => p.querySelector(`[data-fn="${f}"]`)); }),
-    "its tools: Material sheet, Totals & cost, By type / floor / page / measurement / condition, Material setup, Defaults, Excel");
+    "its tools: Material sheet, Totals & cost, By type / floor / page / measurement / condition, Material setup, Material defaults, Excel");
   ok(await T(() => { const s = new Set([...document.querySelectorAll("svg defs symbol")].map(x => x.id)); return [...document.querySelectorAll('.rpanel[data-rp="material"] use')].every(u => s.has(u.getAttribute("href").slice(1))); }), "every icon on it exists");
 
   console.log("brick and block: default wall T and mortar joint");

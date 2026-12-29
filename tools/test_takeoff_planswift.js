@@ -110,11 +110,11 @@ function makePdf(){
   await go(1);
 
   console.log("ribbon");
-  const rib = await T(() => [['takeoff', 'symbols'], ['review', 'sheetlinks']].map(([t, fn]) => !!document.querySelector('#tools .rpanel[data-rp="' + t + '"] .tool[data-fn="' + fn + '"]')));
-  ok(rib.every(Boolean), "My symbols (Takeoff › Count) and Sheet links (Review) are on the ribbon");
+  const rib = await T(() => [['takeoff', 'symbols'], ['markup', 'sheetlinks'], ['takeoff', 'hatchsplit'], ['takeoff', 'levels'], ['takeoff', 'cutfill']].map(([t, fn]) => !!document.querySelector('#tools .rpanel[data-rp="' + t + '"] .tool[data-fn="' + fn + '"]')));
+  ok(rib.every(Boolean), "My symbols (Takeoff › Count), Sheet links (Markup › Insert), Hatch areas (Takeoff › Auto area), Spot levels and Cut / fill (Takeoff › Site) are on the ribbon");
   await T(() => document.querySelector('#tools .rtab[data-rtab="takeoff"]').click()); await page.click("#rbAuto"); await wait(150);
   const am = await page.innerText("#ctx"); await page.keyboard.press("Escape"); await wait(80);
-  ok(/hatch pattern/.test(am) && /Count my symbols/.test(am) && /spot levels/.test(am) && /cut \/ fill/.test(am), "Auto takeoff lists Ceilings / floors by hatch pattern, Count my symbols and the earthworks");
+  ok(/Hatch areas — ceilings \/ floors by hatch pattern/.test(am) && /My symbols — count/.test(am) && /Spot levels — earthworks/.test(am) && /Cut \/ fill — earthworks/.test(am), "Auto takeoff lists Hatch areas (ceilings / floors by hatch pattern), My symbols and the earthworks — by their ribbon names");
 
   console.log("trade starter packs (Quick items)");
   await T(() => { zdTakeoff.quickItemsDialog(); }); await dlgWait();

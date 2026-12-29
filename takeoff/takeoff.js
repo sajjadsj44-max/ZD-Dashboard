@@ -450,7 +450,13 @@ function migrate(p, rep){
       if (fl && typeof c.flpk === "string" && c.flpk && c.src != null && String(c.src) && String(c.src) !== c.id) { c.fl = fl; c.src = String(c.src); } else { delete c.fl; delete c.flpk; delete c.src; } }
   });
   p.asmTpl = arr(p.asmTpl) ? p.asmTpl.filter(x => obj(x) && typeof x.name === "string" && x.name.trim() && arr(x.rows)).slice(0, 60).map(x => ({id: String(x.id || uid("T")).slice(0, 40), name: x.name.trim().slice(0, 80), rows: x.rows.filter(obj).slice(0, 60)})) : [];   // assembly templates saved with the project
+  if (p.steelF != null) { const o = {};   // the project's Steel factors (kg / cft by element): a known element with a number 0 to 100 is kept, the rest is the owner's standard
+    if (obj(p.steelF)) STEEL_EL.forEach(([k]) => { const v = num(p.steelF[k]); if (p.steelF[k] != null && isFinite(v) && v >= 0 && v <= STEEL_MAX) o[k] = v; else if (p.steelF[k] != null) note("Steel factor " + k + " “" + String(p.steelF[k]).slice(0, 20) + "” is not kg per cft — the owner's standard used"); });
+    else note("Steel factors are not a table — the owner's standard used");
+    if (Object.keys(o).length) p.steelF = o; else delete p.steelF; }
   if (p.cols != null) { const seen = new Set(), ids = new Set(), L = arr(p.cols) ? p.cols : []; if (!arr(p.cols)) note("Custom columns are not a list — cleared");   // custom columns: a name that cannot be used in a formula, a repeated one or garbage is left out
+    L.forEach(x => { if (!obj(x) || typeof x.name !== "string" || !colSteel(x.name)) return; const o = colKey(x.name), n = x.name.trim().slice(0, 36).trim() + "_col", re = new RegExp("(^|[^A-Za-z_])" + o + "(?![A-Za-z_])", "gi");   // a column named as a Steel factor (KG_SLAB): renamed, and the columns' formulas that read it follow
+      note("Custom column “" + x.name.trim() + "” has the name of a Steel factor (" + o + ") — renamed “" + n + "”"); x.name = n; L.forEach(y => { if (obj(y) && typeof y.formula === "string") y.formula = y.formula.replace(re, "$1" + colKey(n)); }); });
     p.cols = L.filter(x => { const ok = obj(x) && typeof x.name === "string" && colNameOk(x.name) && !seen.has(colKey(x.name)) && (x.formula == null || typeof x.formula === "string" || typeof x.formula === "number");
       if (!ok) { note("Custom column " + (obj(x) && x.name != null ? "“" + String(x.name).slice(0, 40) + "”" : "entry") + " is not usable — left out"); return false; } seen.add(colKey(x.name)); return true; }).slice(0, 40)
       .map(x => { let id = String(x.id == null || x.id === "" ? uid("X") : x.id).slice(0, 40); while (ids.has(id)) id = uid("X"); ids.add(id); return {id, name: x.name.trim(), unit: typeof x.unit === "string" ? x.unit.slice(0, 16) : "", formula: String(x.formula == null ? "" : x.formula).slice(0, 400)}; });
@@ -504,6 +510,8 @@ function migrate(p, rep){
       if (f.r == null) f.r = null;
       else if (!(arr(f.r) && f.r.length === 4 && f.r.every(x => isFinite(num(x))))) { note("The boundary of floor folder “" + s + "” on " + k + " is broken — cleared, the folder is kept (draw its boundary again)"); f.r = null; }
       else { const r = f.r.map(num); f.r = [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]; }
+      if (f.n != null) { const n = num(f.n); if (Number.isInteger(n) && n >= 2 && n <= 999) f.n = n; else { if (!(n === 1)) note("The repeat count of floor folder “" + s + "” on " + k + " is not a whole number from 1 to 999 — counted once"); delete f.n; } }   // a typical floor's × N (none: once)
+      if (f.hold != null && f.hold !== 1 && f.hold !== 2) delete f.hold;   // a folder Repeats made only to hold its × N (1; 2: the page set to one condition with it)
       return true; });
     if (!p.floors[k].length) delete p.floors[k]; }); }
   const pgOk = k => { if (typeof k !== "string") return false; const m = /^(.+):(\d+)$/.exec(k), f = m && p.files.find(x => x.id === m[1]); return !!f && +m[2] >= 1 && +m[2] <= f.pages; };   // a page of this project
@@ -568,7 +576,7 @@ function saveSay(st, x){
   const el = $("saveSt"); if (!el) return;
   el.className = "savest " + st;
   const t = iso => { const d = new Date(iso); return isNaN(d) ? "" : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
-  el.textContent = st === "ok" ? "✓ Saved " + t(x) : st === "wait" ? "Saving…" : st === "bad" ? "⚠ NOT SAVED" : "";
+  el.innerHTML = st === "ok" ? '<span class="svi">✓</span><span class="svw"> Saved ' + t(x) + "</span>" : st === "wait" ? '<span class="svw">Saving…</span>' : st === "bad" ? '<span class="svi">⚠</span><span class="svw"> NOT SAVED</span>' : "";   // (a small window shows the sign alone, the words in the tooltip: never a time cut short)
   el.title = st === "ok" ? "Saved in this browser at " + t(x) + " — Export → Project + PDFs to keep a copy elsewhere" : st === "bad" ? "The last change could not be saved in this browser: " + x + " — press Ctrl+S to try again, and export a copy" : "Writing the last change to this browser's storage";
 }
 /* the same project open in two tabs: each would overwrite the other's work on its next save — say so in both */
@@ -576,11 +584,11 @@ const TABCH = typeof BroadcastChannel === "function" ? new BroadcastChannel("zdT
 function tabSay(m){ try { if (TABCH) TABCH.postMessage(Object.assign({tab: TAB}, m)); } catch (e) {} }
 if (TABCH) TABCH.onmessage = e => { const m = e.data || {}; if (!P.proj || m.tab === TAB || m.id !== P.proj.id) return;
   if (m.t === "open") tabSay({t: "here", id: P.proj.id});
-  S.otherTab = m.t === "saved" ? "changed in another tab or window at " + dmyHm(m.at).slice(-5) : "also open in another tab or window";
-  renderSheet(); };
+  const first = !S.otherTab; S.otherTab = m.t === "saved" ? "changed in another tab or window at " + dmyHm(m.at).slice(-5) : "also open in another tab or window";
+  renderSheet(); if (first) toast("⚠ This project is " + S.otherTab + " — two open copies overwrite each other's work. Keep one open (the measurement sheet has Reload this one).", 9000); };
 const UNDO_KEYS = ["units", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "mkLayers", "mkStatuses", "mkFilters", "cadEd", "bbImp", "cols", "rot", "pageOrder", "pageHide", "flShare",
-  "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl"];   // (not vec: scan lines are large and only change with the PDF)
-const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
+  "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF"];   // (not vec: scan lines are large and only change with the PDF)
+const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
 function snapshot(){ const o = {}; UNDO_KEYS.forEach(k => { o[k] = P.proj[k]; }); return JSON.stringify(o); }
 /* every change goes through mutate(): the project before it is kept for Ctrl+Z (200 steps), with a name for the
    undo / redo buttons ("Undo: Move 3 measurements") */
@@ -681,7 +689,7 @@ async function openProject(id){
   tabSay({t: "open", id: pr.id});
   S.cond = twin ? S.cond : (pr.conds[0] || {}).id || null;
   localStorage.setItem("zdTakeoffLast", pr.id);
-  $("start").classList.remove("on");
+  $("start").classList.remove("on"); document.body.classList.remove("onstart");
   $("projName").value = pr.name; saveShow(pr);
   buildPageSel();
   const first = pr.last && pr.last.file && pr.files.some(f => f.id === pr.last.file) ? pr.last : pr.files[0] ? {file: pr.files[0].id, page: 1} : null;
@@ -704,7 +712,7 @@ async function showStart(){
   const orphan = (await backupPids().catch(() => [])).some(pid => !all.some(p => p.id === pid));   // a deleted project left its backups behind: offer them
   let rb = $("bRecover"); if (!rb) { rb = document.createElement("button"); rb.id = "bRecover"; rb.className = "btn"; rb.textContent = "Recover a deleted project…"; rb.title = "Bring back a project deleted from this browser, from the backups it left behind"; rb.onclick = () => recoverDialog(); $("bImport").before(rb); }
   rb.style.display = orphan ? "" : "none";
-  $("start").classList.add("on");
+  $("start").classList.add("on"); document.body.classList.add("onstart");   // (the status bar, drawn above the drawing's pop-ups, goes with the drawing)
 }
 
 /* ------------------------------------------------------------------ PDFs */
@@ -3582,12 +3590,12 @@ const pitchText = p => +p > 0 ? pitchIn(p) + " (" + (Math.atan(+p) * 180 / Math.
 /* rows of one measurement on the sheet. Every quantity = product of the dimensions as printed (rounded: 3 dp of feet, or of metres
    — to the mm — in a project in metres; rD / rA), so the sheet re-measures from its own figures in either. A slope is one more printed factor F (× slope 1.1180); a run's rise / drop
    (it.rise, ft, − for a drop) is its own row, its vertical length added once. */
-function rowsOf(it, k){
+function rowsOf(it, k, one){   // one: a single floor — a typical floor folder's × N (r.T) left out (the labels on the drawing, the geometry checks)
   const c = cond(it.cond); if (!c || (!k && c.type !== "count")) return [];
   const nos = +it.nos || 1, sign = it.kind === "shape" ? 1 : -1, ft = p => [p[0] / k, p[1] / k];
   const p = c.type !== "count" && it.kind !== "open" ? pitchOf(it, c) : 0, F = p > 0 ? slopeF(p) : null;
   const R = (o) => Object.assign({it: it.id, sign, nos: null, A: null, L: null, W: null, H: null, F, unit: c.unit, below: false}, o);
-  const qty = r => r.sign * [r.nos, r.A, r.L, r.W, r.H, r.F].filter(v => v != null).reduce((a, v) => a * v, 1);
+  const qty = r => r.sign * [r.nos, r.A, r.L, r.W, r.H, r.F, r.T].filter(v => v != null).reduce((a, v) => a * v, 1);
   let rows = [];
   if (c.type === "count") rows = [R({nos: it.pts.length * nos, desc: "count"})];
   else if (it.shape === "circle") {   // Nos × π/4 × D² (area) or Nos × π × D (length) — the diameter on the sheet
@@ -3622,6 +3630,7 @@ function rowsOf(it, k){
     if (it.kind === "ded") { const tot = rows.reduce((a, r) => a + Math.abs(qty(r)), 0) / nos; if (tot <= (+c.dedMin || 0)) rows.forEach(r => { r.below = true; }); }   // (each one against the threshold, not Nos × it)
     if (crossed(it)) rows.forEach(r => { r.bad = "crosses"; });   // its sides cross: no quantity (the area by coordinates is not the area drawn)
   }
+  const rp = one ? 1 : repOf(it); if (rp > 1) rows.forEach(r => { r.T = rp; });   // in a typical floor folder (× N floors): one more printed factor, after the threshold test (that is per floor)
   rows.forEach(r => { r.qty = r.below || r.bad ? 0 : qty(r); });
   return rows;
 }
@@ -3653,6 +3662,50 @@ const MAT_MIXES = {brick: ["1:3", "1:4", "1:5", "1:6"], block: ["1:3", "1:4", "1
 /* the project's material defaults (Material tab › Defaults), inches / % / coats; a condition's own value wins */
 const MAT_DEF = {jBrick: 0.375, jBlock: 0.375, tBrick: 9, tBlock: 6, tileJ: 0.0625, tileW: 5, tileBed: "adh", bedIn: 1, coats: 3};
 const matDef = () => Object.assign({}, MAT_DEF, (P.proj && P.proj.matDef) || {});
+/* reinforcement: kg of steel per cft of concrete, by element — the owner's standard factors (18-Nov-2026). Quantity factors, never rates.
+   A project keeps its own in P.proj.steelF ({SLAB: 4.5, …}; none kept = the standard). Assembly formulas read them LIVE as KG_SLAB,
+   KG_COLUMN … (evalFormula), so a factor changed changes every steel quantity — none is written into a formula */
+const STEEL_EL = [["RAFT", "Raft", 3], ["RWALL", "Retaining wall", 3], ["SHEAR", "Shear walls & lift wall", 5], ["COLUMN", "Columns", 6.5], ["SLAB", "Slab & beams", 4.5], ["TANK", "Tanks", 4.3], ["STAIR", "Stairs", 3.4],
+  ["POOL", "Pool", 4.5], ["RAMP", "Ramp", 4.5], ["PARAPET", "Parapet", 4.5], ["DRAIN", "RCC drain", 2.2], ["LINTEL", "Lintels", 5.5], ["MEP", "MEP pads", 1.6], ["COUNTER", "Counter slabs", 3.9]];
+const STEEL_SRC = "the owner's standard reinforcement factors, 18-Nov-2026", STEEL_MAX = 100;
+function steelF(){ const o = {}, own = (P.proj && P.proj.steelF) || {}; STEEL_EL.forEach(([k, , d]) => { const v = own[k]; o[k] = typeof v === "number" && isFinite(v) && v >= 0 && v <= STEEL_MAX ? v : d; }); return o; }
+const steelVar = u => { const m = /^KG_([A-Z]+)$/.exec(u); return m ? steelF()[m[1]] : undefined; };   // KG_SLAB -> 4.5 (undefined: no such element)
+const steelNames = f => [...new Set((String(f || "").toUpperCase().match(/\bKG_[A-Z]+/g) || []).map(x => x.slice(3)))].filter(k => STEEL_EL.some(e => e[0] === k));   // the factors a formula reads
+const steelFTxt = f => { const F = steelF(); return steelNames(f).map(k => STEEL_EL.find(e => e[0] === k)[1] + " " + F[k] + " kg / cft").join(", "); };
+/* a steel unit: kg 1, tons 1000 (to kg), anything else 0 */
+const steelU = u => { const s = String(u || "").trim().toLowerCase().replace(/\.$/, ""); return s === "kg" || s === "kgs" ? 1 : /^(t|ton|tons|tonne|tonnes|mt)$/.test(s) ? 1000 : 0; };
+/* a condition's steel rows: assembly lines in kg (or tons) whose formula reads a Steel factor (KG_…) */
+const steelRows = c => !c ? [] : (c.asm || []).filter(a => steelU(a.unit) && steelNames(a.f).length);
+const steelHas = c => steelRows(c).length > 0;
+/* a condition's reinforcement over some measurements (only), as a material result: its kg rows (or, with none, its ton rows × 1000)
+   worked out as the bill works them — condVars, so a typical floor's × N is in once — or null when it has no steel row */
+function steelOf(c, only){
+  const R = steelRows(c); if (!R.length) return null;
+  const kgR = R.filter(a => steelU(a.unit) === 1), use = kgR.length ? kgR : R, vars = condVars(c, only), ref = refOf(only), err = [], bs = [], cr = rccConcRow(c), usesV = use.some(a => /(^|[^A-Za-z_])V($|[^A-Za-z_])/i.test(a.f)); let kg = 0;
+  if (usesV) bs.push("V = " + (cr ? cr.f + " (its concrete line)" : rccOwnV(c) ? "its own quantity in cft" : "no concrete") + " = " + f3(vars.V) + " cft");
+  use.forEach(a => { try { const v = evalFormula(a.f, vars, ref) * (1 + (+a.w || 0) / 100) * steelU(a.unit); kg += v; bs.push((a.name || "Steel") + " = " + a.f + (+a.w ? " + " + a.w + " %" : "") + (steelU(a.unit) > 1 ? " × 1000" : "") + " (" + steelFTxt(a.f) + ")"); }
+    catch (e) { err.push((a.name || "Steel") + ": " + e.message); } });
+  if (!err.length && !kg && P.proj.items.some(i => i.cond === c.id && (!only || only(i)))) {
+    if (usesV && !cr && !rccOwnV(c)) err.push("Steel 0 — no concrete to read: give the condition its H and T (Edit condition) so it is billed by its volume, or a concrete line in its assembly");
+    else { const fx = use.map(a => usesV && cr ? String(a.f).replace(/(^|[^A-Za-z_])V(?![A-Za-z_])/gi, "$1(" + cr.f + ")") : String(a.f)).join(" "), need = ["T", "H"].filter(k => !vars[k] && new RegExp("(^|[^A-Za-z_])" + k + "($|[^A-Za-z_])", "i").test(fx));
+      if (need.length) err.push("Steel 0 — type " + need.join(" and ") + " on the condition (Edit condition): the concrete is " + (cr ? cr.f : use[0].f.replace(/\*KG_[A-Za-z]+.*$/i, ""))); } }
+  return {m: {kind: "steel"}, rows: [], mats: [{k: "steel", n: "Reinforcement steel", q: kg, u: "kg"}, {k: "steelt", n: "Reinforcement steel", q: kg / 1000, u: "ton"}], basis: bs.join(" · ") + (bs.length ? " = " + fq(kg, "kg") + " kg" : ""), err: err.join("; "), kg};
+}
+/* the project's Steel factors: one box per element, reset to the owner's standard (kept in P.proj.steelF; the standard = none kept) */
+async function steelDialog(){
+  if (!P.proj) return toast("Open a project first", 2000);
+  const F = steelF(), f = ([k, n, d]) => `<div class="mdf"><label for="sf_${k}">${esc(n)}</label><input type="number" id="sf_${k}" value="${F[k]}" min="0" max="${STEEL_MAX}" step="0.1" title="KG_${k} in an assembly formula"><div class="small">KG_${k} · standard ${d}</div></div>`;
+  const body = `<p class="small">Kilograms of reinforcement per cft of concrete, by element — quantity factors, not rates (no money). The RCC assemblies (a condition's ⚙ Assembly › Template › RCC …) read them live as <code>KG_SLAB</code>, <code>KG_COLUMN</code> …: change one and every steel quantity follows. Kept with this project.</p>
+    <div class="mdg">${STEEL_EL.map(f).join("")}</div>
+    <p class="small" style="margin-top:8px">Standard: ${esc(STEEL_SRC)}. <button class="btn sm" id="sfReset" type="button">Reset to the owner's standard</button></p>`;
+  const p = ask("Steel factors — kg per cft of concrete", body, "Save", () => {
+    const o = {}; for (const [k, n] of STEEL_EL) { const s = $("sf_" + k).value.trim(), x = +s; if (s === "" || !(x >= 0) || x > STEEL_MAX) return n + ": type the kg of steel per cft, 0 to " + STEEL_MAX; o[k] = x; } return {o}; }, "sf_RAFT");
+  $("sfReset").onclick = () => STEEL_EL.forEach(([k, , d]) => { $("sf_" + k).value = d; });
+  const v = await p; if (!v) return;
+  const std = STEEL_EL.every(([k, , d]) => v.o[k] === d);
+  mutate(() => { if (std) delete P.proj.steelF; else P.proj.steelF = v.o; }, "Steel factors");
+  toast(std ? "Steel factors: the owner's standard" : "Steel factors saved with this project — every steel quantity follows", 2600);
+}
 const matIn = v => { const s = Math.round(v * 16); return v > 0 && v < 1 && Math.abs(v * 16 - s) < 1e-6 ? (s % 2 ? s + "/16" : s % 4 ? s / 2 + "/8" : s % 8 ? s / 4 + "/4" : "1/2") + '"' : r3(v) + '"'; };   // inches: 3/8", 1/16" (else decimal)
 const MAT_TILES = [["TILE-POR", "Porcelain floor tile"], ["TILE-CER", "Ceramic wall tile"]], MAT_ADH = {"TILE-POR": 0.6, "TILE-CER": 0.55}, MAT_GROUT = 0.08;
 const MAT_TSIZES = [["24x24", '24" × 24"'], ["12x12", '12" × 12"'], ["16x16", '16" × 16"'], ["24x48", '24" × 48"'], ["12x24", '12" × 24"'], ["32x32", '32" × 32"'], ["8x12", '8" × 12"'], ["10x16", '10" × 16"'], ["12x18", '12" × 18"']];
@@ -3691,7 +3744,7 @@ function matGuess(c){
   return {kind: "none"};
 }
 function matOf(c){
-  const g = matGuess(c), m = c.mat && c.mat.kind ? c.mat : null, D = matDef();
+  const g0 = matGuess(c), g = g0.kind === "concrete" || !steelHas(c) ? g0 : {kind: "concrete", mix: "1:2:4"}, m = c.mat && c.mat.kind ? c.mat : null, D = matDef();   // (reinforced: concrete, whatever the name says — a shear wall, a water tank, stairs)
   const d = {brick: {mix: "1:4"}, block: {mix: "1:6", bs: "auto"}, plaster: {mix: "1:4", tin: 0.5}, screed: {mix: "1:4", tin: 1.5}, concrete: {mix: "1:2:4"},
     tile: {tt: "TILE-POR", ts: "24x24", bed: D.tileBed, mix: "1:4", tin: D.bedIn, wst: D.tileW}, paint: {ps: "int", coats: D.coats}}[(m || g).kind] || {};
   return m ? Object.assign({wst: 0}, d, m) : Object.assign({wst: 0}, d, g, {guessed: true});
@@ -3705,7 +3758,7 @@ function matWallT(c, m){
   return {T: d / 12, how: ' (T ' + r3(d) + '" ' + (bw ? "the block's width" : "default") + ")"};
 }
 /* materials for a net quantity Q of condition c (Q in the condition's unit) → {basis, rows: [[name, value, unit, note]], err} */
-function matCalc(c, Q, wa){   // wa: a wall in ft — its net face (wallFace), so each opening goes off at its own height
+function matCalc(c, Q, wa, only){   // wa: a wall in ft — its net face (wallFace), so each opening goes off at its own height; only: the measurements Q is of (an RCC concrete line is worked out on them)
   const m = matOf(c); if (m.kind === "none") return null;
   const out = {m, rows: [], mats: [], basis: "", err: ""}, H = +c.h || 0, wst = 1 + (+m.wst || 0) / 100, u = c.unit, faces = +c.faces || 1;
   const mat = (k, n, q, un) => out.mats.push({k, n, q, u: un}), nm = (L, v) => (L.find(x => x[0] === v) || [v, v])[1];
@@ -3749,7 +3802,10 @@ function matCalc(c, Q, wa){   // wa: a wall in ft — its net face (wallFace), s
     out.rows.push(["Area", A, "Sft", ""], ["Wet mortar", wet, "cft", "A × t"], ["Dry mortar", dry, "cft", "wet × 1.27" + (wst > 1 ? " × " + f3(wst) : "")]); mixRows(dry); return out;
   }
   // masonry and concrete: a volume. Brick and block take a default wall thickness and joint when none is given; concrete asks for T
-  const wt = m.kind === "concrete" ? {T: +c.t || 0, how: ""} : matWallT(c, m), T = wt.T;
+  const wt = m.kind === "concrete" ? {T: +c.t || 0, how: ""} : matWallT(c, m), T = wt.T, rc = m.kind === "concrete" ? rccConcRow(c) : null;
+  if (rc) { const V = Math.abs(condVars(c, only).V);   // the concrete of its RCC assembly (a column A × H, a tank's walls and slabs): the same cft as its concrete line
+    if (!(V > 0)) { out.err = "Its RCC concrete line (" + rc.f + ") comes to 0 — type the figures it reads (Edit condition)"; return out; }
+    out.basis = rc.f + " = " + f3(V) + " cft (its RCC concrete line)"; const dry = V * 1.54 * wst; out.rows.push(["Concrete", V, "cft", "its RCC concrete line"], ["Dry volume", dry, "cft", "V × 1.54" + (wst > 1 ? " × " + f3(wst) : "")]); mixRows(dry); return out; }
   let V = NaN;
   if (u === "cft") V = Q;
   else if (u === "Sft") V = T > 0 ? Q * T : NaN;
@@ -3782,8 +3838,8 @@ function matPriced(r){
 }
 const matQ = (q, u) => u === "Nos" ? fq(q, "Nos") : u === "bags" ? f2(q) : f3(q);
 /* the Materials section of the Properties box: the condition's (or one measurement's) materials, priced from Cost Control, and its settings */
-function matHtml(c, Q, own){
-  const m = matOf(c), r = matCalc(c, Q, !own && c.unit === "ft" ? wallFace(c) : null), mixes = MAT_MIXES[m.kind] || [];
+function matHtml(c, Q, own, only){
+  const m = matOf(c), r = matCalc(c, Q, !own && c.unit === "ft" ? wallFace(c) : null, only), mixes = MAT_MIXES[m.kind] || [];
   const sel = (k, opts, v) => `<select data-matk="${k}" style="min-width:0">${opts.map(o => { const [a, b] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(a)}"${String(v) === String(a) ? " selected" : ""}>${esc(b)}</option>`; }).join("")}</select>`;
   const mason = m.kind === "brick" || m.kind === "block", vol = mason || m.kind === "concrete", fin = m.kind === "plaster" || m.kind === "screed" || m.kind === "tile" || m.kind === "paint";
   const bedM = m.kind === "tile" && m.bed === "mortar", mortar = m.kind !== "none" && m.kind !== "paint" && (m.kind !== "tile" || bedM), tName = mason ? matNameIn(c) : 0;
@@ -3827,15 +3883,27 @@ function condVars(c, only){
   const v = {Q: 0, A: 0, P: 0, PD: 0, D: 0, L: 0, N: 0, OA: 0, H: +c.h || 0, T: +c.t || 0};
   P.proj.items.filter(i => i.cond === c.id && (!only || only(i))).forEach(it => {
     const k = qScale(it); if (!k || crossed(it)) return;   // (an outline crossing itself: none of its figures — area, perimeter, count; a count needs no scale)
-    const rows = rowsOf(it, k), sg = it.kind === "shape" ? 1 : -1, nos = +it.nos || 1;
+    const rows = rowsOf(it, k), sg = it.kind === "shape" ? 1 : -1, rp = repOf(it), nos = (+it.nos || 1) * rp;   // (rp: a typical floor folder's × N, on every figure)
     rows.forEach(r => { v.Q += r.qty; if (r.below) return;
-      if (c.type === "area") v.A += r.sign * (r.nos || 1) * (r.A != null ? r.A : (r.L || 0) * (r.W || 0)) * (r.F || 1); });   // (a sloped area: along the slope, as its quantity)
-    if (c.type === "linear" && it.kind === "open") v.OA += openArea(it, k, c);   // the openings' faces (each its width × its own height) for the wall area and volume
+      if (c.type === "area") v.A += r.sign * (r.nos || 1) * (r.A != null ? r.A : (r.L || 0) * (r.W || 0)) * (r.F || 1) * (r.T || 1); });   // (a sloped area: along the slope, as its quantity)
+    if (c.type === "linear" && it.kind === "open") v.OA += openArea(it, k, c) * rp;   // the openings' faces (each its width × its own height) for the wall area and volume
     if (c.type === "area" && it.kind === "shape") { const per = itemPerimFt(it, k), dr = Math.min(per, doorsOn(it).ft); v.P += nos * per; v.D += nos * dr; v.PD += nos * (per - dr); }
     if (c.type === "linear" && it.kind !== "open") { const p = pitchOf(it, c); v.L += sg * nos * ((it.shape === "circle" ? Math.PI * 2 * dist(it.pts[0], it.pts[1]) : polyLen(it.pts)) / k * (p > 0 ? slopeF(p) : 1) + (it.shape === "circle" ? 0 : Math.abs(+it.rise || 0))); }   // along the slope, with any rise / drop
     if (c.type === "count") v.N += it.pts.length * nos; else if (it.kind === "shape") v.N += nos;
   });
+  v.V = rccV(c, v, only);   // V: the concrete (cft) an RCC steel line reads
   return v;
+}
+/* the concrete V (cft) of a condition, what its RCC steel line reads (V*KG_SLAB): its RCC concrete line worked out on the same figures,
+   else — no such line — its own quantity when it is billed in cft (a wall or beam in ft with H and T billed by its volume, a slab
+   measured in cft), else 0. So a figure edited in the concrete line (a stair's going) reaches the steel, and nothing is counted twice */
+function rccConcRow(c){ return ((c && c.asm) || []).find(a => a && a.rcc === "conc") || null; }
+function rccOwnV(c){ if (!c) return false; const b = billQ(c); return b ? b === "vol" : String(c.unit || "").toLowerCase() === "cft"; }   // its own bill line is in cft
+function rccV(c, v, only){
+  const cr = rccConcRow(c), busy = rccV.busy = rccV.busy || new Set();
+  if (cr) { if (busy.has(c.id)) return 0; busy.add(c.id); try { return evalFormula(cr.f || "0", v, refOf(only)); } catch (e) { return 0; } finally { busy.delete(c.id); } }   // (a line reading another condition that reads this one: 0, not a loop)
+  if (!rccOwnV(c)) return 0;
+  const q = condQ(c, billQ(c) || "q", only, v); return q && String(q.unit).toLowerCase() === "cft" ? q.v : 0;
 }
 /* an opening's face on its wall (Sft, one face): Nos × its width × its own height — no height given: the wall's (as before); at or under
    the condition's threshold: none (the house rule, as its row) */
@@ -3861,6 +3929,7 @@ function evalFormula(src, vars, ref){   // + - * / ^ ( ) numbers, variables, [Co
     if (a[0] === "[") { const m = /^\[(.+)\]\.([A-Za-z]+)$/.exec(a); return ref ? ref(m[1].trim(), m[2].toUpperCase()) : (() => { throw new Error("Unknown name: " + a); })(); }
     const u = a.toUpperCase();
     if (vars[u] !== undefined) return vars[u];
+    const sv = steelVar(u); if (sv !== undefined) return sv;   // a Steel factor, kg / cft: KG_SLAB (the project's, read now)
     const fn = F[a.toLowerCase()];
     if (fn && peek() === "(") { i++; const args = [expr()]; while (peek() === ",") { i++; args.push(expr()); } take(")"); return fn(...args); }
     throw new Error("Unknown name: " + a);
@@ -3888,7 +3957,8 @@ function refOf(only){
    #ERR with its message on hover: it never stops the list, the sheet or the export. */
 const COL_RES = new Set(["Q", "A", "P", "PD", "D", "L", "N", "H", "T", "CEIL", "FLOOR", "ROUND", "MIN", "MAX", "ABS", "SQRT"]);
 const colKey = n => String(n == null ? "" : n).trim().replace(/\s+/g, "_").toUpperCase();
-const colNameOk = n => /^[A-Za-z][A-Za-z_ ]*$/.test(String(n || "").trim()) && String(n).trim().length <= 40 && !COL_RES.has(colKey(n));
+const colSteel = n => STEEL_EL.some(e => colKey(n) === "KG_" + e[0]);   // a Steel factor's own name (KG_SLAB …) — "Kg steel" is not one
+const colNameOk = n => /^[A-Za-z][A-Za-z_ ]*$/.test(String(n || "").trim()) && String(n).trim().length <= 40 && !COL_RES.has(colKey(n)) && !colSteel(n);
 function colDeps(col, L){ const w = new Set(String(col.formula || "").replace(/\[[^\]]*\]\.[A-Za-z]+/g, " ").toUpperCase().match(/[A-Z_]+/g) || []); return (L || P.proj.cols || []).filter(x => w.has(colKey(x.name))); }
 const colsOf = (c, L) => (L || P.proj.cols || []).filter(x => !Array.isArray(c.cols) || c.cols.includes(x.id));
 function colVals(c, only, L, all){   // -> [{col, v, err}] for the columns c shows (all: every column); a column used by another is worked out first, a loop is an error
@@ -3952,7 +4022,7 @@ async function colsDialog(){
   const read = () => { document.querySelectorAll("#colB tr").forEach(tr => { const x = rows[+tr.dataset.r]; tr.querySelectorAll("[data-k]").forEach(inp => { x[inp.dataset.k] = inp.value.trim(); }); });
     document.querySelectorAll("#colG [data-on]").forEach(b => { const [cid, xid] = b.dataset.on.split("|"); if (b.checked) on.get(cid).add(xid); else on.get(cid).delete(xid); }); };
   const check = () => { const seen = new Set();
-    for (const x of rows) { if (!colNameOk(x.name)) return (x.name ? "“" + x.name + "”" : "A column") + ": the name is letters (and spaces), up to 40, not Q A P PD D L N H T or a function name";
+    for (const x of rows) { if (!colNameOk(x.name)) return (x.name ? "“" + x.name + "”" : "A column") + ": the name is letters (and spaces), up to 40, not Q A P PD D L N H T, a function name or a Steel factor (KG_SLAB …)";
       const k = colKey(x.name); if (seen.has(k)) return "Two columns are called " + x.name; seen.add(k); }
     for (const x of rows) { const vars = {}; ["Q", "A", "P", "PD", "D", "L", "N", "H", "T"].concat(rows.map(y => colKey(y.name))).forEach(k => { vars[k] = 1; });
       try { evalFormula(x.formula || "0", vars, () => 1); } catch (e) { if (!/not a number/.test(e.message)) return x.name + ": " + e.message; } }
@@ -3985,10 +4055,11 @@ function uiZoom(z, quiet){
   const st = stage(), room = () => !st.getClientRects().length || st.clientHeight >= Math.min(200, window.innerHeight * .25);   // bigger, but the drawing keeps a quarter of the window's height
   let cut = false; while (z > 1 && !room()) { z = UI_Z.filter(v => v < z - 1e-6).pop(); set(z); cut = true; }
   pref("zdUiZoom", z === 1 ? "" : String(z));
+  { const zp = $("uiZPct"), zb = $("bTZr"), pc = Math.round(z * 100); if (zp) zp.textContent = pc + " %"; if (zb) zb.title = "Interface size — the software at " + pc + " %; click: back to 100 % (the drawing keeps its own zoom)"; }
   mid.forEach(([pn, x, y]) => { const st = pn.el.stage, s = pn.view.s; pn.view = {s, tx: st.clientWidth / 2 - x * s, ty: st.clientHeight / 2 - y * s}; applyView(pn); renderHi(false, pn); });
-  if (!quiet) toast("Software " + Math.round(z * 100) + " %" + (cut ? " — the most this window leaves room for the drawing" : "") + " · the drawing keeps its own zoom · Shift+click Zoom in / out: 100 %", 2200);
+  if (!quiet) toast("Interface size " + Math.round(z * 100) + " %" + (cut ? " — the most this window leaves room for the drawing" : "") + " · the drawing keeps its own zoom · click the % (or Shift+click A− / A+): 100 %", 2200);
 }
-const asmLabel = l => l.f + (l.w ? " + " + l.w + " % waste" : "");
+const asmLabel = l => l.f + (l.w ? " + " + l.w + " % waste" : "") + (l.a && l.a.note ? " — " + l.a.note : "") + (l.a && steelNames(l.f).length ? " (" + steelFTxt(l.f) + ")" + (steelU(l.unit) === 1 ? " = " + fq(l.qty / 1000, "ton") + " ton" : "") : "");   // (a steel line: the factor it reads now, and its tons)
 /* the Workbook (workbook.js — the bill as an estimating workbook, as RIB CostX's): loaded with takeoff.js's ?v= when it is first
    opened, given the app's own figures (conditions, quantity types, bill lines, rates, the rate library, formulas, units, dialogs) */
 let WBK = null;
@@ -4077,7 +4148,7 @@ function billLines(only){   // [{c, kind:"cond"|"asm", a, name, unit, qty, rate,
   const out = [], ref = refOf(only);
   P.proj.conds.forEach(c => {
     const vars = condVars(c, only);
-    if (!P.proj.items.some(i => i.cond === c.id && (!only || only(i))) && (only || !(c.asm || []).length)) return;
+    if (!P.proj.items.some(i => i.cond === c.id && (!only || only(i))) && (only || !(c.asm || []).length || P.proj.conds.some(x => x.flpk && x.src === c.id))) return;   // (its floors' own copies carry its lines)
     const bqx = billQty(c, only, vars);   // (its bill quantity: its volume or wall area when it is billed so — billQ)
     out.push(Object.assign({c, kind: "cond", name: c.name, unit: bqx.unit, qty: bqx.qty, bq: bqx.bq, boq: c.boq || ""}, rateOf(c, bqx.unit)));
     (c.asm || []).forEach(a => { let qty = 0, err = ""; try { qty = evalFormula(a.f || "0", vars, ref) * (1 + (+a.w || 0) / 100); } catch (e) { err = e.message; }
@@ -4095,20 +4166,30 @@ function renderBill(){
   const el = $("bill"); if (!P.proj) { el.innerHTML = ""; return; }
   const money = v => v ? f2(v) : "—", sp = S.billSplit = S.billSplit == null ? pref("tkBillSplit") === "1" : S.billSplit, nc = 4;
   const splitLn = a => `<div class="ds msplit"><span title="Material incl. wastage">M ${money(a[0])}</span><span>L ${money(a[1])}</span><span title="Plant / equipment">E ${money(a[2])}</span><span title="Access, transport, overheads and profit">OH&amp;P ${money(a[3])}</span></div>`;
-  const bar = `<div class="billbar"><label class="small">Group <select id="billGrp"><option value="">— none —</option><option value="floor"${S.billGrp === "floor" ? " selected" : ""}>by building / floor</option><option value="file"${S.billGrp === "file" ? " selected" : ""}>by drawing (PDF)</option><option value="sheet"${S.billGrp === "sheet" ? " selected" : ""}>by sheet / page</option></select></label>
+  const bar = `<div class="billbar"><label class="small">Group <select id="billGrp"><option value="">— none —</option><option value="floor"${S.billGrp === "floor" ? " selected" : ""}>by building / floor</option><option value="file"${S.billGrp === "file" ? " selected" : ""}>by drawing (PDF)</option><option value="sheet"${S.billGrp === "sheet" ? " selected" : ""}>by sheet / page</option><option value="fcols"${S.billGrp === "fcols" ? " selected" : ""}>floors as columns (one line per item)</option></select></label>
     <label class="small pk" title="Split every amount into material, labour, equipment and OH / profit — from each line's Rate Analysis built-up rate"><input type="checkbox" id="billSplit"${sp ? " checked" : ""}> M / L / E split</label><span style="flex:1"></span>
     <button class="btn sm" data-bact="mat" title="Cement, sand, crush, bricks and blocks for the whole takeoff, priced from the Cost Control rate library">Materials</button><button class="btn sm" data-bact="open" title="Door and window marks with their sizes">Opening schedule</button><button class="btn sm" data-bact="rev" title="Old revision against new: quantity and cost variance">Revision compare</button></div>`;
+  if (S.billGrp === "fcols") {   // one line per item, a column per floor (× N of a typical floor already in) and the total
+    const F = billFloorCols(); if (!F.rows.length) { el.innerHTML = bar + '<div class="empty">Nothing measured yet — the bill lists every item with its quantity on each floor here.</div>'; return; }
+    let n = 0; const nC = F.cols.length;
+    const head = `<tr><th>Item</th>${F.cols.map(c => `<th class="n fh" title="${esc(c.adj ? "Some items' formula is not a plain sum (a ceil, a fixed number …): the bill works it on the whole quantity, which differs from its floors added — the difference is here, so every total is the bill's" : c.name + (c.rep ? " — typical floor, every quantity " + c.rep : ""))}">${esc(c.name)}${c.rep ? `<div class="ds">${esc(c.rep)}</div>` : ""}</th>`).join("")}<th class="n">Total</th><th>Unit</th><th class="n">Rate</th><th class="n">Amount PKR</th></tr>`;
+    const body = F.rows.map(r => { const l = r.l, amt = r.tot * r.rate;
+      return `<tr class="${l.kind === "cond" ? "ch2" : "it"}" data-fcrow="${esc(r.k)}"><td>${l.kind === "asm" ? "↳ " : `${++n}. <span class="sw" style="background:${l.c.color}"></span>`}${r.boq ? `<span class="boq">${esc(r.boq)}</span> ` : ""}${esc(r.name)}</td>`
+        + r.q.map((v, j) => `<td class="n">${v ? (F.cols[j].adj && v > 0 ? "+" : "") + fq(v, r.unit) : "—"}</td>`).join("") + `<td class="n ft">${fq(r.tot, r.unit)}</td><td>${esc(uL(r.unit))}</td><td class="n">${r.rate ? f2(uR(r.rate, r.unit)) : "—"}</td><td class="n">${r.rate ? f2(amt) : "—"}</td></tr>`; }).join("");
+    el.innerHTML = bar + `<div class="flcolw"><table class="sh flcols"><thead>${head}</thead><tbody>${body}<tr class="tot"><td>Grand total</td>${"<td></td>".repeat(nC + 3)}<td class="n">${f2(F.amt)}</td></tr></tbody></table></div><div class="small" style="padding:6px 8px">One line per item: each floor's own copy of a condition is added into its item. Typical floors are counted × N in their column. The totals are the bill's.${F.cols.some(c => c.adj) ? " Formula on the whole: an item whose formula is not a plain sum (a ceil, a fixed number) comes out different floor by floor — the difference to the bill's figure." : ""}</div>`;
+    return;
+  }
   const groups = S.billGrp === "floor" ? floorGroups() : S.billGrp === "file" ? P.proj.files.map(f => ({name: f.name.replace(/\.pdf$/i, ""), only: it => it.file === f.id}))   // Forma inventory: group by document
     : S.billGrp === "sheet" ? allPages().map(o => { const sh = (P.proj.sheets || {})[o.key] || {}; return {name: [sh.no, sh.title, o.f.name.replace(/\.pdf$/i, "") + " p." + o.i].filter(Boolean).join(" · "), only: it => it.file === o.f.id && it.page === o.i}; }) : [{name: "", only: null}];
   let all = 0, any = false, h = ""; const AC = [0, 0, 0, 0];
   groups.forEach(g => {
     const L = billLines(g.only); if (!L.length) return; any = true;
-    let tot = 0, n = 0; const GC = [0, 0, 0, 0];
-    if (g.name) h += `<tr class="grp"><td colspan="${nc}">${esc(g.name)}</td></tr>`;
+    let tot = 0, n = 0; const GC = [0, 0, 0, 0], RN = repNotes(g.only);   // (RN: the typical floors each line takes in)
+    if (g.name) h += `<tr class="grp"><td colspan="${nc}">${esc(g.name)}${S.billGrp === "floor" && g.only ? esc((x => x ? " " + x : "")(flGrpRep(g.only))) : ""}</td></tr>`;
     L.forEach(l => {
       const amt = l.qty * l.rate, cp = compOf(l), ca = cp ? [cp.mat, cp.lab, cp.eqp, cp.oth].map(v => v * l.qty) : null; tot += amt; if (ca) ca.forEach((v, i) => { GC[i] += v; });
       h += `<tr class="${l.kind === "cond" ? "ch2" : "it"}"><td>${l.kind === "asm" ? "↳ " : `${++n}. <span class="sw" style="background:${l.c.color}"></span>`}${l.boq ? `<span class="boq">${esc(l.boq)}</span> ` : ""}${esc(l.name)}${l.kind === "cond" ? ` <button class="rn" data-asm="${esc(l.c.id)}" title="Items this condition drives, and rates">&#9881; Assembly</button>` : ""}
-        <div class="ds">${l.kind === "asm" ? (l.err ? '<span style="color:var(--red)">' + esc(l.err) + "</span>" : "= " + esc(asmLabel(l))) : l.bq ? "measured · " + esc(QT_NAMES[l.bq].toLowerCase()) + " = " + (l.bq === "vol" ? "L × H × T" : "L × H" + ((+l.c.faces || 1) > 1 ? " × " + l.c.faces + " faces" : "")) : "measured"} · ${rateNote(l)}${sp && l.rate > 0 && !cp ? " · typed rate — no split" : ""}</div>${sp && ca ? splitLn(ca) : ""}</td>
+        <div class="ds">${l.kind === "asm" ? (l.err ? '<span style="color:var(--red)">' + esc(l.err) + "</span>" : "= " + esc(asmLabel(l))) : l.bq ? "measured · " + esc(QT_NAMES[l.bq].toLowerCase()) + " = " + (l.bq === "vol" ? "L × H × T" : "L × H" + ((+l.c.faces || 1) > 1 ? " × " + l.c.faces + " faces" : "")) : "measured"}${l.kind === "cond" && RN.get(l.c.id) ? " · incl. typical " + esc(RN.get(l.c.id)) : ""} · ${rateNote(l)}${sp && l.rate > 0 && !cp ? " · typed rate — no split" : ""}</div>${sp && ca ? splitLn(ca) : ""}</td>
         <td class="n">${fq(l.qty, l.unit)}<div class="ds">${esc(uL(l.unit))}</div></td><td class="n">${l.rate ? f2(uR(l.rate, l.unit)) : "—"}</td><td class="n">${l.rate ? f2(amt) : "—"}</td></tr>`;
     });
     all += tot; GC.forEach((v, i) => { AC[i] += v; });
@@ -4144,34 +4225,43 @@ function matDialog(){
    and Bill — every condition's material set in one table (Material setup), the project's Material defaults, and the materials
    workbook (Summary, By floor, By page, By measurement, By condition, Basis). A group's quantity is the net of its measurements
    (deductions taken off), worked out once per group: bricks, blocks and tile pieces are rounded up in each group. */
-const MAT_ORDER = ["cem", "sand", "crush", "brick", "block", "tile", "tilen", "adh", "grout", "putty", "primer", "emul", "wsh"];
+const MAT_ORDER = ["cem", "sand", "crush", "brick", "block", "tile", "tilen", "adh", "grout", "putty", "primer", "emul", "wsh", "steel", "steelt"];
+/* Steel / reinforcement: a kind of its own in the Material tab — the conditions that carry a steel line in their assembly (steelOf), kg and tons */
+const MAT_STEEL = ["steel", "Steel / reinforcement"], MAT_KINDS_ALL = MAT_KINDS.concat([MAT_STEEL]);
 const matOrd = k => { const i = MAT_ORDER.indexOf(String(k).split(":")[0]); return i < 0 ? 99 : i; };
 const matAdd = (tot, mats) => { mats.forEach(x => { const o = tot.get(x.k) || {k: x.k, n: x.n, u: x.u, q: 0}; o.q += x.q; tot.set(x.k, o); }); return tot; };
 const matList = tot => [...tot.values()].sort((a, b) => matOrd(a.k) - matOrd(b.k) || a.n.localeCompare(b.n));
 const matTot = L => matList(L.reduce((t, o) => o.r.err ? t : matAdd(t, o.r.mats), new Map()));
 const matMeas = c => !!c && c.type !== "count" && matOf(c).kind !== "none";
-const matKind = r => (MAT_KINDS.find(k => k[0] === r.m.kind) || ["", ""])[1] + (r.m.mix && r.m.kind !== "paint" && (r.m.kind !== "tile" || r.m.bed === "mortar") ? " " + r.m.mix : "");
+const matUse = c => matMeas(c) || steelHas(c);   // in the Material tab: a material of its own, or reinforcement from its assembly
+const matKind = r => (MAT_KINDS_ALL.find(k => k[0] === r.m.kind) || ["", ""])[1] + (r.m.mix && r.m.kind !== "paint" && (r.m.kind !== "tile" || r.m.bed === "mortar") ? " " + r.m.mix : "");
 const matLine = mats => mats.map(x => esc(x.n) + " <b>" + matQ(x.q, x.u) + "</b> " + esc(x.u)).join(" · ");
-/* the materials of some measurements: per condition (in the list's order) their net quantity and its materials */
-function matFor(its){
-  const by = new Map(); its.forEach(it => { const c = cond(it.cond); if (!matMeas(c)) return; const q = qtyOf(it); if (q != null) by.set(c.id, (by.get(c.id) || 0) + q); });
-  const ids = new Set(its.map(i => i.id));
-  return P.proj.conds.filter(c => by.has(c.id)).map(c => ({c, Q: by.get(c.id), r: matCalc(c, by.get(c.id), c.unit === "ft" ? wallFace(c, i => ids.has(i.id)) : null)})).filter(o => o.r);
+/* the materials of some measurements: per condition (in the list's order) their net quantity and its materials — and, for a condition with
+   a steel line in its assembly, its reinforcement as an entry of its own (st: true, kind "steel"). part: "mat" only the materials, "steel" only the steel */
+function matFor(its, part){
+  const by = new Map(); its.forEach(it => { const c = cond(it.cond); if (!matUse(c)) return; const q = qtyOf(it); if (q != null) by.set(c.id, (by.get(c.id) || 0) + q); });
+  const ids = new Set(its.map(i => i.id)), only = i => ids.has(i.id), out = [];
+  P.proj.conds.filter(c => by.has(c.id)).forEach(c => { const Q = by.get(c.id);
+    const r = part !== "steel" && matMeas(c) ? matCalc(c, Q, c.unit === "ft" ? wallFace(c, only) : null, only) : null; if (r) out.push({c, Q, r});
+    const st = part !== "mat" ? steelOf(c, only) : null; if (st) out.push({c, Q, r: st, st: true}); });
+  return out;
 }
-/* one measurement's own materials — a deduction or an opening takes its share off (negative) */
-function matItem(it){
-  const c = cond(it.cond); if (!matMeas(c)) return null; const q = qtyOf(it); if (q == null || !q) return null;
-  const r = matCalc(c, Math.abs(q), c.unit === "ft" ? wallFace(c, i => i.id === it.id) : null); if (!r) return null; const s = q < 0 ? -1 : 1;
-  return {c, it, Q: q, r, mats: r.err ? [] : r.mats.map(x => Object.assign({}, x, {q: x.q * s}))};
+/* one measurement's own materials — a deduction or an opening takes its share off (negative); its reinforcement with them (part as matFor) */
+function matItem(it, part){
+  const c = cond(it.cond); if (!matUse(c)) return null; const q = qtyOf(it); if (q == null || !q) return null; const one = i => i.id === it.id, s = q < 0 ? -1 : 1;
+  const r = part !== "steel" && matMeas(c) ? matCalc(c, Math.abs(q), c.unit === "ft" ? wallFace(c, one) : null, one) : null, st = part !== "mat" ? steelOf(c, one) : null;   // (the steel's sign is in its figures)
+  if (!r && !st) return null;
+  return {c, it, Q: q, r: r || st, st, mats: (r && !r.err ? r.mats.map(x => Object.assign({}, x, {q: x.q * s})) : []).concat(st && !st.err ? st.mats : [])};
 }
 /* the measurements with materials in groups: by "kind" (type of work: brick, block, plaster... in that order), "floor" (building · floor,
    in order), "page" (the drawings' pages in order) or "cond" (one group) */
 function matGroups(by, pageOnly){
-  let its = P.proj.items.filter(it => matMeas(cond(it.cond)));
+  let its = P.proj.items.filter(it => matUse(cond(it.cond)));
   if (pageOnly) its = its.filter(it => it.file === S.fileId && it.page === S.pageNo);
-  if (by === "kind") { const K = new Map(); its.forEach(it => { const k = matOf(cond(it.cond)).kind; if (!K.has(k)) K.set(k, []); K.get(k).push(it); });
-    return MAT_KINDS.filter(([k]) => K.has(k)).map(([k, n]) => ({name: n, key: k, its: K.get(k)})); }
-  if (by === "floor") return floorGroups().map(g => ({name: g.name, its: its.filter(g.only)})).filter(g => g.its.length);
+  if (by === "kind") { const K = new Map(), add = (k, it) => { if (!K.has(k)) K.set(k, []); K.get(k).push(it); };
+    its.forEach(it => { const c = cond(it.cond); if (matMeas(c)) add(matOf(c).kind, it); if (steelHas(c)) add("steel", it); });   // (an RCC slab: under Concrete and under Steel)
+    return MAT_KINDS_ALL.filter(([k]) => K.has(k)).map(([k, n]) => ({name: n, key: k, its: K.get(k)})); }
+  if (by === "floor") return floorGroups().map(g => ({name: g.name + (x => x ? " " + x : "")(flGrpRep(g.only)), key: g.name, its: its.filter(g.only)})).filter(g => g.its.length);   // (a typical floor: "… ×8", its quantities × 8)
   if (by === "page") { const fo = new Map(P.proj.files.map((f, i) => [f.id, i])), pg = new Map();
     its.forEach(it => { const k = keyOf(it.file, it.page); if (!pg.has(k)) pg.set(k, {name: pageName(it), key: k, f: fo.has(it.file) ? fo.get(it.file) : 1e9, p: it.page, its: []}); pg.get(k).its.push(it); });
     return [...pg.values()].sort((a, b) => a.f - b.f || a.p - b.p); }
@@ -4191,25 +4281,25 @@ function renderMatView(){
   const BY = [["kind", "By type (block, plaster, tile…)"], ["floor", "By floor"], ["page", "By page"], ["item", "By measurement"], ["cond", "By condition"]];
   const bar = `<div class="mvbar"><select id="mvBy" aria-label="Show the materials" title="Group the materials by type of work, by floor, by drawing page, by each measurement or by condition">${BY.map(([a, b]) => `<option value="${a}"${a === by ? " selected" : ""}>${b}</option>`).join("")}</select>
     <label class="small" title="Only the measurements on the page open now"><input type="checkbox" id="mvPg"${pg ? " checked" : ""}> This page</label><span class="sp"></span>
-    <button class="btn sm" data-mva="set" title="Material setup — every condition's material, mix, thickness, mortar joint, size and waste in one table">Setup</button><button class="btn sm" data-mva="def" title="Material defaults — mortar joint and wall thickness of brick and block, tiles, paint">Defaults</button><button class="btn sm pri" data-mva="xls" title="Excel workbook: Summary, By type, By floor, By page, By measurement, By condition and the Basis of every figure">Excel</button></div>`;
+    <button class="btn sm" data-mva="set" title="Material setup — every condition's material, mix, thickness, mortar joint, size and waste in one table">Setup</button><button class="btn sm" data-mva="def" title="Material defaults — mortar joint and wall thickness of brick and block, tiles, paint">Defaults</button><button class="btn sm" data-mva="steel" title="Steel factors — kg of reinforcement per cft of concrete by element (raft, columns, slab & beams …), read by the RCC assemblies">Steel factors</button><button class="btn sm pri" data-mva="xls" title="Excel workbook: Summary, By type, By floor, By page, By measurement, By condition and the Basis of every figure">Excel</button></div>`;
   const G = matGroups(by === "item" || by === "cond" ? "cond" : by, pg);
-  if (!G.length) { el.innerHTML = bar + `<div class="mvempty">No materials yet${pg ? " on this page" : ""}. Conditions named like <b>8" Block</b>, <b>9" Brick wall</b>, <b>Wall plaster</b>, <b>RCC slab</b>, <b>Floor tile</b> or <b>Emulsion paint</b> get their material by themselves; for the others pick one in <a href="#" data-mva="set">Material setup</a> or in Properties › Materials.</div>`; return; }
+  if (!G.length) { el.innerHTML = bar + `<div class="mvempty">No materials yet${pg ? " on this page" : ""}. Conditions named like <b>8" Block</b>, <b>9" Brick wall</b>, <b>Wall plaster</b>, <b>RCC slab</b>, <b>Floor tile</b> or <b>Emulsion paint</b> get their material by themselves; for the others pick one in <a href="#" data-mva="set">Material setup</a> or in Properties › Materials. Reinforcement steel comes from a condition's RCC assembly (⚙ Assembly › Template › RCC …) and the <a href="#" data-mva="steel">Steel factors</a>.</div>`; return; }
   const all = new Map(), sw = c => `<i class="lsw" style="background:${esc(c.color)}"></i>`;
   const tbl = mats => `<table class="mattbl mvt">${mats.map(x => `<tr><td>${esc(x.n)}</td><td class="n">${matQ(x.q, x.u)}</td><td class="u">${esc(x.u)}</td></tr>`).join("")}</table>`;
   const box = (key, sum, body) => `<details class="mvg" data-mvg="${esc(key)}"${shut.has(key) ? "" : " open"}><summary>${sum}</summary>${body}</details>`;
   let sec = "";
-  if (by === "item") matFor(G[0].its).forEach(o => {
-    const its = G[0].its.filter(it => it.cond === o.c.id).map(matItem).filter(Boolean); if (!o.r.err) matAdd(all, o.r.mats);
-    sec += box("c:" + o.c.id, `${sw(o.c)}<b>${esc(o.c.name)}</b><span class="mvs">${its.length} measurement${its.length === 1 ? "" : "s"} · ${fq(o.Q, o.c.unit)} ${esc(uL(o.c.unit))}</span>`,
+  if (by === "item") matFor(G[0].its).forEach(o => {   // (a condition with steel: a box for its materials and one for its steel)
+    const its = G[0].its.filter(it => it.cond === o.c.id).map(it => matItem(it, o.st ? "steel" : "mat")).filter(Boolean); if (!o.r.err) matAdd(all, o.r.mats);
+    sec += box("c:" + o.c.id + (o.st ? ":st" : ""), `${sw(o.c)}<b>${esc(o.c.name)}</b><span class="mvs">${o.st ? "steel · " : ""}${its.length} measurement${its.length === 1 ? "" : "s"} · ${fq(o.Q, o.c.unit)} ${esc(uL(o.c.unit))}</span>`,
       its.map(x => `<div class="mvi" data-mvit="${esc(x.it.id)}" title="Go to it on the drawing"><div class="mvh"><span>${esc(x.it.label || kindName(x.it, x.c))}</span><span class="small">${esc(pageName(x.it))}</span><b>${x.Q < 0 ? "−" : ""}${fq(Math.abs(x.Q), x.c.unit)} ${esc(uL(x.c.unit))}</b></div><div class="mvm">${x.r.err ? '<span class="warn">' + esc(x.r.err) + "</span>" : matLine(x.mats)}</div></div>`).join("")
       + `<div class="mvsum"><div class="small">${esc(o.c.name)} — net ${fq(o.Q, o.c.unit)} ${esc(uL(o.c.unit))}${o.r.basis ? " · " + esc(o.r.basis) : ""}</div>${o.r.err ? '<div class="warn small">' + esc(o.r.err) + "</div>" : tbl(o.r.mats)}</div>`); });
   else G.forEach(g => {
-    const L = matFor(g.its), tot = matTot(L); matAdd(all, tot);
+    const L = matFor(g.its, by === "kind" ? (g.key === "steel" ? "steel" : "mat") : undefined), tot = matTot(L); matAdd(all, tot);   // (by type: a condition's steel only under Steel)
     sec += box(by + ":" + (g.key || g.name), `<b>${esc(g.name)}</b><span class="mvs">${g.its.length} measurement${g.its.length === 1 ? "" : "s"}</span>`,
       L.map(o => `<div class="mvc">${sw(o.c)}<b>${esc(o.c.name)}</b><span class="mvq">${fq(o.Q, o.c.unit)} ${esc(uL(o.c.unit))}</span></div><div class="mvk small">${esc(matKind(o.r))}${o.r.basis ? " · " + esc(o.r.basis) : ""}</div>`
         + (o.r.err ? `<div class="warn small mverr">${esc(o.r.err)}</div>` : tbl(o.r.mats))).join("")
       + (G.length > 1 && L.length > 1 ? `<div class="mvsum"><div class="small">Total — ${esc(g.name)}</div>${tbl(tot)}</div>` : "")); });
-  el.innerHTML = bar + `<div class="mvtot"><div class="mvth">Total materials${pg ? " — this page" : ""}</div>${tbl(matList(all))}<div class="small">${esc(MAT_SRC)}; tiles and paint from the Rate Analysis items' own consumption. Deductions taken off; bricks, blocks and tile pieces rounded up in each ${by === "floor" ? "floor" : by === "page" ? "page" : by === "kind" ? "type" : "condition"}.</div></div>` + sec;
+  el.innerHTML = bar + `<div class="mvtot"><div class="mvth">Total materials${pg ? " — this page" : ""}</div>${tbl(matList(all))}<div class="small">${esc(MAT_SRC)}; tiles and paint from the Rate Analysis items' own consumption.${all.has("steel") ? " Reinforcement: the RCC assemblies' concrete × this project's Steel factors (kg / cft)." : ""} Deductions taken off; bricks, blocks and tile pieces rounded up in each ${by === "floor" ? "floor" : by === "page" ? "page" : by === "kind" ? "type" : "condition"}.</div></div>` + sec;
 }
 /* Material setup: every length / area condition's material in one table — material, mix, thickness, mortar joint, size / type, waste */
 async function matSetupDialog(){
@@ -4264,19 +4354,23 @@ async function matDefDialog(){
 async function matWorkbook(){
   const X = await loadExcel(), wb = new X.Workbook(); wb.creator = "Sajjad QS PDF TAKEOFF Software"; wb.created = new Date();
   const fill = a => ({type: "pattern", pattern: "solid", fgColor: {argb: a}}), HEAD = fill("FF12263F"), GREY = fill("FFE6E9EE"), SUB = fill("FFDDEBFF"), YEL = fill("FFFFF2C2");
-  const all = P.proj.items.filter(it => matMeas(cond(it.cond))), fo = new Map(P.proj.files.map((f, i) => [f.id, i])), co = new Map(P.proj.conds.map((c, i) => [c.id, i]));
-  const GK = matGroups("kind").map(g => ({g, L: matFor(g.its)})), GF = matGroups("floor").map(g => ({g, L: matFor(g.its)})), GP = matGroups("page").map(g => ({g, L: matFor(g.its)})), LC = matFor(all);
-  const IT = all.map(matItem).filter(Boolean).sort((a, b) => (fo.get(a.it.file) || 0) - (fo.get(b.it.file) || 0) || a.it.page - b.it.page || co.get(a.c.id) - co.get(b.c.id));
+  const all = P.proj.items.filter(it => matUse(cond(it.cond))), fo = new Map(P.proj.files.map((f, i) => [f.id, i])), co = new Map(P.proj.conds.map((c, i) => [c.id, i]));
+  const GK = matGroups("kind").map(g => ({g, L: matFor(g.its, g.key === "steel" ? "steel" : "mat")})), GF = matGroups("floor").map(g => ({g, L: matFor(g.its)})), GP = matGroups("page").map(g => ({g, L: matFor(g.its)})), LC = matFor(all);
+  const IT = all.map(it => matItem(it)).filter(Boolean).sort((a, b) => (fo.get(a.it.file) || 0) - (fo.get(b.it.file) || 0) || a.it.page - b.it.page || co.get(a.c.id) - co.get(b.c.id));
   const keys = new Map(); [LC, ...GK.map(x => x.L), ...GF.map(x => x.L), ...GP.map(x => x.L)].forEach(L => L.forEach(o => { if (!o.r.err) o.r.mats.forEach(x => keys.set(x.k, x)); })); IT.forEach(x => x.mats.forEach(m => keys.set(m.k, m)));
   const cols = [...keys.values()].sort((a, b) => matOrd(a.k) - matOrd(b.k) || a.n.localeCompare(b.n)), mHdr = cols.map(x => x.n + " (" + x.u + ")"), mW = cols.map(() => 13);
   const colL = n => { let s = ""; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };   // 0 → A
-  const vq = (q, u) => +(+q).toFixed(u === "Nos" ? 0 : 3), nf = u => u === "Nos" ? "#,##0" : "#,##0.000";
-  const D = matDef(), note = P.proj.name + " · " + dmy(today()) + " · " + MAT_SRC + "; tiles and paint from the Rate Analysis items' own consumption · deductions taken off · bricks, blocks and tile pieces rounded up in each group · material only";
+  const vq = (q, u) => u === "ton" ? +q : +(+q).toFixed(u === "Nos" ? 0 : 3), nf = u => u === "Nos" ? "#,##0" : "#,##0.000";   // (tons not rounded: they are kg ÷ 1000)
+  const stl = LC.some(o => o.st), SF = steelF();
+  const D = matDef(), note = P.proj.name + " · " + dmy(today()) + " · " + MAT_SRC + "; tiles and paint from the Rate Analysis items' own consumption" + (stl ? "; reinforcement = the RCC assemblies' concrete × the Steel factors (kg / cft)" : "") + " · deductions taken off · bricks, blocks and tile pieces rounded up in each group · material only";
   const head = (ws, title, hdr, widths) => { ws.columns = widths.map(w => ({width: w})); ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = {bold: true, size: 13};
     ws.getCell(2, 1).value = note; ws.getCell(2, 1).font = {size: 9, color: {argb: "FF52514E"}};
     const r = ws.getRow(3); r.values = hdr; r.height = 30; r.eachCell(c => { c.fill = HEAD; c.font = {bold: true, color: {argb: "FFFFFFFF"}}; c.alignment = {wrapText: true, vertical: "middle"}; }); };
   // a row's material cells from column `at` on; `S` adds what was written (for the cached results of the total formulas)
-  const mCells = (r, at, mats, S) => cols.forEach((x, i) => { const m = mats.find(y => y.k === x.k), c = r.getCell(at + i); c.numFmt = nf(x.u); if (m) { c.value = vq(m.q, x.u); if (S) S[i] += c.value; } });
+  const kgI = cols.findIndex(x => x.k === "steel");
+  const mCells = (r, at, mats, S) => cols.forEach((x, i) => { const m = mats.find(y => y.k === x.k), c = r.getCell(at + i); c.numFmt = nf(x.u); if (!m) return;
+    const kg = x.k === "steelt" && kgI >= 0 ? mats.find(y => y.k === "steel") : null, v = kg ? vq(kg.q, "kg") / 1000 : vq(m.q, x.u);   // tons: the row's kg cell ÷ 1000
+    c.value = kg ? {formula: colL(at - 1 + kgI) + r.number + "/1000", result: v} : v; if (S) S[i] += v; });
   const totRow = (ws, at, label, r0, r1, S, F) => { const t = ws.addRow([label]); t.font = {bold: true};
     cols.forEach((x, i) => { const L1 = colL(at - 1 + i), c = t.getCell(at + i); c.value = {formula: `SUBTOTAL(9,${L1}${r0}:${L1}${r1})`, result: vq(S[i], x.u)}; c.numFmt = nf(x.u); });
     for (let n = 1; n < at + cols.length; n++) t.getCell(n).fill = F; return t; };
@@ -4305,7 +4399,7 @@ async function matWorkbook(){
   // By measurement: every measurement with its own materials (deductions negative); the total follows the filter
   { const ws = wb.addWorksheet("By measurement", {views: [{state: "frozen", ySplit: 3}]}), at = 8, S = cols.map(() => 0);
     head(ws, "MATERIALS BY MEASUREMENT — " + P.proj.name, ["S.No", "Drawing page", "Location", "Condition", "Measurement", "Qty", "Unit"].concat(mHdr), [6, 26, 24, 32, 24, 13, 7].concat(mW));
-    IT.forEach((x, i) => { const r = ws.addRow([i + 1, pageName(x.it), locText(locOf(x.it)), x.c.name, (x.Q < 0 ? "Ded. " : "") + (x.it.label || kindName(x.it, x.c)) + (x.r.err ? " — " + x.r.err : ""), vq(x.Q, ""), uL(x.c.unit)]);
+    IT.forEach((x, i) => { const r = ws.addRow([i + 1, pageName(x.it), locTextN(x.it), x.c.name, (x.Q < 0 ? "Ded. " : "") + (x.it.label || kindName(x.it, x.c)) + (x.r.err ? " — " + x.r.err : ""), vq(x.Q, ""), uL(x.c.unit)]);
       r.getCell(6).numFmt = qFmt(x.c.unit); if (x.r.err) r.getCell(5).fill = YEL; mCells(r, at, x.mats, S); });
     totRow(ws, at, "Total (of the rows shown)", 4, ws.rowCount, S, SUB); filt(ws, at - 1 + cols.length); }
 
@@ -4325,10 +4419,13 @@ async function matWorkbook(){
      ["Plaster / screed", "dry = A × t × 1.27"], ["Tiles", "tiles = A × (1 + waste) Sft; pieces = A × (1 + waste) ÷ ((L + j)(W + j)); adhesive " + MAT_ADH["TILE-POR"] + " kg / Sft floor (FN-500), " + MAT_ADH["TILE-CER"] + " wall (FN-505); grout " + MAT_GROUT + " kg / Sft; or a cement sand bed: A × t × 1.27"],
      ["Paint", "putty " + MAT_PUTTY + " kg / Sft (2 coats); primer " + MAT_PRIMER + " Sft / litre (1 coat); emulsion " + MAT_COVER.EMUL + ", weather shield " + MAT_COVER.WSHIELD + " Sft / litre a coat"],
      ["This project's defaults", `mortar joint: brick ${matIn(D.jBrick)}, block ${matIn(D.jBlock)} · wall T when none is given: brick ${D.tBrick}", block ${D.tBlock}" · tile joint ${matIn(D.tileJ)}, waste ${D.tileW} %, laid on ${D.tileBed === "mortar" ? "a cement sand bed " + D.bedIn + '"' : "tile adhesive"} · paint ${D.coats} finish coats`],
+     ["Reinforcement steel", "kg = V × the element's Steel factor, kg per cft (V*KG_SLAB, V*KG_COLUMN … read when worked out) — V the concrete (cft): the RCC assembly's concrete line, or the condition's own quantity when it is billed in cft; tons = kg ÷ 1000; a typical floor's × N in once — quantity factors, not rates"],
+     ["Steel factors (kg / cft)", STEEL_EL.map(([k, n]) => n + " " + SF[k]).join(" · ") + ((dif => dif.length ? " — this project's own (the owner's standard: " + dif.map(([, n, d]) => n + " " + d).join(", ") + ")" : " — " + STEEL_SRC)(STEEL_EL.filter(([k, , d]) => SF[k] !== d)))],
      ["Groups", "each floor / page / condition worked out from the net quantity of its measurements; bricks, blocks and tile pieces rounded up in each"],
      ["Material only", "no labour, plant or overheads — they are in each item's Rate Analysis rate"]].forEach(x => { const r = ws.addRow(x); r.getCell(1).font = {bold: true}; ws.mergeCells(r.number, 2, r.number, 8); r.getCell(2).alignment = {wrapText: true}; });
     ws.addRow([]); const h = ws.addRow(["Condition", "Material", "Mix", "Thickness / T", "Joint", "Size / type", "Waste %", "Basis"]); h.eachCell(c => { c.fill = HEAD; c.font = {bold: true, color: {argb: "FFFFFFFF"}}; });
-    LC.forEach(o => { const m = o.r.m, k = m.kind, mason = k === "brick" || k === "block";
+    LC.forEach(o => { if (o.st) { const f = steelRows(o.c).map(a => a.f).join(" "); ws.addRow([o.c.name, MAT_STEEL[1], "", +o.c.t ? r3(o.c.t * 12) + '"' : "", "", steelFTxt(f), "", o.r.err || o.r.basis]); return; }
+      const m = o.r.m, k = m.kind, mason = k === "brick" || k === "block";
       const th = mason ? r3(matWallT(o.c, m).T * 12) + '"' : k === "concrete" ? (+o.c.t ? r3(o.c.t * 12) + '"' : "") : (k === "plaster" || k === "screed" || (k === "tile" && m.bed === "mortar")) ? r3(+m.tin) + '"' : "";
       const sz = k === "block" ? (MAT_BLOCKS.find(x => x[0] === (m.bs || "auto")) || ["", m.bs])[1] : k === "brick" ? (MAT_BRICKS.find(x => x[0] === (m.brk || "BRK-1")) || ["", ""])[1] : k === "tile" ? (MAT_TILES.find(x => x[0] === m.tt) || ["", ""])[1] + " " + (MAT_TSIZES.find(x => x[0] === m.ts) || ["", m.ts])[1] + ", " + (m.bed === "mortar" ? "bed" : "adhesive") : k === "paint" ? (MAT_PAINTS.find(x => x[0] === m.ps) || ["", ""])[1] + ", " + Math.round(+m.coats || D.coats) + " coats" : k === "concrete" ? (MAT_CRUSH.find(x => x[0] === (m.crush || "CRSH-SG")) || ["", ""])[1] : "";
       ws.addRow([o.c.name, (MAT_KINDS.find(x => x[0] === k) || ["", ""])[1], m.mix && k !== "paint" ? m.mix : "", th, mason ? matIn(matJoint(o.c, m)) : k === "tile" ? matIn(m.tj != null && m.tj !== "" ? +m.tj : D.tileJ) : "", sz, +m.wst || 0, o.r.err || o.r.basis]); }); }
@@ -4336,7 +4433,7 @@ async function matWorkbook(){
 }
 async function exportMatExcel(){
   if (!P.proj) return toast("Open a project first", 2000);
-  if (!P.proj.items.some(it => matMeas(cond(it.cond)))) return toast("No materials to export yet — give the conditions a material (Material tab › Material setup)", 4000);
+  if (!P.proj.items.some(it => matUse(cond(it.cond)))) return toast("No materials to export yet — give the conditions a material (Material tab › Material setup), or an RCC condition its RCC assembly for the steel", 4000);
   busy("Building the materials workbook…");
   try { const wb = await matWorkbook(), buf = await wb.xlsx.writeBuffer();
     saveBlob(new Blob([buf], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}), fileBase() + "_Materials.xlsx"); toast("Materials workbook saved — Summary, By type, By floor, By page, By measurement, By condition, Basis", 3500); }
@@ -4347,20 +4444,155 @@ function floorGroups(){   // one group per building / floor found, plus the meas
   const keyL = it => { const L = locOf(it); return [L.bldg, L.floor].filter(Boolean).join(" · "); }, names = floorSort(P.proj.items.map(it => { const L = locOf(it); return {n: [L.bldg, L.floor].filter(Boolean).join(" · "), b: L.bldg, f: L.floor}; }));
   return names.map(n => ({name: n || "No floor given", only: it => keyL(it) === n}));
 }
+/* a floor group's typical repeat as its column / section shows it: "×8", "×4 / ×8", "×8 (part)" when some of it is counted once ("" none) */
+function flGrpRep(only){
+  if (!flRepAny()) return ""; const s = new Set(); let one = false;
+  P.proj.items.forEach(it => { if (only && !only(it)) return; const n = repOf(it); if (n > 1) s.add(n); else one = true; });
+  return s.size ? "×" + [...s].sort((a, b) => a - b).join(" / ×") + (one ? " (part)" : "") : "";
+}
+/* the typical floors each condition's quantity takes in (some of the measurements: only) -> Map(condition id -> "Typical 3rd–10th ×8"), in one pass */
+function repNotes(only){
+  const by = new Map(); if (!flRepAny()) return by;
+  P.proj.items.forEach(it => { if (only && !only(it)) return; const f = repFloor(it); if (!f) return; const m = by.get(it.cond) || new Map(); m.set(flLow(f.name) + "|" + flRep(f), f.name + " ×" + flRep(f)); by.set(it.cond, m); });
+  return new Map([...by].map(([id, m]) => [id, [...m.values()].join(", ")]));
+}
+const repNote = (c, only) => repNotes(only).get(c.id) || "";
+/* the bill with floors as columns — one line per item (the 17-Nov layout): every bill line of every floor (floorGroups, in floor order)
+   rolled up into the row of the item it comes from — a floor's own copy of a condition (c.src) into its condition's row, an assembly
+   item into its own row — one column per floor (a typical floor's × N already in, shown in its header), "Not on a floor" when something
+   is in none, and the Total: the sum of its columns. A copy with another unit or rate than its condition keeps a row of its own, so each
+   row is priced as the bill prices it. An item whose formula is not a plain sum (ceil(L/8)+1, a fixed 1) comes out different worked out
+   floor by floor than on the whole: the difference goes in a last column "Formula on the whole", so every row's total is the bill's.
+   -> {cols: [{name, rep, none, adj}], rows: [{k, l, name, boq, unit, rate, q: [qty per column], tot, whole, adj}], amt} — whole: the
+   row's quantity in the bill as one (= tot) */
+function billFloorCols(){
+  const G = floorGroups(), fam = c => c.flpk && c.src ? c.src : c.id, rows = [], at = new Map();
+  const key = l => [fam(l.c), l.kind, l.kind === "asm" ? String(l.a.id || l.a.name || "") : "", String(l.unit), +l.rate || 0, l.bq || ""].join("|");
+  const row = l => { const k = key(l); let r = at.get(k); if (!r) { r = {k, l, name: l.kind === "cond" ? condShort(l.c) : l.name, boq: l.boq || "", unit: l.unit, rate: +l.rate || 0, q: [], tot: 0, whole: 0, seen: false}; at.set(k, r); rows.push(r); } return r; };
+  billLines().forEach(l => { row(l).whole += l.qty; });   // (the bill as one: the rows' order, and what each row's total is checked against)
+  const cols = G.map(g => ({name: g.name === "No floor given" ? "Not on a floor" : g.name, rep: flGrpRep(g.only), none: g.name === "No floor given"}));
+  G.forEach((g, j) => billLines(g.only).forEach(l => { const r = row(l); r.q[j] = (r.q[j] || 0) + l.qty; r.seen = true; }));
+  let ni = cols.findIndex(c => c.none);
+  rows.forEach(r => { if (r.seen || !r.whole) return; if (ni < 0) { ni = cols.length; cols.push({name: "Not on a floor", rep: "", none: true}); } r.q[ni] = (r.q[ni] || 0) + r.whole; });   // (an assembly item with nothing measured: as the bill has it)
+  rows.forEach(r => { for (let j = 0; j < cols.length; j++) r.q[j] = r.q[j] || 0; r.tot = r.q.reduce((a, v) => a + v, 0); r.adj = Math.abs(r.whole - r.tot) > 1e-9 * Math.max(1, Math.abs(r.whole)) ? r.whole - r.tot : 0; });
+  if (rows.some(r => r.adj)) { cols.push({name: "Formula on the whole", rep: "", adj: true}); rows.forEach(r => { r.q.push(r.adj); r.tot = r.q.reduce((a, v) => a + v, 0); }); }   // (the bill's figure less its floors added)
+  return {cols, rows, amt: rows.reduce((a, r) => a + r.tot * r.rate, 0)};
+}
 /* assembly templates that ship with the tool: formulas only, never a rate — rates come from the bill with source and date */
 const ASM_BUILTIN = [
   {id: "floor", name: "Floor finishes — tiles, skirting, ceiling (area condition)", rows: [{name: "Floor tiles", unit: "Sft", f: "A", w: 5}, {name: "Skirting (perimeter less doors)", unit: "ft", f: "PD"}, {name: "Ceiling plaster", unit: "Sft", f: "A"}, {name: "Ceiling paint", unit: "Sft", f: "A"}]},
   {id: "slab", name: "RCC slab — soffit shuttering and plaster (area condition)", rows: [{name: "Shuttering to slab soffit", unit: "Sft", f: "A"}, {name: "Plaster to soffit", unit: "Sft", f: "A"}]},
   {id: "posts", name: "Posts at a spacing along a length (linear condition) — edit 8 to your spacing in ft", rows: [{name: "Posts", unit: "Nos", f: "ceil(L/8)+1"}]}
-];
+].concat(rccTpls());
+/* the ready RCC assemblies, one per element of the Steel factors: concrete (Cft) from the condition's own figures, shuttering (Sft) the usual
+   QS way, steel (kg) = V × the element's factor read LIVE (V*KG_SLAB — V the concrete line, or the condition's own quantity billed in cft;
+   a factor changed in Material › Steel factors changes every steel quantity — no number is written in), its tons shown beside it (not
+   a line: one billable steel line). A condition billed in cft gets no concrete line of its own: its line is the concrete (rccRows).
+   Each line's note says how it is worked out, to edit it. A typical
+   floor's × N is in A, P, L and N already, so it is counted once. No BOQ item and no rate: those the QS links, with source and date. */
+function rccTpls(){
+  const T = (id, el, type, what, how, conc, cN, sh, shut, sN, fw, vol) => { const fe = STEEL_EL.find(e => e[0] === el);
+    return {id: "rcc-" + id, el, type, fw, vol, name: "RCC " + what + " — concrete, shuttering, steel (" + how + ")", rows: [
+      {name: "RCC " + what + " — concrete", unit: "Cft", f: conc, note: cN, rcc: "conc"},
+      {name: "RCC " + what + " — shuttering" + sh, unit: "Sft", f: shut, note: sN, rcc: "shut"},
+      {name: "RCC " + what + " — reinforcement steel", unit: "kg", f: "V*KG_" + el, note: "V the concrete (cft): its concrete line — or, with none, the condition's own quantity billed in cft — × KG_" + el + " (" + fe[1] + ", kg per cft, Material › Steel factors); tons = kg ÷ 1000, shown beside it (not a line of its own)", rcc: "steel"}]}; };
+  const G = "0.833", W = "A*sqrt(1+(H/" + G + ")^2)";   // stairs: the going G in ft (10" here — edit it in the concrete and shuttering lines; the steel reads the concrete line)
+  return [
+    T("slab", "SLAB", "area", "slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /soffit|slab/i, true),
+    T("beam", "SLAB", "linear", "beam", "linear condition on the centre line · H depth below the slab, T width", "L*H*T", "L × H × T — H = depth below the slab (the slab is taken over the beams: the label's full depth less the slab's T)", " to the sides below the slab", "2*L*H", "sides below the slab 2 × L × H; soffit is in the slab's soffit (slab taken over the beams)", /beam/i, true),
+    T("column", "COLUMN", "area", "column", "area condition: each column's plan · H height", "A*H", "plan A × height H", " to the column's faces", "P*H", "perimeter × height: P × H", /column|pillar/i, false),
+    T("raft", "RAFT", "area", "raft / footing", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T (the bottom is cast on the blinding)", /raft|footing|foundation/i, true),
+    T("rwall", "RWALL", "linear", "retaining wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − OA) — one face when cast against the earth", /wall/i, true),
+    T("shear", "SHEAR", "linear", "shear / lift wall", "linear condition on the centre line · H height, T thickness", "(L*H-OA)*T", "(L × H − openings OA) × T", " to both faces", "2*(L*H-OA)", "both faces: 2 × (L × H − openings OA)", /wall/i, true),
+    T("tank", "TANK", "area", "water tank", "area condition: the tank's outer plan · H wall height, T thickness", "2*A*T+P*H*T", "base and top slab 2 × A × T + walls P × H × T — A and P the outer plan's", " to walls and top slab", "2*P*H+A", "walls both faces 2 × P × H + top slab soffit A — P and A the outer ones: the inner face (P less 8 T for a rectangle) and the inner soffit are a little less", /tank/i, false),
+    T("stair", "STAIR", "area", "stairs", "area condition: the flights on plan · T waist, H riser; edit " + G + " (the going in ft) in its concrete and shuttering lines", W + "*T+A*H/2", "waist along the slope A × √(1 + (H / G)²) × T + steps A × H ÷ 2 — A on plan, H the riser, G the going (" + G + " ft here: edit it)", " to soffit and risers", W + "+A*H/" + G, "soffit A × √(1 + (H / G)²) + risers A × H ÷ G (G " + G + " ft here: edit it as in the concrete line)", /stair/i, false),
+    T("pool", "POOL", "area", "swimming pool", "area condition: the pool's plan · H depth, T thickness", "A*T+P*H*T", "floor A × T + walls P × H × T", " to the walls", "2*P*H", "walls both faces 2 × P × H — one face when cast against the earth", /pool/i, false),
+    T("ramp", "RAMP", "area", "ramp", "area condition along its slope · T thickness", "A*T", "A × T (give the area its slope: A along the ramp)", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /ramp/i, true),
+    T("parapet", "PARAPET", "linear", "parapet", "linear condition · H height, T thickness", "L*H*T", "L × H × T", " to both faces", "2*L*H", "both faces 2 × L × H", /parapet/i, true),
+    T("drain", "DRAIN", "linear", "drain", "linear condition along the drain · H wall height, T thickness; edit 1.5 (the clear width in ft) in its concrete line", "L*T*(2*H+1.5+2*T)", "2 walls L × H × T + base L × (W + 2 T) × T — W the clear width, 1.5 ft here: edit it", " to both faces of the walls", "4*L*H", "both faces of both walls 4 × L × H — 2 × L × H when the outside is cast against the earth", /drain/i, false),
+    T("lintel", "LINTEL", "linear", "lintel", "linear condition · H depth, T width", "L*H*T", "L × H × T — L with its bearings on the walls", " to 2 sides and soffit", "L*(2*H+T)", "2 sides + soffit: L × (2 × H + T) — L takes in the bearings, where the soffit sits on the wall: for the clear span take 2 × bearing × T off", /lintel/i, true),
+    T("mep", "MEP", "area", "MEP pad", "area condition · T thickness", "A*T", "A × T", " to the sides", "P*T", "sides only: P × T", /\bpad|plinth|\bmep\b/i, true),
+    T("counter", "COUNTER", "area", "counter slab", "area condition · T thickness", "A*T", "A × T", " to soffit and edges", "A+P*T", "soffit A + edges P × T", /counter/i, true)];
+}
+/* the RCC assembly a condition looks like it wants, from its name, group and type — offered (Properties, the beams and slabs agents),
+   never added by itself: null when none fits, it is a finish (tiles, plaster…) or it carries a steel line already */
+function rccMatch(c){
+  if (!c || c.type === "count" || steelHas(c)) return null;
+  const n = String(c.name || "").toLowerCase(), g = String(c.group || "").toLowerCase(), is = (rx, type) => type === c.type && rx.test(n);
+  if (/tile|plaster|paint|waterproof|screed|ceiling|formwork|shutter|\bpcc\b|lean|blinding|brick|block|steel|rebar|insulat|skirting|marble|granite|excavat|fill|protection/.test(n)) return null;
+  const id = is(/stair/, "area") ? "stair" : is(/\bpool/, "area") ? "pool" : is(/tank/, "area") ? "tank" : is(/ramp/, "area") ? "ramp" : is(/counter/, "area") ? "counter"
+    : is(/raft|footing|\bmat\b|foundation/, "area") ? "raft" : is(/column|\bcol\b|pillar/, "area") ? "column" : is(/\bmep\b|equipment pad|machine pad|\bpad\b|(?:pump|equipment|machine|generator|chiller|mep) plinth/, "area") ? "mep"
+    : is(/slab/, "area") || (c.type === "area" && g === "slabs") ? "slab"
+    : is(/lintel/, "linear") ? "lintel" : is(/retaining/, "linear") ? "rwall" : is(/shear|lift wall|core wall/, "linear") ? "shear" : is(/parapet/, "linear") ? "parapet" : is(/drain/, "linear") ? "drain"
+    : is(/beam/, "linear") || (c.type === "linear" && g === "beams") ? "beam" : "";
+  return id ? ASM_BUILTIN.find(t => t.id === "rcc-" + id) || null : null;
+}
+/* a condition with its floors' own copies (floorSplitConds) — an assembly offered is added to all of them */
+const condFam = c => { const root = c.flpk && c.src ? c.src : c.id; return P.proj.conds.filter(x => x.id === root || (x.flpk && x.src === root)); };
+/* what already measures the template's shuttering for c: a line of its assembly (cur: the Assembly dialog's lines while it is open) named
+   shuttering / formwork — the older "RCC slab — soffit shuttering" — or a formwork condition of the project for that element (the
+   Structural pack's "Formwork — soffit") -> its name, "" none */
+function rccFw(t, c, cur){
+  const a = (cur || (c && c.asm) || []).find(x => x && x.rcc !== "steel" && x.rcc !== "conc" && /shutter|formwork/i.test(String(x.name || "")));
+  if (a) return "its line “" + a.name + "”";
+  const fam = new Set(c ? condFam(c).map(x => x.id) : []), x = t.fw ? P.proj.conds.find(o => !fam.has(o.id) && !o.flpk && /formwork|shutter/i.test(o.name || "") && t.fw.test(o.name || "")) : null;
+  return x ? "the condition “" + x.name + "”" : "";
+}
+/* the template's lines for condition c: no concrete line when its own bill line is that concrete (in cft — a slab, beam or wall billed by
+   its volume), no shuttering line when something measures it already (rccFw); built afresh (no ids) */
+function rccRows(t, c, cur){
+  const own = rccOwnV(c) && t.vol, fw = rccFw(t, c, cur);
+  return t.rows.filter(r => !(r.rcc === "conc" && own) && !(r.rcc === "shut" && fw)).map(r => JSON.parse(JSON.stringify(r)));
+}
+/* a condition whose own bill line is in cft but is not the template's concrete (a drain, a tank, stairs, a pool, a column): billed by its
+   length (rft) or plan area (Sft) instead, so its concrete is counted once — in the concrete line */
+const rccOwnOff = (t, c) => !t.vol && rccOwnV(c);
+const rccOffBq = c => c.type === "linear" ? "len" : "sarea";
+/* what the template leaves out or changes for c, and why — said in the offer and the toast ("" nothing) */
+function rccWhy(t, c, cur){
+  const out = [], fw = rccFw(t, c, cur);
+  if (rccOwnV(c) && t.vol) out.push("no concrete line: its own line, billed in cft (" + (billQ(c) === "vol" ? (c.type === "linear" ? "L × H × T" : "A × T") : "measured in cft") + "), is the concrete — the steel reads it");
+  else if (rccOwnOff(t, c)) out.push("its own line goes to its " + (c.type === "linear" ? "length (rft)" : "plan area (Sft)") + ": its cft is not the whole " + t.name.replace(/^RCC (.+?) — .*$/, "$1") + "'s concrete — the concrete line is");
+  if (fw) out.push("no shuttering line: " + fw + " measures it");
+  if (t.id === "rcc-beam") out.push("H on a beam is its label's full depth: take the slab's T off it first (the slab is taken over the beams) — H = the depth below the slab");
+  return out.join("; ");
+}
+/* the conditions (each with its floors' own copies) the RCC template t goes to: those of ids that fit its type and have no steel line yet */
+function rccTargets(ids, t){
+  const R = new Map(); ids.map(cond).filter(Boolean).forEach(c => { const r = c.flpk && c.src ? cond(c.src) || c : c; R.set(r.id, r); });
+  return [...R.values()].filter(r => r.type === t.type && !condFam(r).some(steelHas));
+}
+/* the RCC template tid added to the conditions ids (and their floors' copies) — the user's click, one undo step; no BOQ item, no rate.
+   The lines are made once with their ids, then copied to each floor's copy (one line per item in the bill's floor columns)
+   -> how many conditions took it (their floors' copies not counted) */
+function rccApply(ids, tid){
+  const t = ASM_BUILTIN.find(x => x.id === tid); if (!t || !P.proj) return 0;
+  const R = rccTargets(ids, t); if (!R.length) return 0;
+  const why = [...new Set(R.map(r => rccWhy(t, r)).filter(Boolean))], nc = R.reduce((a, r) => a + condFam(r).length - 1, 0), el = (STEEL_EL.find(e => e[0] === t.el) || ["", "?"])[1];
+  mutate(() => R.forEach(r => { const rows = rccRows(t, r).map(x => Object.assign(x, {id: uid("A")})), off = rccOwnOff(t, r);
+    condFam(r).forEach(c => { c.asm = (c.asm || []).concat(JSON.parse(JSON.stringify(rows))); if (off) c.bq = rccOffBq(c); }); }), t.name.replace(/ \(.*$/, "") + (R.length > 1 ? " — " + R.length + " conditions" : ""));
+  toast("Added to " + (R.length === 1 ? R[0].name : R.length + " conditions") + (nc ? " (with " + (R.length === 1 ? "its" : "their") + " floors' " + nc + " own cop" + (nc === 1 ? "y" : "ies") + ")" : "") + ": " + t.name.replace(/^.* — (.*?) \(.*$/, "$1") + " at the " + el + " factor (" + steelF()[t.el] + " kg / cft) — the bill and the Material tab show them" + (why.length ? " · " + why.join(" · ") : ""), 5200);
+  return R.length;
+}
+/* the offer in the AI panel after an agent ran: a button the user clicks (never applied by itself); the factor is named, not its number (read when worked out) */
+function rccOfferLog(ids, tid){
+  const t = ASM_BUILTIN.find(x => x.id === tid); if (!t || !P.proj) return null;
+  const R = rccTargets(ids, t), n = R.length; if (!n) return null;
+  const why = [...new Set(R.map(r => rccWhy(t, r)).filter(Boolean))];
+  const d = aiLog("bot", `Ready assembly offered: <b>${esc(t.name.replace(/ \(.*$/, ""))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (Material › Steel factors). <button class="btn sm" data-rccadd="${esc(tid)}">Add it to ${n} condition${n === 1 ? "" : "s"}</button>${why.length ? `<div class="small rccwhy">${esc(why.join(" · "))}</div>` : ""} <span class="small">No BOQ item or rate is linked.</span>`);
+  d.addEventListener("click", e => { const b = e.target.closest("[data-rccadd]"); if (!b || b.disabled) return; const k = rccApply(ids, tid); b.disabled = true; b.textContent = k ? "Added to " + k + " condition" + (k === 1 ? "" : "s") + " ✓" : "Already there"; });
+  return d;
+}
 async function asmDialog(c){
   const rows = JSON.parse(JSON.stringify(c.asm || [])), vars = condVars(c);
-  const row = (a, n) => `<tr data-r="${n}"><td><input type="text" data-k="name" value="${esc(a.name || "")}" placeholder="e.g. Floor tiles"></td><td><input type="text" data-k="unit" value="${esc(a.unit || "")}" style="width:52px" placeholder="Sft"></td>
+  const row = (a, n) => `<tr data-r="${n}"><td><input type="text" data-k="name" value="${esc(a.name || "")}" placeholder="e.g. Floor tiles"><input type="text" data-k="note" class="asmnote" value="${esc(a.note || "")}" placeholder="note — how it is worked out" title="${esc(a.note || "How this line is worked out — shown in the bill")}"></td><td><input type="text" data-k="unit" value="${esc(a.unit || "")}" style="width:52px" placeholder="Sft"></td>
     <td><input type="text" data-k="f" value="${esc(a.f || "")}" placeholder="A*1.05"></td><td><input type="number" data-k="w" value="${esc(a.w || "")}" min="0" max="100" step="any" style="width:56px" placeholder="0"></td><td><input type="text" data-k="boq" value="${esc(a.boq || "")}" style="width:78px" placeholder="BOQ code"></td><td><input type="text" data-k="ra" value="${esc(a.ra || "")}" style="width:92px" placeholder="RA code" list="dlRa2"></td><td><input type="number" data-k="rate" value="${esc(a.rate || "")}" style="width:80px" placeholder="0"></td>
     <td><input type="text" data-k="src" value="${esc(a.src || "")}" placeholder="source"></td><td><input type="date" data-k="date" value="${esc(a.date || "")}"></td><td><button class="btn sm dng" data-del="${n}" type="button">&times;</button></td></tr>`;
   const cr = rateOf(c, c.unit);
   const body = () => `<p class="small">Now: Q = ${fq(vars.Q, c.unit)} ${esc(uL(c.unit))}${c.type === "area" ? ` · A = ${uArea(vars.A)} · P = ${uLenT(vars.P)} · PD = ${uLenT(vars.PD)} (P less ${uLenT(vars.D)} of doors)` : ""}${c.type === "linear" ? ` · L = ${uLenT(vars.L)}` : ""} · N = ${vars.N}${vars.H ? " · H = " + f3(vars.H) : ""}${vars.T ? " · T = " + f3(vars.T) : ""}.
-    Formulas use Q A P PD D L N H T and ceil floor round min max abs sqrt, e.g. <code>A*1.05</code>, <code>PD</code> (skirting), <code>ceil(A/4)</code>. <b>Waste %</b> is added on top of the formula. Another condition's figure: <code>[Floor area].A</code> (its name, then .Q .A .P .PD .D .L .N).</p>
+    Formulas use Q A P PD D L N H T OA (a wall's openings) and ceil floor round min max abs sqrt, e.g. <code>A*1.05</code>, <code>PD</code> (skirting), <code>ceil(A/4)</code>. <b>Waste %</b> is added on top of the formula. Another condition's figure: <code>[Floor area].A</code> (its name, then .Q .A .P .PD .D .L .N).
+    Steel: <code>KG_SLAB</code>, <code>KG_COLUMN</code> … are this project's Steel factors, kg per cft (Material › Steel factors) — read when worked out, so a factor changed changes the steel: <code>A*T*KG_SLAB</code>.</p>
+    ${(() => { const u = [...new Set(rows.flatMap(a => steelNames(a.f)))], F = steelF(); return u.length ? `<p class="small" style="margin-top:4px">Steel factors used here now: ${u.map(k => esc(STEEL_EL.find(e => e[0] === k)[1]) + " <b>" + F[k] + "</b> kg / cft").join(" · ")}.</p>` : ""; })()}
     ${c.ra ? `<p class="small" style="margin-top:6px">${esc(c.name)} is linked to Rate Analysis <b>${esc(c.ra)}</b> (condition editor): ${cr.na ? `<span style="color:var(--red)">${esc(cr.na)}</span>` : "PKR " + f2(cr.rate) + " / " + esc(c.unit) + " — the typed rate below is not used"}.</p>` : ""}
     <div class="grid" style="margin:8px 0"><div class="fg"><label>Rate for ${esc(c.name)} (PKR / ${esc(c.unit)})</label><input type="number" id="crRate" value="${c.rate || ""}" placeholder="0"></div>
     <div class="fg"><label>Rate source</label><input type="text" id="crSrc" value="${esc(c.rateSrc || "")}" placeholder="e.g. Phoenix GRN RCP-312"></div><div class="fg"><label>Rate date</label><input type="date" id="crDate" value="${esc(c.rateDate || "")}"></div></div>
@@ -4378,7 +4610,8 @@ async function asmDialog(c){
     return {rows, rate: +$("crRate").value || 0, src: $("crSrc").value.trim(), date: $("crDate").value};
   });
   const tplList = () => { const own = (P.proj.asmTpl || []), oth = P.proj.conds.filter(x => x.id !== c.id && (x.asm || []).length);
-    return [{g: "Built-in (formulas only — no rates; edit to your spec)", L: ASM_BUILTIN.map(t => ({k: "b:" + t.id, name: t.name, rows: t.rows}))}, {g: "Saved in this project", L: own.map(t => ({k: "p:" + t.id, name: t.name, rows: t.rows}))},
+    const bi = (rcc) => ASM_BUILTIN.filter(t => /^rcc-/.test(t.id) === rcc).map(t => ({k: "b:" + t.id, name: t.name, rows: rcc ? rccRows(t, c, rows) : t.rows}));   // (an RCC one as it fits this condition: rccRows)
+    return [{g: "Built-in (formulas only — no rates; edit to your spec)", L: bi(false)}, {g: "RCC — concrete, shuttering, steel (Steel factors kg / cft; no rates)", L: bi(true)}, {g: "Saved in this project", L: own.map(t => ({k: "p:" + t.id, name: t.name, rows: t.rows}))},
       {g: "Copy from another condition", L: oth.map(x => ({k: "c:" + x.id, name: x.name, rows: x.asm}))}].filter(g => g.L.length); };
   const tplFill = sel => { const g = tplList(); $("asmTpl").innerHTML = g.map(o => `<optgroup label="${esc(o.g)}">${o.L.map(t => `<option value="${esc(t.k)}">${esc(t.name)} (${t.rows.length})</option>`).join("")}</optgroup>`).join(""); if (sel) $("asmTpl").value = sel; };
   const clone = r => { const o = JSON.parse(JSON.stringify(r)); delete o.raCache; o.id = uid("A"); return o; };
@@ -4392,13 +4625,16 @@ async function asmDialog(c){
     $("asmAdd").onclick = () => { read(); rows.push({id: uid("A"), name: "", unit: "", f: "Q"}); redraw(); };
     document.querySelectorAll("#asmB [data-del]").forEach(b => b.onclick = () => { read(); rows.splice(+b.dataset.del, 1); redraw(); }); };
   wire();
+  { const m = rccMatch(c); if (m && !rows.some(a => steelNames(a.f).length)) $("asmTpl").value = "b:" + m.id; }   // the RCC template that fits it picked in the list — added only with Add its items
   const v = await p; if (!v) return;
-  mutate(() => { c.asm = v.rows; c.rate = v.rate; c.rateSrc = v.src; c.rateDate = v.date; });
+  const off = v.rows.some(a => a.rcc === "conc") && rccOwnV(c);   // an RCC concrete line on a condition billed in cft: its own line by its length / area, so the concrete is counted once
+  mutate(() => { c.asm = v.rows; c.rate = v.rate; c.rateSrc = v.src; c.rateDate = v.date; if (off) c.bq = rccOffBq(c); });
+  if (off) toast(c.name + " is billed by its " + (c.type === "linear" ? "length (rft)" : "area (Sft)") + " now: its concrete is the RCC concrete line", 4200);
 }
 
 function dimText(r){
   const parts = [r.nos, r.A, r.L, r.W, r.H].map((v, i) => v == null ? null : i === 0 ? String(v) : i === 1 ? f3(uV(v, "Sft")) + " " + uL("Sft") : uLen(v)).filter(v => v != null);
-  return parts.join(" × ") + (r.F != null ? " × slope " + r.F.toFixed(4) : "");
+  return parts.join(" × ") + (r.F != null ? " × slope " + r.F.toFixed(4) : "") + (r.T != null ? " × " + r.T + " floors" : "");   // (a typical floor folder: its own step)
 }
 
 /* ------------------------------------------------------------------ tools and pointer */
@@ -4406,6 +4642,7 @@ function dimText(r){
 function stageCls(){ const t = S.tool, c = t === "pan" ? "pan" : t === "select" || t === "cadsel" ? "" : t === "lasso" ? "lasso" : t === "zoomwin" ? "zoomwin" : "draw";
   PANES.forEach(pn => { const dark = pn.el.stage.classList.contains("dark"); pn.el.stage.className = "stg" + (c ? " " + c : "") + (dark ? " dark" : ""); }); }
 function setTool(t){
+  if (S.cmdEnd && S.draft.length && ["draw", "ded", "measure", "fence", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0) { S.cmdEnd = 0; endDraft(); }   // a tool typed in the command line (ci, rec …) while a run is drawn: the run is finished first, not lost
   const keepSel = t === "select" || t === "lasso" || t === "zoomwin" || t === "stamp" || t === "match";
   if (!keepSel) { S.sel = null; S.selPt = -1; S.selMark = null; S.multi.clear(); }
   if (t === "match" || S.tool === "match") S.matchSource = null;
@@ -4495,7 +4732,7 @@ function hint(){
   if (t === "cadxf") h = cadXfHint();
   if (S.arcMode) h = S.arcMid ? "Arc: click the end of the arc." : "Arc: click a point on the arc (then its end) · A again for straight.";
   { const n = S.nosOnce > 0 ? S.nosOnce : nosNow(); if (n > 1 && nosTool(t)) h = "Nos ×" + n + (S.nosOnce > 0 ? " for this one" : " for each new measurement (ribbon: Nos)") + " · " + h; }
-  $("stHint").textContent = h;
+  $("stHint").textContent = h; $("stHint").title = h;
 }
 function evPos(e){ const r = stage().getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 function cursorPoint(e, sp){
@@ -5266,9 +5503,9 @@ function drawNow(){
   if (!keep) ((P.proj.viewports || {})[S.key] || []).forEach(v => { const a = toScr([v.r[0], v.r[1]]), b = toScr([v.r[2], v.r[3]]);
     h.push(`<rect x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" width="${(b[0] - a[0]).toFixed(1)}" height="${(b[1] - a[1]).toFixed(1)}" fill="none" stroke="#7b5ce0" stroke-width="1.5" stroke-dasharray="8 4"/>`);
     h.push(label([a[0] + 6 + (v.name.length + 14) * 3.2, a[1] + 12], v.name + " · " + (v.ptPerFt ? v.text || "own scale" : "scale not set"), "#4b3b8f")); });
-  if (!keep) floorList(S.key).forEach(f => { if (!f.r) return; const a = toScr([f.r[0], f.r[1]]), b = toScr([f.r[2], f.r[3]]), w = f.name.length * 6.4 + 10;   // floor boundaries, each with its floor's name
+  if (!keep) floorList(S.key).forEach(f => { if (!f.r) return; const nm = f.name + (flRep(f) > 1 ? " ×" + flRep(f) : ""), a = toScr([f.r[0], f.r[1]]), b = toScr([f.r[2], f.r[3]]), w = nm.length * 6.4 + 10;   // floor boundaries, each with its floor's name (and × N)
     h.push(`<rect class="flbox" x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" width="${(b[0] - a[0]).toFixed(1)}" height="${(b[1] - a[1]).toFixed(1)}" fill="none" stroke="#0f9d8f" stroke-width="1.5" stroke-dasharray="10 5" pointer-events="none"/>`);
-    h.push(label([a[0] + w / 2 + 4, a[1] + 13], f.name, "#0b6e64")); });
+    h.push(label([a[0] + w / 2 + 4, a[1] + 13], nm, "#0b6e64")); });
   if (!keep && !S.hideMk) lvHere().forEach(l => { const q = toScr(l.p).map(v => +v.toFixed(1));   // spot levels: a triangle on the point, its level beside it
     h.push(`<g class="splv" pointer-events="none"><path d="M${q[0] - 5} ${q[1] - 9}h10l-5 9z" fill="#0f9d8f" stroke="#fff" stroke-width="1"/><text x="${q[0] + 7}" y="${q[1] - 3}" font-size="11" font-weight="700" fill="#0b6e64" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(lvFmt(l.z))}</text></g>`); });
   if (!keep && !S.hideMk) (P.proj.marks || []).filter(m => m.file === S.fileId && m.page === S.pageNo && !mkHidden(m)).forEach(m => h.push(markSvg(m, toScr, 1)));
@@ -5409,8 +5646,8 @@ function hoverText(id){
   const o = objById(id); if (!o) return "";
   if (!o.cond) return MK_TYPES.has(o.type) ? mkHover(o) : (MARK_TOOLS[o.type] || (o.type === "legend" ? "Takeoff legend" : o.type)) + (o.text ? " — " + o.text : "") + (o.locked ? " · locked" : "");
   const c = cond(o.cond), k = itemScale(o); if (!c) return "";
-  const q = k ? rowsOf(o, k).reduce((a, r) => a + r.qty, 0) : null;
-  return (o.label ? o.label + " · " : "") + c.name + (q == null ? " · scale not set" : crossed(o) ? " · ⚠ crosses itself — left out of the totals" : " · " + fq(q, c.unit) + " " + uL(c.unit)) + (o.locked ? " · locked" : "");
+  const q = k ? rowsOf(o, k).reduce((a, r) => a + r.qty, 0) : null, rp = repOf(o);
+  return (o.label ? o.label + " · " : "") + c.name + (q == null ? " · scale not set" : crossed(o) ? " · ⚠ crosses itself — left out of the totals" : " · " + fq(q, c.unit) + " " + uL(c.unit) + (rp > 1 ? " (" + fq(q / rp, c.unit) + " × " + rp + " typical floors)" : "")) + (o.locked ? " · locked" : "");
 }
 /* ------------------------------------------------------------------ appearance (as Bluebeam's Properties toolbar, and more)
    Every condition has an appearance (c.ap) — line colour, opacity, style, width (screen px or paper pt), start / end heads,
@@ -5563,7 +5800,7 @@ function measSvg(it, c, o){
   if (o.sel) lzs = Math.max(lzs, LBL_SEL_Z);   // the selected object's label stays readable
   if (k && o.lbl && a.lpos !== "none" && !lenLblOff(c, o.sel || o.selMany) && (!o.screen || fit === "smart" || fs0 * lzs >= (o.lps ? LBL_PS_MIN_PX : LBL_MIN_PX))) {   // on screen smaller than that it could not be read: left out (hover still tells) — a PlanSwift tag stays down to a speck, as there
     const L = capLines(it, c, k, a), mq = +S.lbl.minQty || 0;
-    if (L.length && !(mq > 0 && !o.sel && !lo && Math.abs(rowsOf(it, k).reduce((s2, r) => s2 + r.qty, 0)) < mq)) {   // View → Labels: no label for a piece under that quantity
+    if (L.length && !(mq > 0 && !o.sel && !lo && Math.abs(rowsOf(it, k, true).reduce((s2, r) => s2 + r.qty, 0)) < mq)) {   // View → Labels: no label for a piece under that quantity
       const d = apLabelDims(L, a, lzs), sc2 = area ? polyArea(scr) : polyLen(scr);
       const big = fit === "smart" ? (area ? sc2 >= 0.45 * d.w * d.hh : sc2 >= 0.6 * Math.min(d.w, apLabelDims([L.join(" · ")], a, lzs).w)) : area ? sc2 > 2500 * lz * lz : sc2 > 60 * lz;   // smart: an object at least about as big as its label
       if (big || o.sel || !o.small || lo) {
@@ -5624,7 +5861,7 @@ const itemAreaFt = (it, k) => it.shape === "circle" ? Math.PI * Math.pow(dist(it
 const itemPerimFt = (it, k) => it.shape === "circle" ? 2 * Math.PI * dist(it.pts[0], it.pts[1]) / k : polyLen(itemPoly(it), true) / k;
 function condTotalsList(c, its){
   const a = apOf(c), T0 = {len: 0, ded: 0, area: 0, darea: 0, per: 0, n: 0, pts: 0, segs: 0, noScale: 0, crossed: 0}, out = [];
-  its.forEach(it => { const k = qScale(it); if (!k) { T0.noScale++; return; } if (crossed(it)) { T0.crossed++; return; } const poly = itemPoly(it), sgn = it.kind === "ded" || it.kind === "open" ? -1 : 1, nos = +it.nos || 1;
+  its.forEach(it => { const k = qScale(it); if (!k) { T0.noScale++; return; } if (crossed(it)) { T0.crossed++; return; } const poly = itemPoly(it), sgn = it.kind === "ded" || it.kind === "open" ? -1 : 1, nos = (+it.nos || 1) * repOf(it);   // (× N of a typical floor folder, as the quantity)
     if (sgn < 0 && c.type !== "count") { const rs = rowsOf(it, k); if (rs.length && rs.every(r => r.below)) { T0.n++; return; } }   // (at or under the threshold: not taken off, as on the sheet)
     if (c.type === "count") { T0.pts += it.pts.length * nos; return; }
     if (c.type === "area") { const A = itemAreaFt(it, k) * nos; if (sgn > 0) T0.area += A; else T0.darea += A; T0.per += itemPerimFt(it, k) * nos * (sgn > 0 ? 1 : 0); }
@@ -5638,6 +5875,7 @@ function condTotalsList(c, its){
   else out.push(["Count", String(T0.pts) + " Nos"]);
   out.push(["Quantity", fq(q.net, c.unit) + " " + uL(c.unit) + (c.unit !== "ft" && c.unit !== "Sft" && c.unit !== "cft" ? "" : a.units !== "ft" ? " (" + apQty(q.net, c.unit, a) + ")" : "")], ["Measurements", String(T0.n)]);
   if (T0.sloped) out.push(["Sloped", T0.sloped + " × √(1 + p²) in the quantity (the figures above are on plan)"]);
+  if (flRepAny()) { const tf = new Map(); its.forEach(it => { const f = repFloor(it); if (f) tf.set(flLow(f.name) + "|" + flRep(f), f.name + " ×" + flRep(f)); }); if (tf.size) out.push(["Typical floors", "incl. " + [...tf.values()].join(", ") + " — counted that many times in every figure above"]); }
   if (T0.noScale) out.push(["No scale", T0.noScale + " measurement" + (T0.noScale > 1 ? "s" : "")]);
   if (T0.crossed) out.push(["Crosses itself", T0.crossed + " outline" + (T0.crossed > 1 ? "s" : "") + " left out — fix the points"]);
   return out;
@@ -5653,6 +5891,7 @@ function itemTotalsList(it, c, k){   // one measurement's own totals, in its app
   else out.push(["Count", it.pts.length * nos + " Nos"]);
   if (it.shape === "circle") out.push(["Radius / dia", apLen(dist(it.pts[0], it.pts[1]) / k, a) + " / " + apLen(2 * dist(it.pts[0], it.pts[1]) / k, a)]);
   if (rows[0] && rows[0].F != null) out.push(["Slope", pitchText(pitchOf(it, c)) + " × " + rows[0].F.toFixed(4)]);
+  if (rows[0] && rows[0].T != null) { const tf = repFloor(it); out.push(["Typical floors", "× " + rows[0].T + (tf ? " — " + tf.name : "") + " (the figures above are one floor)"]); }
   out.push(["Quantity", fq(q, c.unit) + " " + uL(c.unit)]);
   return out;
 }
@@ -5832,9 +6071,9 @@ function loadLbl(){ let o = null; try { o = JSON.parse(pref("zdTakeoffLbl") || "
   if (o && !o.v3) Object.assign(S.lbl, {style: "ps", show: "nameqty", lenSel: true, v3: 1});   // PlanSwift's labels: switched to once for labels set before (Classic in View → Labels brings the old look back)
   if (o && !o.v4) Object.assign(S.lbl, {fit: "smart", minPx: 9, maxPx: 14, collide: "hide", declutter: true, zoom: true, lenAlong: true, shortName: true, v4: 1}); }   // the professional labels (17-Nov-2026): readable at every zoom, never on one another — switched to once
 function capLines(it, c, k, ap){
-  const o = S.lbl, out = [], u = t => o.units ? " " + t : "", rows = rowsOf(it, k), q = rows.reduce((a, r) => a + r.qty, 0), poly = itemPoly(it);
+  const o = S.lbl, out = [], u = t => o.units ? " " + t : "", rows = rowsOf(it, k, true), q = rows.reduce((a, r) => a + r.qty, 0), poly = itemPoly(it), rp = repOf(it);   // (the label is what is drawn: one floor, then "×8" for a typical floor folder)
   const own = x => x && x.ap && (x.ap.units != null || x.ap.dec != null), ps = lblPS() && !own(c) && !own(it);   // PlanSwift's figures, unless units or decimals are set on the condition / measurement
-  const A0 = ap || null, fL = v => ps ? psQty(v, "ft") : A0 ? apLen(v, A0) : uLen(v) + u(uL("ft")), fA = v => ps ? psQty(v, "Sft") : A0 ? apArea(v, A0) : fq(v, "Sft") + u(uL("Sft")), fQ = v => ps ? psQty(v, c.unit) : A0 ? apQty(v, c.unit, A0) : fq(v, c.unit) + u(uL(c.unit));
+  const A0 = ap || null, fL = v => ps ? psQty(v, "ft") : A0 ? apLen(v, A0) : uLen(v) + u(uL("ft")), fA = v => ps ? psQty(v, "Sft") : A0 ? apArea(v, A0) : fq(v, "Sft") + u(uL("Sft")), fQ = v => (ps ? psQty(v, c.unit) : A0 ? apQty(v, c.unit, A0) : fq(v, c.unit) + u(uL(c.unit))) + (rp > 1 ? " ×" + rp : "");
   const ded = it.kind === "ded", mode = ded ? (LBL_DED[o.dedShow] ? o.dedShow : "qty") : (LBL_SHOW[o.show] ? o.show : "full");
   if (mode === "off") return [];
   if (mode !== "full") { const nm = it.label || (ded ? (c.type === "area" ? "Cut-out" : "Deduction") : lblCondName(c));
@@ -5860,6 +6099,7 @@ function capLines(it, c, k, ap){
     if (o.dims && c.unit !== "ft") out.push((+c.h ? "H " + uLen(+c.h) : "") + (+c.t ? (+c.h ? " · " : "") + "T " + uLen(+c.t) : "") + ((+c.faces || 1) > 1 && c.unit === "Sft" ? " · " + c.faces + " faces" : ""));
   }
   if (!out.length && it.label) out.push(it.label);
+  if (rp > 1 && out.length && !out.some(s => String(s).includes(" ×" + rp))) out[out.length - 1] += " ×" + rp;   // (a run labelled by its length only: still shows it counts × N)
   return out.filter(Boolean);
 }
 function labelBox(p, lines, col, z){   // a caption of one or more lines centred on p (screen units × z)
@@ -6005,16 +6245,16 @@ function legendRows0(m){
   if (fl === "*") { const by = new Map(); list.forEach(it => { const n = flLow(locOf(it).floor); if (!by.has(n)) by.set(n, []); by.get(n).push(it); });
     if (by.size > 1 || !by.has("")) { const out = [], names = floorsOf(keyOf(m.file, m.page)).map(f => f.name).concat([""]);
       [...by.keys()].forEach(n => { if (!names.some(x => flLow(x) === n)) names.push(n); });
-      names.forEach(n => { const L = by.get(flLow(n)); by.delete(flLow(n)); const rs = L ? legendRowsOf(L, m).map(r => Object.assign(r, {nm: condShort(r.c)})) : []; if (rs.length) out.push({sec: n || "No floor"}, ...rs); });
+      names.forEach(n => { const L = by.get(flLow(n)); by.delete(flLow(n)); const rs = L ? legendRowsOf(L, m).map(r => Object.assign(r, {nm: condShort(r.c)})) : []; if (rs.length) out.push({sec: (n || "No floor") + flRepTag(keyOf(m.file, m.page), n)}, ...rs); });
       return out; } }
   return legendRowsOf(list, m);
 }
-const legendTitle = m => { const t = m.title || 'Takeoff Legend', f = m.scope === 'all' ? "" : String(m.floor || ""); return f && f !== "*" && !t.toLowerCase().includes(f.toLowerCase()) ? t + " — " + f : t; };
+const legendTitle = m => { const t = m.title || 'Takeoff Legend', f = m.scope === 'all' ? "" : String(m.floor || ""); const x = f && f !== "*" ? flRepTag(keyOf(m.file, m.page), f) : ""; return (f && f !== "*" && !t.toLowerCase().includes(f.toLowerCase()) ? t + " — " + f : t) + (x && !t.includes(x.trim()) ? x : ""); };   // (a typical floor: "… — Typical floor ×8")
 function legendRowsOf(list, m){   // one row per condition: its quantity, the perimeter of its areas (as P in the bill), the look its measurements have
   const map = new Map();
   list.forEach(it => { const c = cond(it.cond); if (!c) return; let q = 0, has = false, per = 0;
-    if (c.type === 'count') { q = (+it.pts?.length || 0) * Math.max(1, +it.nos || 1); has = true; }
-    else { const k = qScale(it); if (k) { q = rowsOf(it, k).reduce((a, r) => a + (+r.qty || 0), 0); has = true; if (c.type === 'area' && it.kind === 'shape') per = (+it.nos || 1) * itemPerimFt(it, k); } }
+    if (c.type === 'count') { q = (+it.pts?.length || 0) * Math.max(1, +it.nos || 1) * repOf(it); has = true; }   // (× N of a typical floor folder, as every quantity)
+    else { const k = qScale(it); if (k) { q = rowsOf(it, k).reduce((a, r) => a + (+r.qty || 0), 0); has = true; if (c.type === 'area' && it.kind === 'shape') per = (+it.nos || 1) * repOf(it) * itemPerimFt(it, k); } }
     if (!has && !q) return;
     const x = map.get(c.id) || {c, q: 0, has: false, per: 0, its: []}; x.q += q; x.has = x.has || has; x.per += per; x.its.push(it); map.set(c.id, x); });
   let rows = [...map.values()].filter(x => x.has || x.q !== 0); rows.forEach(x => { x.ap = legAp(x.c, x.its); });
@@ -6067,7 +6307,7 @@ function legVars(r){   // a row's variables (as a custom column's) and its gross
   if (r._v) return r._v;
   const ids = new Set((r.its || []).map(i => i.id)), only = it => ids.has(it.id), c = r.c, g = {ga: 0, da: 0, gl: 0, dl: 0, n: 0, ck: 0, pg: new Set()};
   (r.its || []).forEach(it => { g.pg.add(keyOf(it.file, it.page)); if (it.kind === "shape") { g.n++; if (it.qa === "checked") g.ck++; }
-    const k = qScale(it); if (!k || c.type === "count" || crossed(it)) return; const nos = +it.nos || 1, neg = it.kind === "ded" || it.kind === "open";
+    const k = qScale(it); if (!k || c.type === "count" || crossed(it)) return; const nos = (+it.nos || 1) * repOf(it), neg = it.kind === "ded" || it.kind === "open";
     if (neg) { const rs = rowsOf(it, k); if (rs.length && rs.every(r => r.below)) return; }   // (at or under the threshold: not taken off)
     if (c.type === "area") { const A = itemAreaFt(it, k) * nos; if (neg) g.da += A; else g.ga += A; }
     else { const L = (it.kind === "open" ? openW(it, k) : it.shape === "circle" ? itemPerimFt(it, k) : polyLen(it.pts) / k) * nos; if (neg) g.dl += L; else g.gl += L; } });
@@ -6751,10 +6991,10 @@ function condTreeHtml(shown){
       const T0 = floorTotals(pk), T = {}, fls = floorsOf(pk).map(x => x.name);   // (by name in any case, as floorsOf)
       Object.keys(T0).forEach(n => { const t = T[flLow(n)] = T[flLow(n)] || {}; Object.keys(T0[n]).forEach(c => { t[c] = (t[c] || 0) + T0[n][c]; }); });
       if (Object.keys(T[""] || {}).length) fls.push("");   // the page's floors, then what is in none
-      fls.forEach(fn => { const q = Object.assign({}, T[flLow(fn)] || {}), lk = "l:" + pk + "|" + flLow(fn), fo = floorNamed(pk, fn);
+      fls.forEach(fn => { const q = Object.assign({}, T[flLow(fn)] || {}), lk = "l:" + pk + "|" + flLow(fn), fo = floorNamed(pk, fn), rp = flRep(fo), dn = rp > 1 ? floorRepNos(pk, fn).length : 0;   // (a typical floor: × N, and its measurements with a Nos of their own)
         if (fn) shown.forEach(c => { if (c.flpk === pk && flLow(c.fl) === flLow(fn) && !(c.id in q)) { q[c.id] = 0; used.add(c.id); } });   // (its own conditions with nothing measured yet)
         const n = shown.filter(c => c.id in q).length;
-        h += `<div class="ctr fl" data-cgrp="${esc(lk)}" data-flpk="${esc(pk)}" data-fl="${esc(fn)}" style="padding-left:26px" title="${fn ? esc(fn) + (fo && fo.r ? " — measurements inside its boundary" : "") + " · click to fold / unfold · double-click to zoom to it · right-click or ⋯ for its menu" : "Measurements in no floor of this page · double-click to zoom to them"}"><span class="car">${off.has(lk) ? "&#9656;" : "&#9662;"}</span>${fn ? "&#128194;" : "&#9675;"} <b>${esc(fn || "No floor")}</b><span class="small">${n}</span><button class="ed" data-flmenu="1" title="Floor menu: zoom, move the selected here, rename, boundary, order, delete">&#8943;</button></div>`;
+        h += `<div class="ctr fl" data-cgrp="${esc(lk)}" data-flpk="${esc(pk)}" data-fl="${esc(fn)}" style="padding-left:26px" title="${fn ? esc(fn) + (fo && fo.r ? " — measurements inside its boundary" : "") + " · click to fold / unfold · double-click to zoom to it · right-click or ⋯ for its menu" : "Measurements in no floor of this page · double-click to zoom to them"}"><span class="car">${off.has(lk) ? "&#9656;" : "&#9662;"}</span>${fn ? "&#128194;" : "&#9675;"} <b>${esc(fn || "No floor")}</b>${rp > 1 ? `<span class="flrep" title="Typical floor: every quantity in it counts × ${rp} (⋯ → Repeats ×N…)${dn ? " — ⚠ " + dn + " with a Nos of their own too: check nothing is counted twice" : ""}">×${rp}${dn ? " ⚠" : ""}</span>` : ""}<span class="small">${n}</span><button class="ed" data-flmenu="1" title="Floor menu: zoom, move the selected here, rename, boundary, order, delete">&#8943;</button></div>`;
         if (off.has(lk)) return;
         h += shown.filter(c => c.id in q).map(c => condRowHtml(c, q[c.id], 3, pk)).join("") || '<div class="small" style="padding:2px 0 4px 56px">nothing measured on this floor yet — draw its boundary (⋯), or select measurements and right-click → Move to floor</div>'; });
     });
@@ -6776,31 +7016,43 @@ function shSorted(its, c){
     : (a, b) => fi(a.it.file) - fi(b.it.file) || a.it.page - b.it.page || a.n - b.n);
   return A.map(o => o.it);
 }
+/* the measurement sheet hidden (a closed drawer below 1280 px, or hidden by hand): its warnings still show — a ⚠ and their count on
+   the ⟨ edge button that opens it (red for the other-tab warning), the warnings themselves in its tooltip */
+function wbEdge(){
+  const b = $("openR"), wb = $("warnbar"); if (!b || !wb) return;
+  const L = [...wb.querySelectorAll(".wbl")], n = L.length, bad = !!wb.querySelector("[data-reload]");
+  b.classList.toggle("wbw", n > 0); b.classList.toggle("wbbad", bad);
+  b.innerHTML = "&#10216;" + (n ? `<span class="opw" aria-hidden="true">⚠<br>${n}</span>` : "");
+  const t = "Show the measurement sheet" + (n ? " — " + n + " warning" + (n > 1 ? "s" : "") + ": " + L.map(l => l.title || l.textContent).join(" · ") : "");
+  b.title = t; b.setAttribute("aria-label", t);
+}
 function renderSheet(){
   const el = $("sheet");
   if (!P.proj) { el.innerHTML = ""; return; }
   const missing = P.proj.items.filter(it => !qScale(it)).length, xc = P.proj.items.filter(it => itemScale(it) && crossed(it)).length;   // (a count needs no scale)
   const unv = Object.values(P.proj.scales).filter(s => !s.verified && s.how !== "inherited").length, inh = Object.values(P.proj.scales).filter(s => !s.verified && s.how === "inherited").length;
-  const wb = $("warnbar"), msgs = [];
-  if (missing) msgs.push(missing + " measurement" + (missing > 1 ? "s are" : " is") + " on a page with no scale — set it with <b>K</b>; they are left out of the totals.");
-  if (xc) msgs.push(xc + " outline" + (xc > 1 ? "s cross themselves" : " crosses itself") + " (marked ⚠ on the sheet) — the area by coordinates is not the area drawn, so " + (xc > 1 ? "they are" : "it is") + " left out of the totals until the points are fixed.");
-  if (unv) msgs.push(unv + " page scale" + (unv > 1 ? "s were" : " was") + " read from the drawing note or chosen by hand, and not yet checked — click the scale chip → <b>Verify</b> with a known dimension.");
-  if (inh) msgs.push(inh + " page scale" + (inh > 1 ? "s were" : " was") + " copied from another page (inherited) and not yet checked on that page — open it, click the scale chip → <b>Verify</b>.");
-  if (S.otherTab) msgs.unshift(`<b>⚠ This project is ${esc(S.otherTab)}.</b> Two open copies overwrite each other's work when they save — keep one open. <button class="btn sm" data-reload="1">Reload this one</button>`);
-  wb.innerHTML = msgs.join("<br>"); wb.classList.toggle("on", msgs.length > 0);
+  const wb = $("warnbar"), msgs = [], VER = '<button class="btn sm" type="button" data-wbver="1" title="Measure a dimension you know on the page whose scale is not checked">Verify</button>';
+  const W1 = (h, full, btn) => msgs.push(`<div class="wbl" title="${esc(full.replace(/<[^>]+>/g, ""))}"><span class="wbt">${h}</span>${btn || ""}</div>`);   // one line each, cut to the panel's width: the whole sentence on hover, or click it
+  if (missing) { const t = missing + " measurement" + (missing > 1 ? "s are" : " is") + " on a page with no scale — set it with <b>K</b>; they are left out of the totals."; W1(t, t); }
+  if (xc) { const t = xc + " outline" + (xc > 1 ? "s cross themselves" : " crosses itself") + " (marked ⚠ on the sheet) — the area by coordinates is not the area drawn, so " + (xc > 1 ? "they are" : "it is") + " left out of the totals until the points are fixed."; W1(t, t); }
+  if (unv) W1(unv + " page scale" + (unv > 1 ? "s" : "") + " not yet checked — read from the note or chosen by hand", unv + " page scale" + (unv > 1 ? "s were" : " was") + " read from the drawing note or chosen by hand, and not yet checked — Verify with a known dimension.", VER);
+  if (inh) W1(inh + " page scale" + (inh > 1 ? "s" : "") + " copied from another page, not yet checked there", inh + " page scale" + (inh > 1 ? "s were" : " was") + " copied from another page (inherited) and not yet checked on that page — Verify opens it.", VER);
+  if (S.otherTab) { const t = `<b>⚠ This project is ${esc(S.otherTab)}.</b> Two open copies overwrite each other's work when they save — keep one open.`; W1(t, t, '<button class="btn sm" type="button" data-reload="1">Reload this one</button>'); msgs.unshift(msgs.pop()); }
+  wb.innerHTML = msgs.join(""); wb.classList.toggle("on", msgs.length > 0); wbEdge();
   if (!P.proj.items.length) { el.innerHTML = '<div class="empty">Measurements appear here as you draw, in the house format: <b>Nos × L × W × H</b> in ' + (isM() ? "metres (m, m², m³)" : "decimal feet") + ', deductions as their own rows.</div>'; $("shInfo").textContent = ""; return; }
-  let h = '<table class="sh"><thead><tr><th>#</th><th>Description</th><th class="n">Nos × L × W × H</th><th class="n">Qty</th></tr></thead><tbody>', n = 0;
+  let h = '<table class="sh"><thead><tr><th>#</th><th>Description</th><th class="n">Nos × L × W × H</th><th class="n">Qty</th></tr></thead><tbody>', n = 0; const RN = repNotes();   // (the typical floors each condition takes in)
   P.proj.conds.forEach(c => {
     const its = shSorted(P.proj.items.filter(i => i.cond === c.id && qaFilterOk(i) && shMatch(i, c)), c); if (!its.length) return;
     const t = condTotals(c);
-    h += `<tr class="ch"><td colspan="4"><span class="sw" style="background:${c.color}"></span>${c.boq ? `<span class="boq">${esc(c.boq)}</span> ` : ""}${esc(c.name)} <span style="font-weight:400;color:var(--muted)">(${esc(uL(c.unit))})</span>${(P.proj.cols || []).length ? `<span class="ccols">${colChips(c)}</span>` : ""}</td></tr>`;
+    h += `<tr class="ch"><td colspan="4"><span class="sw" style="background:${c.color}"></span>${c.boq ? `<span class="boq">${esc(c.boq)}</span> ` : ""}${esc(c.name)} <span style="font-weight:400;color:var(--muted)">(${esc(uL(c.unit))})${RN.get(c.id) ? " · incl. typical " + esc(RN.get(c.id)) : ""}</span>${(P.proj.cols || []).length ? `<span class="ccols">${colChips(c)}</span>` : ""}</td></tr>`;
     its.forEach(it => {
-      const k = qScale(it), vp = viewportAt(it.file, it.page, it.pts[0]), lt = locText(locOf(it)), pg = pageName(it) + (vp ? " · " + vp.name : "") + (lt ? " · " + lt : "");
+      const k = qScale(it), vp = viewportAt(it.file, it.page, it.pts[0]), lt = locTextN(it), pg = pageName(it) + (vp ? " · " + vp.name : "") + (lt ? " · " + lt : "");
       if (!k) { h += `<tr class="it${it.id === S.sel ? " sel" : ""}" data-item="${esc(it.id)}"><td>${++n}</td><td>${esc(it.label || kindName(it, c))}<div class="ds">${esc(pg)} · scale not set</div></td><td class="n">—</td><td class="n">—</td></tr>`; return; }
       rowsOf(it, k).forEach((r, i) => {
         const desc = (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") : "");
         const sub = [pg, r.runs && r.runs.length > 1 ? "runs " + r.runs.map(uLen).join(" + ") : "", r.F != null ? "slope " + pitchText(pitchOf(it, c)) + " — plan × √(1 + p²) = × " + r.F.toFixed(4) : "", r.rise ? "vertical " + uLenT(r.rise) + ", added once" : "", r.how === "poly" ? "plan area of the " + r.sides + "-sided outline" : "", r.how === "circle" ? "circle, dia " + uLenT(r.D) + (c.type === "area" ? " — area = π/4 × D²" : " — length = π × D") : "",
                      c.type === "linear" && c.unit === "Sft" && (+c.faces || 1) > 1 && it.kind !== "ded" ? "Nos includes " + c.faces + " faces" : "",
+                     r.T != null ? "typical floor “" + ((repFloor(it) || {}).name || "") + "” — × " + r.T + " floors" + ((+it.nos || 1) > 1 ? " · ⚠ its own Nos " + (+it.nos) + " too — check it is not counted twice" : "") : "",
                      r.below ? "≤ " + f2(uV(+c.dedMin || 0, dedU(c))) + " " + uL(dedU(c)) + " — not deducted (house rule)" : "",
                      i === 0 && r.bad ? "⚠ OUTLINE CROSSES ITSELF — its area by coordinates is not the area drawn: left out of the total, fix the points" : ""].filter(Boolean).join(" · ");
         h += `<tr class="it${r.sign < 0 ? " ded" : ""}${r.below || r.bad ? " below" : ""}${it.id === S.sel ? " sel" : ""}" data-item="${esc(it.id)}"><td>${i === 0 ? ++n : ""}</td><td>${esc(desc)}${i === 0 ? qaBadges(it) + `<button class="rn" title="Rename (e.g. Bedroom 1)" data-rename="${esc(it.id)}">&#9998;</button>` : ""}<div class="ds">${esc(sub)}</div></td>
@@ -6852,13 +7104,25 @@ function condDetailHtml(c){
       +c.dedMin ? ["Deduct over", f2(uV(+c.dedMin, dedU(c))) + (isM() ? " " + uL(dedU(c)) : "")] : null, ["BOQ code", c.boq || "not set", c.boq ? "" : "warn"], c.ra ? ["Rate Analysis", c.ra] : null, rateLine(c), r.src ? ["Rate source", r.src + (r.date ? ", " + r.date : "")] : null,
       c.asm && c.asm.length ? ["Assembly lines", String(c.asm.length)] : null])}
     ${(P.proj.cols || []).length ? `<div class="psec">Custom columns <button class="rn" data-act="cols" title="Add, change or switch off custom columns">&#9998;</button></div>` + (colVals(c).length ? dl(colVals(c).map(x => x.err ? [x.col.name, `<span title="${esc(x.err)}">#ERR</span>`, "warn", 1] : [x.col.name, fq(x.v, x.col.unit) + (x.col.unit ? " " + uL(x.col.unit) : "")])) : '<div class="small">All switched off for this condition.</div>') : ""}
+    ${rccPropsHtml(c)}
     ${matHtml(c, t.net)}
     <div class="psec">Takeoff</div>
     ${dl([["Measurements", String(its.length)], ["Pages used", String(pages.size)], ["Checked", ck + " of " + its.length, its.length && ck === its.length ? "ok" : ""], t.noScale ? ["No scale", t.noScale + " measurement" + (t.noScale > 1 ? "s" : ""), "warn"] : null])}
     <div class="small" style="margin-top:6px">Click a measurement to see its own details. Press <kbd>A</kbd> / <kbd>R</kbd> / <kbd>C</kbd> to measure with this condition.</div>`;
 }
+/* Properties of a condition: its reinforcement (a steel line in its assembly), or the RCC assembly that fits it OFFERED — a button the user
+   clicks, never added by itself, no BOQ item or rate linked */
+function rccPropsHtml(c){
+  const nm = t => t.name.replace(/ \(.*$/, "");
+  if (steelHas(c)) { const st = steelOf(c);
+    return `<div class="psec">Reinforcement <button class="rn" data-act="asmOpen" data-cond="${esc(c.id)}" title="Its assembly: concrete, shuttering, steel — formulas and rates">&#9881;</button></div>`
+      + (st.err ? `<div class="small warn">${esc(st.err)}</div>` : dl([["Concrete V", f3(condVars(c).V) + " cft" + (rccConcRow(c) ? " (its concrete line)" : " (its own quantity)")], ["Steel", fq(st.kg, "kg") + " kg"], ["In tons", fq(st.kg / 1000, "ton") + " ton"], ["Factor", steelFTxt(steelRows(c).map(a => a.f).join(" "))]])); }
+  const t = rccMatch(c); if (!t) return ""; const why = rccWhy(t, c);
+  return `<div class="psec">RCC assembly</div><div class="small rccoffer">Offered for this condition: <b>${esc(nm(t))}</b> — concrete, shuttering and steel at this project's ${esc((STEEL_EL.find(e => e[0] === t.el) || ["", ""])[1])} factor (${steelF()[t.el]} kg / cft) · ${esc(t.name.replace(/^.*\((.*)\)$/, "$1"))}.${why ? " " + esc(why.charAt(0).toUpperCase() + why.slice(1)) + "." : ""} No BOQ item or rate is linked.
+    <div style="margin-top:4px"><button class="btn sm" data-act="rccAdd" data-cond="${esc(c.id)}" data-tpl="${esc(t.id)}" title="Adds its lines to this condition's assembly (and its floors' copies) — Ctrl+Z takes it back">Add to the assembly</button></div></div>`;
+}
 function itemDetailHtml(it, c, k){
-  const poly = itemPoly(it), rows = k ? rowsOf(it, k) : [], net = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), r0 = rows[0], pg = pageName(it), loc = locText(locOf(it)), pc = it.pts.length;
+  const poly = itemPoly(it), rows = k ? rowsOf(it, k) : [], net = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), r0 = rows[0], pg = pageName(it), loc = locTextN(it), pc = it.pts.length;
   const pz = c.type !== "count" && it.kind !== "open" ? pitchOf(it, c) : 0;
   const geom = !k ? [] : it.shape === "circle" ? [["Radius R", uLenT(dist(it.pts[0], it.pts[1]) / k)], ["Diameter D", uLenT(2 * dist(it.pts[0], it.pts[1]) / k)], ["Circumference", uLenT(polyLen(poly, true) / k)], ["Area", uArea2(polyArea(poly) / k / k)]]
     : c.type === "area" ? [["Area", crossed(it) ? "— the outline crosses itself" : f3(uV(polyArea(it.pts) / k / k, "Sft")) + " " + uL("Sft")], ["Perimeter", uLenT(polyLen(it.pts, true) / k)], ["Points", String(pc)]]
@@ -6874,7 +7138,7 @@ function itemDetailHtml(it, c, k){
       ["Scale", sc ? (sc.verified ? "verified" : sc.how === "inherited" ? "inherited — not checked" : "not verified") : "not set", sc && sc.verified ? "ok" : "warn"],
       verOf(it) ? ["Verification", VER_NAMES[verOf(it)], verOk(it) ? "ok" : "warn"] : null,
       it.locked ? ["Locked", "yes"] : null, it.ai ? ["Made by", "AI assistant"] : null, it.copied ? ["Copied from", keyName(it.copied.from)] : null, it.qa === "checked" ? ["Checked", (it.qaBy || "") + (it.qaAt ? ", " + dmy(it.qaAt) : "")] : null])}
-    ${k && it.kind === "shape" ? matHtml(c, net, true) : ""}`;
+    ${k && it.kind === "shape" ? matHtml(c, net, true, i => i.id === it.id) : ""}`;
 }
 function renderProps(){
   $("bDel").disabled = !(S.sel || S.selMark || S.multi.size);
@@ -7327,12 +7591,17 @@ async function renderInk(page, sc, fid){
   await sliced(page.render({...lay(fid || S.fileId), canvasContext: ctx, viewport: vp})).promise;
   return {m: inkOf(ctx, W, H), W, H};
 }
-function matchInk(I, W, H, T, tw, th, thr){
-  const Id = dil1(I, W, H), Td = dil1(T, tw, th), tp = [], tdp = [];
+function inkPrep(ink){   // the page ink's 1 px growth and its integral image: worked out once a page, for every variant looked for on it
+  if (!ink.Id) { const I = ink.m, W = ink.W, H = ink.H, S2 = new Int32Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += I[y * W + x]; S2[(y + 1) * (W + 1) + x + 1] = S2[y * (W + 1) + x + 1] + row; } }
+    ink.Id = dil1(I, W, H); ink.S2 = S2; }
+  return ink;
+}
+function matchInk(I, W, H, T, tw, th, thr, pre){   // pre: inkPrep() of the page (worked out here when not given)
+  const Td = dil1(T, tw, th), tp = [], tdp = [];
   for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) { if (T[y * tw + x]) tp.push(y * W + x); if (Td[y * tw + x]) tdp.push(y * W + x); }
   const nT = tp.length; if (nT < 6) return [];
-  const S2 = new Int32Array((W + 1) * (H + 1));   // integral image of the page ink
-  for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += I[y * W + x]; S2[(y + 1) * (W + 1) + x + 1] = S2[y * (W + 1) + x + 1] + row; } }
+  const {Id, S2} = pre && pre.Id ? pre : inkPrep({m: I, W, H});   // the page ink grown 1 px, and its integral image
   const out = [], need = Math.ceil(thr * nT);
   for (let y = 0; y + th <= H; y++) for (let x = 0; x + tw <= W; x++) {
     const nI = S2[(y + th) * (W + 1) + x + tw] - S2[y * (W + 1) + x + tw] - S2[(y + th) * (W + 1) + x] + S2[y * (W + 1) + x];
@@ -7420,13 +7689,18 @@ async function findSimilar(rect){
   const c0 = cond(S.cond); if (!c0 || c0.type !== "count") { setTool("count"); }
   const c = cond(S.cond);
   const nPdf = P.proj.files.length;
-  const v = await ask("Find similar — " + esc(c.name), `<p>Every symbol that looks like the one you boxed is found and shown to you first — untick any wrong ones, and only the ticked ones are counted into <b>${esc(c.name)}</b>.</p>
+  const pr = ask("Find similar — " + esc(c.name), `<p>Every symbol that looks like the one you boxed is found and shown to you first — untick any wrong ones, and only the ticked ones are counted into <b>${esc(c.name)}</b>.</p>
     <div class="grid" style="margin-top:10px"><div class="fg"><label>Search</label><select id="vsWhere">${areaOf() ? '<option value="cur" selected>Inside the takeoff area (boxed)</option>' : ""}<option value="area"${areaOf() ? "" : " selected"}>An area of this page — box it next</option><option value="page">This whole page</option><option value="pdf">Every page of this PDF</option>${nPdf > 1 ? `<option value="all">Every PDF of the project (${nPdf})</option>` : ""}</select></div>
     <div class="fg"><label>Match</label><select id="vsThr"><option value="0.9">Strict (90%)</option><option value="0.82" selected>Normal (82%)</option><option value="0.72">Loose (72%)</option></select></div>
     <div class="fg w2"><label><input type="checkbox" id="vsRot" style="width:auto" checked> Also find it turned 90°, 180°, 270°</label></div>
+    <div class="fg w2"><label title="The symbol flipped as in a mirror — a WC, door or wash basin drawn the other hand — and, with turned ticked, flipped and turned: 8 ways in all, a symmetric symbol fewer (never counted twice)"><input type="checkbox" id="vsMir" style="width:auto" checked> Also find it mirrored (left- / right-hand)</label></div>
+    <div class="fg w2"><label title="A symbol drawn in the drawing's legend, a schedule table, the notes or the title block is not one on the plan: it is left out — and listed apart in the next step, to tick back"><input type="checkbox" id="vsZone" style="width:auto"${zoneSkipOn() ? " checked" : ""}> Skip legends, schedules, notes and the title block</label></div>
     <div class="fg w2"><label title="Kept in this browser at its real size (from the page scale) as “${esc(c.name)}”: My symbols then counts it — with every other symbol kept — on any drawing in one go"><input type="checkbox" id="vsKeep" style="width:auto"> Keep it in <b>My symbols</b> as “${esc(c.name)}” — to count it on other drawings</label></div></div>`, "Find",
-    () => ({where: $("vsWhere").value, thr: +$("vsThr").value, rot: $("vsRot").checked, keep: $("vsKeep").checked}));
+    () => ({where: $("vsWhere").value, thr: +$("vsThr").value, rot: $("vsRot").checked, mir: $("vsMir").checked, zone: $("vsZone").checked, keep: $("vsKeep").checked}));
+  { let own = false; $("vsMir").onchange = () => { own = true; }; $("vsRot").onchange = () => { if (!own) $("vsMir").checked = $("vsRot").checked; }; }   // mirrored goes with turned until it is set on its own
+  const v = await pr;
   if (!v) { setTool("count"); return; }
+  if (v.zone !== zoneSkipOn()) zoneSkipOn(v.zone);
   let area = null;
   if (v.where === "cur") area = areaOf();
   else if (v.where === "area") { area = await boxArea(); if (!area) { setTool("count"); return toast("Search cancelled"); } }
@@ -7445,7 +7719,7 @@ async function findSimilar(rect){
     const tw = bx1 - bx0 + 1, th = by1 - by0 + 1, T0 = new Uint8Array(tw * th);
     for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) T0[y * tw + x] = here.m[(by0 + y) * here.W + bx0 + x];
     if (v.keep) { if (curScale()) { symKeep(c.name, T0, tw, th, sc, curScale()); toast("“" + c.name + "” kept in My symbols", 2200); } else toast("Not kept in My symbols: set this page's scale first (K) — a symbol is kept at its real size", 4500); }
-    const vars = [{m: T0, w: tw, h: th}]; if (v.rot) for (let r = 0; r < 3; r++) vars.push(rot90(vars[r].m, vars[r].w, vars[r].h));
+    const vars = symVariants({m: T0, w: tw, h: th}, v.rot, v.mir);
     const files = v.where === "all" ? P.proj.files : P.proj.files.filter(f => f.id === fid0);
     const pages = []; files.forEach(f => { if (v.where === "page") pages.push({f, pn: pn0}); else for (let i = 1; i <= f.pages; i++) pages.push({f, pn: i}); });
     for (let k = 0; k < pages.length; k++) {
@@ -7458,15 +7732,12 @@ async function findSimilar(rect){
         if (!cur) await loadLayers(f.id);
         ink = cur ? here : await renderInk(pg, sc, f.id);
       } catch (e) { skipped.push(f.name.replace(/\.pdf$/i, "") + " p." + pn + " (" + (e.message || e) + ")"); continue; }
-      let hits = [];
-      vars.forEach(t => { hits = hits.concat(matchInk(ink.m, ink.W, ink.H, t.m, t.w, t.h, v.thr).map(q => Object.assign(q, {r: Math.max(t.w, t.h)}))); });
-      hits.sort((a, b) => b.F - a.F);
-      const keep = [];
-      hits.forEach(q => { if (!keep.some(k2 => Math.hypot(k2.x - q.x, k2.y - q.y) < 0.6 * Math.max(k2.r, q.r))) keep.push(q); });
+      const keep = await findVariants(ink, vars, v.thr), Z = v.zone && keep.length ? await pageZones(keyOf(f.id, pn)) : [];
       const it = P.proj.items.find(i => i.cond === c.id && i.file === f.id && i.page === pn && i.kind === "shape"), near = Math.max(4, longSym * 0.5);
       keep.forEach(q => { const pt = [q.x / sc, q.y / sc]; if (it && it.pts.some(p2 => dist(p2, pt) < near)) return;   // already counted
         if (area && !inArea(area, pt)) return;   // outside the takeoff area
-        cands.push({f, pn, pt, F: q.F, img: inkThumb(ink, q.x, q.y, q.r)}); });
+        const z = zoneAt(Z, pt);   // in the legend, a schedule, the notes or the title block: listed apart, unticked
+        cands.push({f, pn, pt, F: q.F, v: q.v, zone: z ? z.kind : "", img: inkThumb(ink, q.x, q.y, q.r)}); });
     }
   } catch (e) { busy(""); toast("Search failed: " + (e.message || e), 5000); setTool("count"); return; }
   busy("");
@@ -7495,21 +7766,30 @@ function inkThumb(ink, cx, cy, r){
 }
 /* the found symbols, weakest match first, each ticked; a page can be ticked / unticked at once; resolves to the ticked ones or null */
 function reviewMatches(c, cands, thr, skipped){
-  const groups = []; cands.forEach((m, i) => { m.i = i; let g = groups.find(x => x.f === m.f && x.pn === m.pn); if (!g) groups.push(g = {f: m.f, pn: m.pn, L: []}); g.L.push(m); });
+  const groups = [], zs = []; cands.forEach((m, i) => { m.i = i; if (m.zone) { zs.push(m); return; } let g = groups.find(x => x.f === m.f && x.pn === m.pn); if (!g) groups.push(g = {f: m.f, pn: m.pn, L: []}); g.L.push(m); });
   groups.forEach(g => g.L.sort((a, b) => a.F - b.F));
-  const weak = m => m.F < thr + 0.05, shown = 400;
+  const weak = m => m.F < thr + 0.05, shown = 400, nN = cands.length - zs.length;
   let n = 0;
-  const body = `<p>${cands.length} possible match${cands.length > 1 ? "es" : ""} on ${groups.length} page${groups.length > 1 ? "s" : ""} for <b>${esc(c.name)}</b> — weakest first, the doubtful ones framed in amber. Untick the wrong ones; only the ticked ones are counted.</p>
+  /* a match's picture: its %, and under it how it was found (turned / mirrored) and, for one left out, where it is */
+  const pic = (m, attr, on, edge) => `<label title="${Math.round(m.F * 100)}% match${m.v ? " — " + VAR_NAME[m.v] : ""}${m.zone ? " — in " + ZONE_NAME[m.zone] : ""}" style="display:flex;flex-direction:column;align-items:center;border:2px solid ${edge};border-radius:5px;padding:2px;cursor:pointer;font-size:10px;background:#fff"><img src="${m.img}" width="44" height="44" style="image-rendering:pixelated;display:block"><span><input type="checkbox"${on ? " checked" : ""} ${attr} style="width:auto;margin:0 2px 0 0">${Math.round(m.F * 100)}%</span>${m.v ? `<span style="font-size:9px;line-height:1.1;color:#6b4f00;text-align:center;max-width:62px">${esc(VAR_NAME[m.v])}</span>` : ""}${m.zone ? `<span style="font-size:9px;line-height:1.1;color:#8a5a00">${esc(m.zone)}</span>` : ""}</label>`;
+  const zg = []; zs.forEach(m => { let g = zg.find(x => x.f === m.f && x.pn === m.pn); if (!g) zg.push(g = {f: m.f, pn: m.pn, L: []}); g.L.push(m); });
+  let nz = 0;
+  const zHtml = zs.length ? `<div class="rvz"${nN ? " hidden" : ""} style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)"><div class="small" style="margin-bottom:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span style="flex:1">Left out — found in a legend, a schedule, the notes or the title block. Tick any that is a real symbol on the plan: it is counted too.</span><button class="btn sm" data-rvza="1">Tick them all</button></div>${zg.map(g => `<div style="margin-bottom:6px"><div style="font-weight:700;font-size:12px">${esc(g.f.name.replace(/\.pdf$/i, ""))} — p.${g.pn} <span class="small" style="font-weight:400">(${g.L.length} left out)</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${g.L.map(m => (nz++ < 200) ? pic(m, `data-rvx="${m.i}"`, false, "#c9b38a") : `<input type="checkbox" data-rvx="${m.i}" hidden>`).join("")}</div></div>`).join("")}</div>` : "";
+  const body = `<p>${nN ? `${nN} possible match${nN > 1 ? "es" : ""} on ${groups.length} page${groups.length > 1 ? "s" : ""} for <b>${esc(c.name)}</b> — weakest first, the doubtful ones framed in amber${cands.some(m => m.v && !m.zone) ? "; one found turned or mirrored says so under it" : ""}. Untick the wrong ones; only the ticked ones are counted.` : `No match for <b>${esc(c.name)}</b> outside the legend, schedules, notes and title block.`}</p>
+    ${zs.length ? `<p class="small" id="rvZn" style="margin-top:4px;color:#8a5a00;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span><b>${zs.length} left out</b> — ${esc(zoneSay(zs))}</span><button class="btn sm" data-rvz="1">${nN ? "Show them" : "Hide them"}</button></p>` : ""}
     <div style="display:flex;gap:6px;margin:8px 0"><button class="btn sm" data-rv="all">Tick all</button><button class="btn sm" data-rv="none">Untick all</button><button class="btn sm" data-rv="weak">Untick the doubtful</button><span class="small" id="rvN" style="align-self:center"></span></div>
     <div class="rvl" style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px">${groups.map(g => `<div style="margin-bottom:8px"><label style="font-weight:700;font-size:12px;display:flex;gap:6px;align-items:center"><input type="checkbox" checked data-rvg="${g.L[0].i}" style="width:auto"> ${esc(g.f.name.replace(/\.pdf$/i, ""))} — p.${g.pn} <span class="small" style="font-weight:400">(${g.L.length})</span></label>
-      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${g.L.map(m => (n++ < shown) ? `<label title="${Math.round(m.F * 100)}% match" style="display:flex;flex-direction:column;align-items:center;border:2px solid ${weak(m) ? "var(--amber)" : "var(--line)"};border-radius:5px;padding:2px;cursor:pointer;font-size:10px;background:#fff"><img src="${m.img}" width="44" height="44" style="image-rendering:pixelated;display:block"><span><input type="checkbox" checked data-rvm="${m.i}" data-g="${g.L[0].i}" style="width:auto;margin:0 2px 0 0">${Math.round(m.F * 100)}%</span></label>` : `<input type="checkbox" checked data-rvm="${m.i}" data-g="${g.L[0].i}" hidden>`).join("")}</div></div>`).join("")}
-      ${n > shown ? `<p class="small">${n - shown} more not pictured (ticked) — tick / untick them with their page.</p>` : ""}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">${g.L.map(m => (n++ < shown) ? pic(m, `data-rvm="${m.i}" data-g="${g.L[0].i}"`, true, weak(m) ? "var(--amber)" : "var(--line)") : `<input type="checkbox" checked data-rvm="${m.i}" data-g="${g.L[0].i}" hidden>`).join("")}</div></div>`).join("")}
+      ${n > shown ? `<p class="small">${n - shown} more not pictured (ticked) — tick / untick them with their page.</p>` : ""}${zHtml}</div>
     ${skipped.length ? `<p class="small" style="margin-top:6px;color:#8a5a00">Not searched: ${esc(skipped.slice(0, 5).join(" · "))}${skipped.length > 5 ? " · …" : ""}</p>` : ""}`;
-  const p = ask("Check the matches — " + c.name, body, "Count ticked", () => cands.filter(m => { const b = $("dlgB").querySelector(`[data-rvm="${m.i}"]`); return b && b.checked; }));
+  const p = ask("Check the matches — " + c.name, body, "Count ticked", () => cands.filter(m => { const b = $("dlgB").querySelector(m.zone ? `[data-rvx="${m.i}"]` : `[data-rvm="${m.i}"]`); return b && b.checked; }));
   const B = $("dlgB"), boxes = () => [...B.querySelectorAll("[data-rvm]")];
-  const upd = () => { const k = boxes().filter(x => x.checked).length, n2 = $("rvN"); if (!n2) return; n2.textContent = k + " of " + cands.length + " ticked"; if ($("dlgOk")) $("dlgOk").textContent = "Count " + k; };
+  const upd = () => { const k = [...B.querySelectorAll("[data-rvm],[data-rvx]")].filter(x => x.checked).length, n2 = $("rvN"); if (!n2) return; n2.textContent = k + " of " + cands.length + " ticked"; if ($("dlgOk")) $("dlgOk").textContent = "Count " + k; };
   B.querySelector(".rvl").addEventListener("change", e => { const g = e.target.dataset.rvg; if (g != null) boxes().filter(x => x.dataset.g === g).forEach(x => { x.checked = e.target.checked; }); upd(); });   // (on this list, not the dialog's body: a listener there outlived the dialog and broke the next ones)
   B.querySelectorAll("[data-rv]").forEach(b => b.onclick = () => { const w = b.dataset.rv; boxes().forEach(x => { if (w === "all") x.checked = true; else if (w === "none") x.checked = false; else if (weak(cands[+x.dataset.rvm])) x.checked = false; }); upd(); });
+  const zb = B.querySelector("[data-rvz]"); if (zb) zb.onclick = () => { const d = B.querySelector(".rvz"); d.hidden = !d.hidden; zb.textContent = d.hidden ? "Show them" : "Hide them"; if (!d.hidden) d.scrollIntoView({block: "nearest"}); };
+  const za = B.querySelector("[data-rvza]"); if (za) za.onclick = () => { B.querySelectorAll("[data-rvx]").forEach(x => { x.checked = true; }); upd(); };
   upd(); return p;
 }
 /* My symbols (PlanSwift's Auto Count, carried from one drawing to the next): a symbol boxed for Find similar can be kept — its ink
@@ -7543,9 +7823,12 @@ async function symCountDialog(){
       <button class="btn sm" data-syren="${i}" title="Rename it (the count condition it fills goes by this name)">Rename</button><button class="btn sm dng" data-sydel="${i}" title="Forget this symbol">Delete</button></div>`).join("")}</div>
     <div class="grid" style="margin-top:10px"><div class="fg"><label>Search</label><select id="syWhere">${S.page ? '<option value="page">This page</option><option value="pdf" selected>Every page of this PDF</option>' : ""}${nPdf > 1 || !S.page ? `<option value="all">Every PDF of the project (${nPdf})</option>` : ""}</select></div>
     <div class="fg"><label>Match</label><select id="syThr"><option value="0.9">Strict (90%)</option><option value="0.82" selected>Normal (82%)</option><option value="0.72">Loose (72%)</option></select></div>
-    <div class="fg w2"><label><input type="checkbox" id="syRot" style="width:auto" checked> Also find them turned 90°, 180°, 270°</label></div></div>
+    <div class="fg w2"><label><input type="checkbox" id="syRot" style="width:auto" checked> Also find them turned 90°, 180°, 270°</label></div>
+    <div class="fg w2"><label title="Each symbol flipped as in a mirror (drawn the other hand) — and flipped and turned, with turned ticked"><input type="checkbox" id="syMir" style="width:auto" checked> Also find them mirrored (left- / right-hand)</label></div>
+    <div class="fg w2"><label title="A symbol in the drawing's legend, a schedule, the notes or the title block is not one on the plan: left out, and listed apart to tick back"><input type="checkbox" id="syZone" style="width:auto"${zoneSkipOn() ? " checked" : ""}> Skip legends, schedules, notes and the title block</label></div></div>
     <p class="small">Pages with no scale are passed over (a symbol is kept at its real size, so the page scale is needed to find it). Kept in this browser — Settings › Backup &amp; reset carries them to another computer.</p>`;
-  const pr = ask("My symbols — count them all", body, "Count", () => { const pick = [...document.querySelectorAll("#dlgB [data-syck]:checked")].map(x => L[+x.dataset.syck]); return pick.length ? {pick, where: $("syWhere").value, thr: +$("syThr").value, rot: $("syRot").checked} : "Tick a symbol to look for"; });
+  const pr = ask("My symbols — count them all", body, "Count", () => { const pick = [...document.querySelectorAll("#dlgB [data-syck]:checked")].map(x => L[+x.dataset.syck]); return pick.length ? {pick, where: $("syWhere").value, thr: +$("syThr").value, rot: $("syRot").checked, mir: $("syMir").checked, zone: $("syZone").checked} : "Tick a symbol to look for"; });
+  { let own = false; $("syMir").onchange = () => { own = true; }; $("syRot").onchange = () => { if (!own) $("syMir").checked = $("syRot").checked; }; }   // mirrored goes with turned until it is set on its own
   $("dlgB").querySelectorAll("[data-syren],[data-sydel]").forEach(b => b.onclick = async () => {   // (this list closes; the question asked; the list again)
     const s = L[+(b.dataset.syren || b.dataset.sydel)]; if (ask.cur) ask.cur(null);
     if (b.dataset.sydel != null) { const ok = await ask("Forget “" + s.name + "”?", "<p>The symbol is removed from My symbols. What it counted stays.</p>", "Delete"); if (ok) symSaveAll(symList().filter(x => x.id !== s.id)); }
@@ -7554,9 +7837,11 @@ async function symCountDialog(){
     symCountDialog();
   });
   const v = await pr; if (!v) return;
+  if (v.zone !== zoneSkipOn()) zoneSkipOn(v.zone);
   return symCount(v.pick, v);
 }
-async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf | all, thr, rot} -> {counted: {name: n}, skipped}
+async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf | all, thr, rot, mir (default: as rot), zone (default: the setting)} -> {counted: {name: n}, skipped}
+  const mir = o.mir === undefined ? !!o.rot : !!o.mir, zon = o.zone === undefined ? zoneSkipOn() : !!o.zone;
   const fid0 = S.fileId, pn0 = S.pageNo, files = o.where === "all" || !fid0 ? P.proj.files : P.proj.files.filter(f => f.id === fid0), pages = [];
   files.forEach(f => { if (o.where === "page") { if (f.id === fid0) pages.push({f, pn: pn0}); } else for (let i = 1; i <= f.pages; i++) pages.push({f, pn: i}); });
   const found = pick.map(() => []), skipped = [], noScale = [];
@@ -7565,16 +7850,14 @@ async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf
       const key = keyOf(f.id, pn), k = P.proj.scales[key] && P.proj.scales[key].ptPerFt; if (!(k > 0)) { noScale.push(f.name.replace(/\.pdf$/i, "") + " p." + pn); continue; }
       busy("My symbols — page " + (n + 1) + " of " + pages.length + " (" + f.name.replace(/\.pdf$/i, "") + " p." + pn + ")…"); await new Promise(r => setTimeout(r, 10));
       let pg; try { pg = f.id === S.fileId && pn === S.pageNo ? S.page : await (await doc(f.id)).getPage(pn); await loadLayers(f.id); } catch (e) { skipped.push(f.name.replace(/\.pdf$/i, "") + " p." + pn + " (" + (e.message || e) + ")"); continue; }
-      const bv = pg.getViewport({scale: 1}), inks = new Map();   // one rendering per 6 % step of scale, shared by the symbols that need about the same
+      const bv = pg.getViewport({scale: 1}), inks = new Map(); let Z = null;   // one rendering per 6 % step of scale, shared by the symbols that need about the same; the page's zones read when something is found
       for (const [si, s] of pick.entries()) {
         const want = s.w / (s.fw * k), b = Math.round(Math.log(want) / Math.log(1.06)), sc = Math.pow(1.06, b);
         if (Math.max(bv.width, bv.height) * sc > 12000) { skipped.push(f.name.replace(/\.pdf$/i, "") + " p." + pn + " — " + s.name + " (sheet too large at this symbol size)"); continue; }
         if (!inks.has(b)) inks.set(b, await renderInk(pg, sc, f.id));
-        const ink = inks.get(b), T = symResize(symInk(s).m, s.w, s.h, sc / want), vars = [T];
-        if (o.rot) for (let r = 0; r < 3; r++) vars.push(rot90(vars[r].m, vars[r].w, vars[r].h));
-        let hits = []; vars.forEach(t => { hits = hits.concat(matchInk(ink.m, ink.W, ink.H, t.m, t.w, t.h, o.thr).map(q => Object.assign(q, {r: Math.max(t.w, t.h)}))); });
-        hits.sort((a, c) => c.F - a.F); const keep = []; hits.forEach(q => { if (!keep.some(k2 => Math.hypot(k2.x - q.x, k2.y - q.y) < 0.6 * Math.max(k2.r, q.r))) keep.push(q); });
-        keep.forEach(q => found[si].push({f, pn, pt: [q.x / sc, q.y / sc], F: q.F, img: inkThumb(ink, q.x, q.y, q.r), near: Math.max(4, 0.5 * Math.max(s.fw, s.fh) * k)}));
+        const ink = inks.get(b), T = symResize(symInk(s).m, s.w, s.h, sc / want), keep = await findVariants(ink, symVariants(T, o.rot, mir), o.thr);
+        if (keep.length && !Z) Z = zon ? await pageZones(key) : [];
+        keep.forEach(q => { const pt = [q.x / sc, q.y / sc], z = zoneAt(Z, pt); found[si].push({f, pn, pt, F: q.F, v: q.v, zone: z ? z.kind : "", img: inkThumb(ink, q.x, q.y, q.r), near: Math.max(4, 0.5 * Math.max(s.fw, s.fh) * k)}); });
       }
     }
   } catch (e) { busy(""); toast("My symbols: " + (e.message || e), 5000); return null; }
@@ -7601,6 +7884,247 @@ async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf
   const got = Object.entries(counted).filter(([, n]) => n > 0);
   toast(got.length ? "Counted " + got.map(([nm, n]) => n + " × " + nm).join(", ") + (skipped.length ? " · not searched: " + skipped.length : "") : "Nothing counted" + (pick.length ? " — no match for " + (pick.length > 1 ? "the symbols" : "“" + pick[0].name + "”") + (noScale.length === pages.length && pages.length ? " (no page has a scale)" : "") : ""), 6000);
   return {counted, skipped};
+}
+
+/* ------------------------------------------------------------------ mirrored and turned symbols
+   The symbol as boxed, turned 90° / 180° / 270° (rot), mirrored — a WC, door or wash basin drawn the other hand — and mirrored then
+   turned (mir): 8 in all. A variant the same as one before it (a symmetric symbol: a light point, a round column, a WC seen square on)
+   is left out, so nothing is looked for — or counted — twice. v: 0–3 turned v × 90°; 4–7 mirrored, then turned (v − 4) × 90°. */
+const VAR_NAME = ["", "turned 90°", "turned 180°", "turned 270°", "mirrored", "mirrored, turned 90°", "mirrored, turned 180°", "mirrored, turned 270°"];
+function flipH(m, w, h){ const o = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) o[y * w + w - 1 - x] = m[y * w + x]; return {m: o, w, h}; }
+function sameInk(a, b){   // two symbol masks alike to a pixel's give: 97 % of each one's ink on the other's, grown 1 px
+  if (a.w !== b.w || a.h !== b.h) return false;
+  const da = dil1(a.m, a.w, a.h), db = dil1(b.m, b.w, b.h); let na = 0, nb = 0, ma = 0, mb = 0;
+  for (let i = 0; i < a.m.length; i++) { if (a.m[i]) { na++; if (db[i]) ma++; } if (b.m[i]) { nb++; if (da[i]) mb++; } }
+  return na > 0 && nb > 0 && ma >= 0.97 * na && mb >= 0.97 * nb;
+}
+function symVariants(T, rot, mir){   // T: {m, w, h} -> [{m, w, h, v}], the same ones left out
+  const out = [{m: T.m, w: T.w, h: T.h, v: 0}], add = (t, v) => { if (!out.some(o => sameInk(o, t))) out.push({m: t.m, w: t.w, h: t.h, v}); };
+  if (rot) { let t = T; for (let r = 1; r < 4; r++) { t = rot90(t.m, t.w, t.h); add(t, r); } }
+  if (mir) { let t = flipH(T.m, T.w, T.h); add(t, 4); if (rot) for (let r = 1; r < 4; r++) { t = rot90(t.m, t.w, t.h); add(t, 4 + r); } }
+  return out;
+}
+/* every variant looked for on one rendered page -> the best of each overlapping group {x, y, F, r, v} (px). The page gets a turn between
+   variants (8 on a big sheet in one go froze it); the page ink's growth and integral image are worked out once, and let go after. A
+   symbol found as well by an earlier variant about as well keeps that one's name (a near-symmetric WC is not called mirrored). */
+async function findVariants(ink, vars, thr){
+  inkPrep(ink); let hits = [];
+  try {
+    for (const [n, t] of vars.entries()) { if (n) await new Promise(r => setTimeout(r, 0));
+      hits = hits.concat(matchInk(ink.m, ink.W, ink.H, t.m, t.w, t.h, thr, ink).map(q => Object.assign(q, {r: Math.max(t.w, t.h), v: t.v || 0}))); }
+  } finally { ink.Id = null; ink.S2 = null; }
+  hits.sort((a, b) => b.F - a.F || a.v - b.v);
+  const keep = [];
+  hits.forEach(q => { const k2 = keep.find(k => Math.hypot(k.x - q.x, k.y - q.y) < 0.6 * Math.max(k.r, q.r)); if (!k2) keep.push(q); else if (q.v < k2.v && q.F >= k2.F - 0.03) k2.v = q.v; });
+  return keep;
+}
+
+/* ------------------------------------------------------------------ a page's non-drawing zones
+   The legend (a LEGEND / SYMBOLS / KEY heading, the text block under it and its symbol column), schedule tables (the rows tagsOf reads
+   as a schedule, and a SCHEDULE heading with its table), NOTES blocks and the title block (its labels in sheetGuess's title-block band,
+   or the capture areas picked as a title-block template). A symbol, tag or word found there is not one on the plan: Find similar, My
+   symbols, Count all, the tag count and Count tags… leave it out — and say so, each one to tick back. Read from the page's own text, once a
+   page: pageZonesAuto(key) -> [{kind: legend | schedule | notes | title, r: [x0, y0, x1, y1] page points, why}]. The counts ask
+   pageZones(), so zones kept or edited by hand can stand in for the read ones later. */
+const ZONE_NAME = {legend: "the legend", schedule: "a schedule", notes: "the notes", title: "the title block"};
+const ZN_LEGEND = /^(?:[A-Z&]+\s+){0,2}(?:LEGENDS?|SYMBOLS?)(?:\s+(?:OF|AND|&)\s+[A-Z]+)?\s*[:.]?$|^KEY(?:\s+TO\s+SYMBOLS)?\s*[:.]?$/i;
+const ZN_NOTES = /^(?:(?:GENERAL|STRUCTURAL|ARCHITECTURAL|ELECTRICAL|PLUMBING|MECHANICAL|IMPORTANT|SPECIAL|CONSTRUCTION|DESIGN|MEP|CIVIL)\s+)?NOTES?\s*(?:[:.\-–]|$)/i;
+const ZN_SCHED = /\bSCHEDULES?\b/i, ZN_REF = /\b(?:SEE|REFER(?:S|RED)?|AS\s+PER|PER)\b/i;   // SEE / REFER / AS PER anywhere in a line: it points to a schedule or a note ("(SEE SCHEDULE)", "DOORS AS PER SCHEDULE") — it is not one's heading
+const ZN_NOTE_H = /^(?:(?:GENERAL|STRUCTURAL|ARCHITECTURAL|ELECTRICAL|PLUMBING|MECHANICAL|IMPORTANT|SPECIAL|CONSTRUCTION|DESIGN|MEP|CIVIL)\s+)?NOTES?\s*[:.\-–]?\s*$/i;   // a NOTES heading: the heading alone on its line
+const ZN_TB = /\b(SHEET\s*(?:NO|NUMBER)|(?:DRAWING|DWG|DRG)\.?\s*(?:NO|NUMBER|TITLE|NAME)|TITLE|SCALE|DATE|DRAWN|CHECKED|APPROVED|DESIGNED|CLIENT|PROJECT|CONSULTANTS?|ARCHITECTS?|REV(?:ISIONS?)?|SIGNATURE|OWNER|CONTRACTOR|JOB\s*NO)\b/i;
+const ZN_TB_WEAK = new Set(["SCALE", "DATE", "REV", "REVISION"]);   // a plan's own title has these too: they join a title block the other labels make, never make one
+const ZN_SIZE = /^[\d\s'"’”.\/\-]+[xX×][\d\s'"’”.\/\-]+$/;
+function zonesOf(T, sz, tpl, TG){   // one page's text (sz: its size; tpl: the title-block template when it fits; TG: tagsOf(T)) -> its zones
+  const W = sz[0], H = sz[1], out = [];
+  const L = textLines(T || []).filter(l => l.s && Math.abs(Math.sin(l.r || 0)) < 0.05 && Math.cos(l.r || 0) > 0).map(l => ({s: String(l.s).replace(/\s+/g, " ").trim(), x: l.x, y: l.y, w: l.w || String(l.s).length * (l.h || 6) * 0.55, h: l.h || 6})).filter(l => l.s);
+  if (!L.length && !tpl) return out;
+  const byY = L.slice().sort((a, b) => a.y - b.y || a.x - b.x), hs = L.map(l => l.h).sort((a, b) => a - b), hMed = hs.length ? hs[hs.length >> 1] : 6;
+  const bx = l => [l.x, l.y - l.h, l.x + l.w, l.y + 0.25 * l.h], uni = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+  const pad = (r, a, b, c, d) => [r[0] - a, r[1] - b, r[2] + c, r[3] + d];
+  const isLeg = l => l.s.length <= 40 && !ZN_REF.test(l.s) && !/\bPLAN\b/i.test(l.s) && ZN_LEGEND.test(l.s);
+  const isNote = l => !isLeg(l) && !ZN_REF.test(l.s) && ZN_NOTE_H.test(l.s);   // a NOTES heading, with the block under it
+  const isNote1 = l => !isLeg(l) && !isNote(l) && !ZN_REF.test(l.s) && ZN_NOTES.test(l.s);   // "NOTE: ALL WALLS 9" THICK" written on the plan: that line alone
+  const isSch = l => l.s.length <= 48 && l.s.split(" ").length <= 6 && !ZN_REF.test(l.s) && ZN_SCHED.test(l.s);
+  const isHead = l => isLeg(l) || isNote(l) || isSch(l);
+  const planTxt = l => !!tagParse(l.s) || ZN_SIZE.test(l.s) || (!/\d/.test(l.s) && l.s.split(" ").length <= 3 && ROOM_RX.test(l.s));   // a tag, a size, a room's name: the plan's, not a note's
+  /* the block under a heading, row by row (the lines level with each other): each row within gap × the text height of the one
+     above, in the heading's column, and lined up with the block — one of its lines starting within 2 × its text height of where a
+     line above starts. The first row that is not, a heading, or a line stop() says is the plan's ends it */
+  const under = (hd, left, right, gap, max, stop) => {
+    let r = bx(hd), last = hd.y, a = 0, b = byY.length, xs = null; const lines = [], cand = [];
+    while (a < b) { const m = (a + b) >> 1; if (byY[m].y <= hd.y) a = m + 1; else b = m; }
+    for (let i = a; i < byY.length; i++) { const l = byY[i]; if (l === hd || l.y <= hd.y + 0.3 * hd.h) continue; if (l.y - hd.y > max * hd.h) break;
+      if (l.x >= hd.x - left * hd.h && l.x <= hd.x + hd.w + right * hd.h) cand.push(l); }
+    for (let i = 0; i < cand.length;) { let j = i + 1; while (j < cand.length && cand[j].y - cand[i].y < 0.6 * Math.max(cand[i].h, cand[j].h)) j++;
+      const row = cand.slice(i, j); i = j;
+      if (row[0].y - last > gap * Math.max(hd.h, ...row.map(l => l.h))) break;
+      if (row.some(isHead) || (stop && row.some(stop))) break;
+      if (xs && !row.some(l => xs.some(x => Math.abs(l.x - x) <= 2 * Math.max(l.h, hMed)))) break;
+      xs = (xs || []).concat(row.map(l => l.x)); row.forEach(l => { r = uni(r, bx(l)); lines.push(l); }); last = Math.max(...row.map(l => l.y)); }
+    return {r, lines};
+  };
+  /* a table: two rows or more of two cells or more, starting in the same columns */
+  const tabled = lines => { const rows = []; lines.forEach(l => { const q = rows.find(o => Math.abs(o.y - l.y) < 0.6 * Math.max(o.h, l.h)); if (q) q.xs.push(l.x); else rows.push({y: l.y, h: l.h, xs: [l.x]}); });
+    const m = rows.filter(o => o.xs.length >= 2); return m.some((p, i) => m.some((q, j) => j > i && p.xs.filter(x => q.xs.some(y => Math.abs(x - y) < 1.5 * Math.max(p.h, q.h))).length >= 2)); };
+  const meet = (p, q) => p[0] <= q[2] && q[0] <= p[2] && p[1] <= q[3] && q[1] <= p[3];
+  L.filter(isLeg).forEach(hd => { const h = hd.h, u = under(hd, 12, 30, 5, 80), x0 = Math.min(hd.x - 2 * h, ...u.lines.map(l => l.x - 6 * h));   // its symbols sit left of their words
+    out.push({kind: "legend", r: pad([Math.min(u.r[0], x0), u.r[1], u.r[2], u.r[3]], 0, h, 2 * h, 2.5 * h), why: hd.s}); });
+  L.filter(isNote).forEach(hd => { const h = hd.h, u = under(hd, 3, 12, 3.2, 200, planTxt); out.push({kind: "notes", r: pad(u.r, h, h, h, h), why: hd.s}); });
+  L.filter(isNote1).forEach(l => { const h = l.h; out.push({kind: "notes", r: pad(bx(l), 0.5 * h, 0.3 * h, 0.5 * h, 0.3 * h), why: l.s.slice(0, 40)}); });
+  /* schedules: the table under a SCHEDULE heading — when there is one (the schedule rows tagsOf read, or rows in columns) — and the
+     schedule rows tagsOf read, joined where they touch (rows of one table, a table under its heading) */
+  const rowsT = (TG && TG.rows) || [];
+  const sch = L.filter(isSch).map(hd => ({hd, u: under(hd, 40, 60, 4, 150)})).filter(o => o.u.lines.length && (rowsT.some(b => meet(b, o.u.r)) || tabled(o.u.lines))).map(o => ({r: o.u.r, why: o.hd.s}))
+    .concat(rowsT.map(r => ({r, why: "schedule rows"})));
+  let tabs = sch;
+  for (let again = true, k = 0; again && k < 12; k++) { again = false; const got = [];   // each box, top down, into the first table it touches (3 × text height across, 5 × down), else a table of its own; again till none joins
+    tabs.slice().sort((a, b) => a.r[1] - b.r[1]).forEach(b => { const a = got.find(t => Math.max(0, t.r[0] - b.r[2], b.r[0] - t.r[2]) <= 3 * hMed && Math.max(0, t.r[1] - b.r[3], b.r[1] - t.r[3]) <= 5 * hMed);
+      if (a) { a.r = uni(a.r, b.r); if (/rows/.test(a.why)) a.why = b.why; again = true; } else got.push({r: b.r.slice(), why: b.why}); });
+    tabs = got; }
+  tabs.forEach(o => out.push({kind: "schedule", r: pad(o.r, 3 * hMed, hMed, hMed, hMed), why: o.why}));
+  /* the title block: its labels (PROJECT, CLIENT, DRAWN, CHECKED, SHEET NO., DRAWING TITLE…) in the sheet's title-block band, each
+     within 8 × its text height of another (box to box) — or one under another in the right-hand strip, or side by side in the
+     bottom one — two kinds at least. SCALE / DATE / REV join the box the others make, never make one: a plan's own
+     "SCALE 1/8" = 1'-0"" under its title is not a title block. With the values written in its cells, carried to the sheet's edge
+     when close to it. Each such group is a title block; a box over a quarter of the sheet, or out of the edge band both ways, is not */
+  const band = l => l.x + l.w / 2 > 0.6 * W || l.y > 0.78 * H;
+  const strong = L.filter(band).map(l => { const m = ZN_TB.exec(l.s); return m && (m.index <= 4 || l.s.length <= 30) ? {l, b: bx(l), k: m[1].toUpperCase().replace(/[^A-Z]/g, "").replace(/(NUMBER|NO)$/, "NO").replace(/S$/, "")} : null; }).filter(a => a && !ZN_TB_WEAK.has(a.k));
+  const gapB = (p, q) => Math.hypot(Math.max(0, p[0] - q[2], q[0] - p[2]), Math.max(0, p[1] - q[3], q[1] - p[3]));
+  const link = (a, b) => { const h = Math.max(a.l.h, b.l.h); return gapB(a.b, b.b) <= 8 * h || (Math.abs(a.l.x - b.l.x) <= 2 * h && a.l.x > 0.8 * W && b.l.x > 0.8 * W) || (Math.abs(a.l.y - b.l.y) <= h && a.l.y > 0.85 * H && b.l.y > 0.85 * H); };
+  const seen = new Set();
+  strong.forEach((a0, i) => { if (seen.has(i)) return; const grp = [i]; seen.add(i);
+    for (let q = 0; q < grp.length; q++) { const p = strong[grp[q]]; strong.forEach((b, j) => { if (!seen.has(j) && link(p, b)) { seen.add(j); grp.push(j); } }); }
+    if (new Set(grp.map(j => strong[j].k)).size < 2) return;
+    const h = Math.max(...grp.map(j => strong[j].l.h)), r0 = pad(grp.map(j => strong[j].b).reduce(uni), 4 * h, 3 * h, 4 * h, 3 * h);
+    let r = r0; L.forEach(l => { const cx = l.x + l.w / 2, cy = l.y - l.h / 2; if (band(l) && cx >= r0[0] && cx <= r0[2] && cy >= r0[1] && cy <= r0[3]) r = uni(r, bx(l)); });   // its SCALE / DATE and the values in its cells
+    if (r[2] > 0.8 * W) r[2] = W; if (r[3] > 0.8 * H) r[3] = H;
+    r = pad(r, h, h, 0, 0);
+    if ((r[2] - r[0]) * (r[3] - r[1]) > 0.25 * W * H || (r[0] < 0.6 * W && r[1] < 0.6 * H)) return;   // too big, or out in the drawing: not a title block
+    out.push({kind: "title", r, why: "title block"}); });
+  if (tpl) { let r = null; ["no", "title", "rev", "floor"].forEach(k => { const a = tpl[k]; if (Array.isArray(a) && a.length === 4) { const q = [a[0] * W, a[1] * H, a[2] * W, a[3] * H]; r = r ? uni(r, q) : q; } });
+    if (r) { const m = 0.02 * Math.max(W, H); r = pad(r, m, m, m, m); if (r[2] > 0.75 * W) r[2] = W; if (r[3] > 0.75 * H) r[3] = H; out.push({kind: "title", r, why: "title-block template"}); } }
+  out.forEach(z => { z.r = [Math.max(0, z.r[0]), Math.max(0, z.r[1]), Math.min(W, z.r[2]), Math.min(H, z.r[3])]; });
+  return out;
+}
+const ZONE_C = new Map();
+async function pageZonesAuto(pk){   // page key -> its zones, read from its text (once, while its text, size and the title-block template stay the same)
+  if (!P.proj || !pk) return [];
+  const at = String(pk).lastIndexOf(":"), fid = String(pk).slice(0, at), pn = +String(pk).slice(at + 1);
+  const T = await pageTexts(fid, pn), sz = await pageSize(fid, pn); if (!sz) return [];
+  const t0 = P.proj.tbTpl && Array.isArray(P.proj.tbTpl.size) ? P.proj.tbTpl : null, tpl = t0 && Math.abs(sz[0] / sz[1] - t0.size[0] / t0.size[1]) < 0.03 ? t0 : null;
+  const c = ZONE_C.get(pk); if (c && c.T === T && c.n === T.length && c.tpl === tpl && c.w === sz[0] && c.h === sz[1]) return c.z;
+  let z = []; try { z = zonesOf(T, sz, tpl, tagsOf(T)); } catch (e) { z = []; }
+  ZONE_C.set(pk, {T, n: T.length, tpl, w: sz[0], h: sz[1], z}); return z;
+}
+const pageZones = pk => pageZonesAuto(pk);   // (the one every count asks: zones kept / edited by hand can stand in here)
+const zoneAt = (Z, p) => (Z || []).find(z => p && p[0] >= z.r[0] && p[0] <= z.r[2] && p[1] >= z.r[1] && p[1] <= z.r[3]) || null;
+function zoneSay(L){ const n = {}; (L || []).forEach(o => { const k = o.kind || o.zone; n[k] = (n[k] || 0) + 1; }); return Object.keys(ZONE_NAME).filter(k => n[k]).map(k => n[k] + " in " + ZONE_NAME[k]).join(" · "); }   // [{kind} or {zone}] -> "2 in the legend · 1 in a schedule"
+const ZONE_KEY = "tkZoneSkip";
+function zoneSkipOn(v){ if (v !== undefined) pref(ZONE_KEY, v ? "" : "0"); return pref(ZONE_KEY) !== "0"; }   // Skip legends, schedules, notes and the title block (on unless turned off)
+
+/* ------------------------------------------------------------------ Count tags…: the tag-like labels written on the drawings
+   Every short label that looks like a tag — letters and a number (D1, W2, C3, FD-1, EF-02), a tag prefix on its own (SW), or any short
+   word written 3 times or more — read from the PDFs' text over this page, this PDF or the project, and listed by its letters (D*, W*,
+   C*) with its count and pages. Dimensions, room names, levels, grid bubbles and what is in a legend, schedule, notes or title block
+   are left out and said. Each label ticked becomes a count condition of its name with a marker on each place it is written, flagged AI
+   until checked; no BOQ / rate item is linked (the owner's rule). Prefixes of your own (EF, FCU, SP…) are kept in this browser beside
+   the door / window / ventilator ones (TAG_PFX). */
+const TAG_PFX_KEY = "zdTakeoffTagPfx";
+function tagPfxUser(v){   // your own tag prefixes (letters, up to 5), kept in this browser; v (text or a list) saves them
+  if (v !== undefined) { const L = [...new Set((Array.isArray(v) ? v : String(v || "").split(/[\s,;/]+/)).map(s => String(s).toUpperCase().replace(/[^A-Z]/g, "")).filter(s => s.length >= 1 && s.length <= 5))]; pref(TAG_PFX_KEY, L.join(",")); }
+  return (pref(TAG_PFX_KEY) || "").split(",").filter(s => /^[A-Z]{1,5}$/.test(s));
+}
+const LBL_STOP = new Set(("UP DN DOWN TO OF THE AND OR FOR IN ON AT BY NO NOS MM CM FT M EL LVL TYP SIM SEE REF OPEN ABOVE BELOW NEW OLD EXT INT MAX MIN DIA CL FROM WITH ALL ONLY AS IS BE IT NOT PLAN SCALE DATE NOTE SHEET TITLE REV MAIN WALL SLAB BEAM LINE TOP BTM BOT FIN FFL FL NGL TOS BOS SSL TOC TOB VOID DUCT AREA SIZE TYPE MARK QTY X N S E W GF FF SF TF LG UG RCC PCC").split(" "));
+function lblWord(raw, known, user){   // one word written on a drawing -> a label {k, pfx, fam, gen}, {drop: why}, {single}, or null (not a label)
+  const s0 = String(raw || "").toUpperCase(), g0 = tagParse(s0); if (g0) return {k: g0.k, pfx: g0.pfx, fam: g0.fam};
+  const s = s0.replace(/^[(\[{"“‘]+/, "").replace(/[)\]},;:."”!?]+$/, ""); if (!s) return null;
+  const g = tagParse(s); if (g) return {k: g.k, pfx: g.pfx, fam: g.fam};
+  if (/^[+±]\s*\d/.test(s) || /^(F\.?F\.?L|EL\.?|LVL|NGL|TOS|BOS|SSL|TOC|TOB)$/.test(s)) return {drop: "level"};
+  if (/\d\s*['’′"”″]/.test(s0) || /^\d+(\.\d+)?(MM|CM|M|FT|IN)$/.test(s)) return {drop: "dim"};   // (9" loses its inch mark to the trimming: looked for on the word as written)
+  if (!/\d/.test(s) && ROOM_RX.test(s)) return {drop: "room"};
+  const fam = p => { const f = tagFam(p); return f !== "Tags" ? f : user.includes(p) ? "Your prefixes" : "Labels"; };
+  const m = /^([A-Z]{1,5})[-./]?0*(\d{1,3})([A-Z]?)(['’′]{0,2})$/.exec(s);
+  if (m) { const kn = known.has(m[1]); if ((m[1].length > 4 && !kn) || s.length > (kn ? 8 : 6)) return null;
+    if (!kn && m[1].length <= 2 && m[2].length === 3 && !m[3] && !m[4]) return {drop: "sheet"};   // A-301, S-201: a sheet reference (1 or 2 letters not a tag prefix, with 3 figures) — unless the prefix is yours
+    return {k: m[1] + m[2] + m[3] + "'".repeat(m[4].length), pfx: m[1], fam: fam(m[1])}; }
+  if (/^[A-Z]{2,4}$/.test(s) && !LBL_STOP.has(s) || (/^[A-Z]{5}$/.test(s) && user.includes(s))) return {k: s, pfx: s, fam: fam(s), gen: !known.has(s)};   // a word: kept when it is a tag prefix, else when written 3 times or more
+  if (/^[A-Z]$/.test(s)) return LBL_STOP.has(s) ? null : {single: s};
+  if (/^\d{1,2}$/.test(s)) return {single: s, num: true};
+  return null;
+}
+async function labelsScan(scope, o){   // -> {fams: [{k, pfx, fam, n, pages: {page: n}, at: [{f, i, p}]}], left: [{k, pfx, fam, f, i, p, kind}], drop: {dim, room, level, grid, sheet}, nSched}
+  o = o || {};
+  const zon = typeof o.zones === "boolean" ? o.zones : zoneSkipOn(), user = tagPfxUser(), known = new Set(TAG_ALL.filter(p => p.length <= 3).concat(user));
+  const pages = scope === "page" ? [{f: P.proj.files.find(x => x.id === S.fileId), i: S.pageNo}] : allPages().filter(p => scope === "all" || p.f.id === S.fileId);
+  const occ = [], left = [], drop = {dim: 0, room: 0, level: 0, grid: 0, sheet: 0}, SIZE_G = new RegExp(SIZE_RX.source, "g"); let nSched = 0;
+  try {
+    for (const [n, pg] of pages.entries()) { if (!pg.f) continue;
+      if (pages.length > 1) { busy("Reading labels — page " + (n + 1) + " of " + pages.length + "…"); await new Promise(r => setTimeout(r, 0)); }
+      const key = keyOf(pg.f.id, pg.i), T = await pageTexts(pg.f.id, pg.i), Z = zon ? await pageZones(key) : [], TG = tagsOf(T), here = [], singles = [];
+      nSched += TG.inSched;   // tags in schedule rows: tagsOf leaves them out of the plan
+      Object.entries(TG.plan).forEach(([k, pts]) => { const g = tagParse(k); pts.forEach(p => here.push({k, pfx: g ? g.pfx : (/^[A-Z]+/.exec(k) || [k])[0], fam: g ? g.fam : "Tags", p})); });
+      T.forEach((t, ti) => { if ((TG.used && TG.used.has(ti)) || (TG.joined && TG.joined.has(ti))) return;   // a tag tagsOf read ("FD 1" with its space, a letter over its number): not read again word by word
+        const h = t.h || 6, s = String(t.s || "").replace(SIZE_G, m => { drop.dim++; return " ".repeat(m.length); }), w = t.w || s.length * h * 0.55, toks = [];   // a room's or an opening's size: not labels
+        s.replace(/\S+/g, (m, at) => { toks.push({m, at}); return m; });
+        const raw = String(t.s || "").trim().split(/\s+/); if (!toks.length || (raw.length <= 8 && raw.every(x => tagParse(x)))) return;   // the tags tagsOf read (one a piece, or a row of them in one)
+        toks.forEach(x => { const c = lblWord(x.m, known, user); if (!c) return; if (c.drop) { drop[c.drop]++; return; }
+          const p = tagAt(t, s.length ? w * (x.at + x.m.length / 2) / s.length : 0, h / 2);
+          if (c.single) singles.push({s: c.single, num: !!c.num, p, h}); else here.push(Object.assign(c, {p})); }); });
+      /* grid bubbles: single letters (or numbers) three or more in a row or a column */
+      singles.forEach(a => { const mates = singles.filter(b => b !== a && b.num === a.num && (Math.abs(b.p[1] - a.p[1]) < 0.6 * a.h || Math.abs(b.p[0] - a.p[0]) < 0.6 * a.h)).length;
+        if (mates >= 2) { drop.grid++; return; } if (!a.num) here.push({k: a.s, pfx: a.s, fam: "Labels", gen: true, p: a.p}); });
+      here.forEach(q => { const z = zoneAt(Z, q.p), rec = {k: q.k, pfx: q.pfx, fam: q.fam, gen: !!q.gen, f: pg.f, i: pg.i, p: q.p}; if (z) left.push(Object.assign(rec, {kind: z.kind})); else occ.push(rec); });
+    }
+  } finally { busy(""); }
+  const by = new Map();
+  occ.forEach(q => { let F = by.get(q.k); if (!F) by.set(q.k, F = {k: q.k, pfx: q.pfx, fam: q.fam, gen: q.gen, n: 0, pages: {}, at: []}); F.n++; const pn = pageName({file: q.f.id, page: q.i}); F.pages[pn] = (F.pages[pn] || 0) + 1; F.at.push({f: q.f, i: q.i, p: q.p}); });
+  const fams = [...by.values()].filter(F => !F.gen || F.n >= 3).sort((a, b) => a.pfx.localeCompare(b.pfx) || a.k.localeCompare(b.k, undefined, {numeric: true})), kept = new Set(fams.map(F => F.k));
+  return {fams, left: left.filter(q => !q.gen || kept.has(q.k)), drop, nSched, pages: pages.length};
+}
+function labelsCount(pick, extra){   // the ticked labels (and any ticked back from a legend / schedule / notes / title block) -> count markers, one condition a label
+  const by = new Map(); (pick || []).forEach(F => by.set(F.k, {k: F.k, at: F.at.slice()}));
+  (extra || []).forEach(z => { let e = by.get(z.k); if (!e) by.set(z.k, e = {k: z.k, at: []}); e.at.push({f: z.f, i: z.i, p: z.p}); });
+  const counts = {}, added = {};
+  mutate(() => { by.forEach(({k, at}) => {
+    const c = condByName(k, "count"); if (!c.sym) { const fm = tagKind(k); c.sym = fm === "Doors" ? "square" : fm === "Windows" ? "diamond" : "circle"; c.cap = "seq"; }   // (no BOQ / rate item linked)
+    const pg = new Map(); at.forEach(a => { const key = keyOf(a.f.id, a.i); if (!pg.has(key)) pg.set(key, {f: a.f, i: a.i, L: []}); pg.get(key).L.push(a.p); });
+    let n = 0, ad = 0; pg.forEach(q => { const A = aiCountItem(c, q.f.id, q.i); q.L.forEach(p => { n++; if (!A.has(p)) { A.it.pts.push(p); ad++; } }); A.done(); });
+    counts[k] = n; added[k] = ad; }); }, "Count tags: " + by.size + " label" + (by.size === 1 ? "" : "s"));
+  refresh();
+  return {counts, added};
+}
+async function labelsDialog(){
+  if (!P.proj || !S.page) return toast("Open a drawing first", 2500);
+  const nPdf = P.proj.files.length;
+  const o = await ask("Count tags — the tag-like labels written on the drawings", `<p>Every short label written on the drawing that looks like a tag — <b>D1</b>, <b>W2</b>, <b>C3</b>, <b>FD-1</b>, <b>SW</b>, or any short word written 3 times or more — is listed with its count and pages, by its letters. You tick the ones to count: each becomes a count condition of its name, with a marker on each label, flagged <b>AI</b> until checked.</p>
+    <div class="grid" style="margin-top:8px"><div class="fg"><label>Where</label><select id="lbWhere"><option value="page">This page</option><option value="pdf">Every page of this PDF</option>${nPdf > 1 ? `<option value="all">Every PDF of the project (${nPdf})</option>` : ""}</select></div>
+    <div class="fg"><label title="Tag prefixes of your own, besides the door / window / ventilator ones (D, DR, FD, W, KW, SW, V…) — kept in this browser">Your own prefixes</label><input type="text" id="lbPfx" value="${esc(tagPfxUser().join(", "))}" placeholder="e.g. EF, FCU, SP"></div>
+    <div class="fg w2"><label><input type="checkbox" id="lbZone" style="width:auto"${zoneSkipOn() ? " checked" : ""}> Skip legends, schedules, notes and the title block</label></div></div>
+    <p class="small" style="margin-top:6px">Dimensions, room names, levels and grid bubbles are left out. No BOQ / rate item is linked — link one yourself from the condition.</p>`, "Scan",
+    () => ({where: $("lbWhere").value, pfx: $("lbPfx").value, zone: $("lbZone").checked}), "lbWhere");
+  if (!o) return;
+  tagPfxUser(o.pfx); if (o.zone !== zoneSkipOn()) zoneSkipOn(o.zone);
+  let R; try { R = await labelsScan(o.where, {zones: o.zone}); } catch (e) { return toast("Count tags: " + (e.message || e), 5000); }
+  if (!R.fams.length && !R.left.length) return toast("No tag-like labels found" + (o.where === "page" ? " on this page" : "") + (R.nSched ? " (" + R.nSched + " in schedule tables, left out)" : "") + " — a scanned drawing needs OCR first: Pages → tick → OCR", 5500);
+  const groups = []; R.fams.forEach((F, n) => { F.n0 = n; let g = groups.find(x => x.pfx === F.pfx); if (!g) groups.push(g = {pfx: F.pfx, fam: F.fam, L: []}); g.L.push(F); });
+  const d = R.drop, pl = (n, w) => n + " " + w + (n === 1 ? "" : "s"), dropT = [d.dim && pl(d.dim, "dimension"), d.room && pl(d.room, "room name"), d.level && pl(d.level, "level"), d.grid && pl(d.grid, "grid bubble"), d.sheet && pl(d.sheet, "sheet reference")].filter(Boolean).join(" · ");
+  const nLeft = R.left.length + R.nSched, leftT = [zoneSay(R.left), R.nSched ? R.nSched + " in schedule tables (marks with their sizes)" : ""].filter(Boolean).join(" · ");
+  const pagesT = F => Object.entries(F.pages).map(([p, n]) => p + (n > 1 ? " ×" + n : "")).join(" · ");
+  const body = `<p>${R.fams.length} label${R.fams.length === 1 ? "" : "s"} found, written ${R.fams.reduce((a, F) => a + F.n, 0)} times in all. Tick the ones to count.</p>
+    ${nLeft ? `<p class="small" id="lbZn" style="margin-top:4px;color:#8a5a00;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span><b>${nLeft} left out</b> — ${esc(leftT)}</span>${R.left.length ? '<button class="btn sm" data-lbz="1">Show them</button>' : ""}</p>` : ""}
+    ${dropT ? `<p class="small" id="lbDrop" style="margin-top:2px">Not labels: ${esc(dropT)}.</p>` : ""}
+    <div class="lbList" style="max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 6px;margin-top:8px">${groups.map((g, gi) => `<div style="margin-bottom:6px"><label class="pk" style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="checkbox" data-lbg="${gi}"> ${esc(g.pfx)}* <span class="small" style="font-weight:400">${esc(g.fam)} · ${g.L.length} label${g.L.length > 1 ? "s" : ""}</span></label>
+      ${g.L.map(F => `<label class="pk" style="display:flex;gap:8px;align-items:baseline;margin-left:18px"><input type="checkbox" data-lbk="${F.n0}" data-g="${gi}"> <b style="min-width:52px">${esc(F.k)}</b> <span>${F.n} Nos</span> <span class="small" style="flex:1">${esc(pagesT(F))}</span></label>`).join("")}</div>`).join("")}
+      ${R.left.length ? `<div class="lbZl" hidden style="border-top:1px dashed var(--line);padding-top:4px;margin-top:4px"><div class="small">Left out — tick any that is a real label on the plan: it is counted into its label's condition too.</div>${R.left.slice(0, 400).map((z, n) => `<label class="pk" style="display:block"><input type="checkbox" data-lbx="${n}"> <b>${esc(z.k)}</b> <span class="small">— ${esc(pageName({file: z.f.id, page: z.i}))}, in ${esc(ZONE_NAME[z.kind])}</span></label>`).join("")}</div>` : ""}</div>
+    <p class="small" style="margin-top:6px">The markers are flagged <b>AI</b> until checked. No BOQ / rate item is linked.</p>`;
+  const pr = ask("Count tags — found", body, "Count ticked", () => { const pick = [...document.querySelectorAll("#dlgB [data-lbk]:checked")].map(x => R.fams[+x.dataset.lbk]), extra = [...document.querySelectorAll("#dlgB [data-lbx]:checked")].map(x => R.left[+x.dataset.lbx]); return pick.length || extra.length ? {pick, extra} : "Tick the labels to count"; });
+  const B = $("dlgB"), upd = () => { const k = B.querySelectorAll("[data-lbk]:checked").length, x = B.querySelectorAll("[data-lbx]:checked").length; if ($("dlgOk")) $("dlgOk").textContent = k || x ? "Count " + (k ? k + " label" + (k === 1 ? "" : "s") : "") + (x ? (k ? " + " : "") + x + " left out" : "") : "Count ticked"; };
+  B.querySelector(".lbList").addEventListener("change", e => { const g = e.target.dataset.lbg; if (g != null) B.querySelectorAll(`[data-lbk][data-g="${g}"]`).forEach(x => { x.checked = e.target.checked; }); upd(); });   // (on this list, not the dialog's body)
+  const zb = B.querySelector("[data-lbz]"); if (zb) zb.onclick = () => { const z = B.querySelector(".lbZl"); z.hidden = !z.hidden; zb.textContent = z.hidden ? "Show them" : "Hide them"; if (!z.hidden) z.scrollIntoView({block: "nearest"}); };
+  const v = await pr; if (!v) return;
+  const r = labelsCount(v.pick, v.extra), got = Object.entries(r.counts);
+  toast("Counted " + got.map(([k, n]) => k + " " + n).join(", ") + " — markers flagged AI until checked" + (nLeft && !v.extra.length ? " · " + nLeft + " left out" : ""), 5000);
+  return r;
 }
 
 /* ------------------------------------------------------------------ find text on the drawings */
@@ -7642,21 +8166,35 @@ async function findText(q){
   box.onclick = async e => {
     if (e.target.closest("[data-exact],[data-sel],[data-selall],[data-selw]")) { e.stopPropagation(); return; }
     const ca = e.target.closest("[data-cntall],[data-cnt1]");
-    if (ca) { e.stopPropagation(); return countTextHits(q, ca.dataset.cntall ? (sel.size ? hits.filter((_, n) => sel.has(n)) : hits) : [hits[+ca.dataset.cnt1]]); }
+    if (ca) { e.stopPropagation(); return countTextHits(q, ca.dataset.cntall ? (sel.size ? hits.filter((_, n) => sel.has(n)) : hits) : [hits[+ca.dataset.cnt1]], {zones: !!ca.dataset.cntall && !sel.size}); }   // (hits ticked one by one: counted as ticked)
     const r = e.target.closest("[data-hit]"); if (!r) return; const h = hits[+r.dataset.hit];
     if (h.f.id !== S.fileId || h.i !== S.pageNo) await gotoPage(h.f.id, h.i);
     const s2 = Math.max(S.view.s, 2.5), st = stage(); S.view = {s: s2, tx: st.clientWidth / 2 - h.t.x * s2, ty: st.clientHeight / 2 - h.t.y * s2}; applyView(); renderHi();
     S.flash = {key: S.key, p: [h.t.x, h.t.y], until: Date.now() + 2500}; draw(); setTimeout(draw, 2600); };
 }
 
-async function countTextHits(q, hits){   // text found on the drawings -> count markers (one count condition, per page)
-  const ex = P.proj.conds.filter(x => x.type === "count");
-  const v = await ask("Count “" + q + "”", `<p>${hits.length} marker${hits.length > 1 ? "s go" : " goes"} on the found text, page by page.</p>
+async function countTextHits(q, hits, o){   // text found on the drawings -> count markers (one count condition, per page); o.zones (Count all / selected): the hits in a legend, schedule, notes or title block are listed apart, left out unless ticked back
+  const ex = P.proj.conds.filter(x => x.type === "count"), zh = [], on0 = zoneSkipOn();
+  if (o && o.zones) for (const h of hits) { const s = String(h.t.s || ""), i = Math.max(0, s.toLowerCase().indexOf(String(q).toLowerCase())), w = h.t.w || s.length * (h.t.h || 6) * 0.55;
+    const z = zoneAt(await pageZones(keyOf(h.f.id, h.i)), tagAt(h.t, s.length ? w * (i + String(q).length / 2) / s.length : 0, (h.t.h || 6) / 2)); if (z) zh.push({h, kind: z.kind}); }   // where the word itself is written
+  const zSet = new Set(zh.map(z => z.h)), lead = k => `${k} marker${k === 1 ? " goes" : "s go"} on the found text, page by page.`;
+  const pr = ask("Count “" + q + "”", `<p id="ctLead">${lead(hits.length - (on0 ? zh.length : 0))}</p>
+    ${zh.length ? `<div style="margin-top:6px"><label class="pk"><input type="checkbox" id="ctZ"${on0 ? " checked" : ""}> Skip the ${zh.length} in legends, schedules, notes and the title block</label>
+      <p class="small" style="margin-top:2px;color:#8a5a00">${esc(zoneSay(zh))} — <a href="#" id="ctZs">show them</a></p>
+      <div id="ctZl" hidden style="max-height:150px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 6px;margin-top:4px">${zh.map((z, n) => `<label class="pk" style="display:block"><input type="checkbox" data-ctz="${n}"${on0 ? "" : " checked"}> ${esc(String(z.h.t.s).trim().slice(0, 50))} <span class="small">— ${esc(z.h.f.name.replace(/\.pdf$/i, ""))} p.${z.h.i}, in ${esc(ZONE_NAME[z.kind])}</span></label>`).join("")}</div></div>` : ""}
     <div class="grid" style="margin-top:8px"><div class="fg w2"><label>Count into</label><select id="ctC"><option value="">+ New count condition “${esc(q.toUpperCase())}”</option>${ex.map(c => `<option value="${esc(c.id)}"${c.name.trim().toUpperCase() === q.trim().toUpperCase() ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
     <div class="fg"><label>Symbol (new condition)</label><select id="ctS">${Object.entries(SYMS).map(([k2, v2]) => `<option value="${k2}"${k2 === "check" ? " selected" : ""}>${v2}</option>`).join("")}</select></div>
     <div class="fg"><label>Caption (new condition)</label><select id="ctP"><option value="seq">Number</option><option value="name">Name</option><option value="none">None</option></select></div></div>`, "Count",
-    () => ({c: $("ctC").value, sym: $("ctS").value, cap: $("ctP").value}));
+    () => ({c: $("ctC").value, sym: $("ctS").value, cap: $("ctP").value, zon: $("ctZ") ? $("ctZ").checked : on0, zt: [...document.querySelectorAll("#dlgB [data-ctz]")].filter(x => x.checked).map(x => +x.dataset.ctz)}));
+  if (zh.length) { const B = $("dlgB"), upd = () => { const k = hits.length - zh.length + B.querySelectorAll("[data-ctz]:checked").length; $("ctLead").textContent = lead(k); };
+    $("ctZ").onchange = () => { B.querySelectorAll("[data-ctz]").forEach(x => { x.checked = !$("ctZ").checked; }); upd(); };
+    $("ctZl").onchange = upd; $("ctZs").onclick = e => { e.preventDefault(); const l = $("ctZl"); l.hidden = !l.hidden; e.target.textContent = l.hidden ? "show them" : "hide them"; }; }
+  const v = await pr;
   if (!v) return;
+  if (zh.length && v.zon !== on0) zoneSkipOn(v.zon);
+  const nAll = hits.length; hits = hits.filter(h => !zSet.has(h)).concat(zh.filter((z, n) => v.zt.includes(n)).map(z => z.h));
+  const nLeft = nAll - hits.length;
+  if (!hits.length) { $("findRes").classList.remove("on"); return toast("Nothing counted — the " + nLeft + " found are in a legend, schedule, notes or title block (tick them back to count them)", 4500); }
   let added = 0;
   mutate(() => {
     let c = v.c ? cond(v.c) : P.proj.conds.find(x => x.type === "count" && x.name.trim().toUpperCase() === q.trim().toUpperCase()) || null;   // (a new "D2" count, never the last one used; an existing "D2" is added to)
@@ -7667,7 +8205,7 @@ async function countTextHits(q, hits){   // text found on the drawings -> count 
     S.cond = c.id;
   });
   $("findRes").classList.remove("on");
-  toast(added + " counted" + (added < hits.length ? " (" + (hits.length - added) + " already had a marker)" : ""), 4000);
+  toast(added + " counted" + (added < hits.length ? " (" + (hits.length - added) + " already had a marker)" : "") + (nLeft ? " · " + nLeft + " left out — in a legend, schedule, notes or title block" : ""), 4000);
 }
 
 /* ------------------------------------------------------------------ markups: notes, clouds, arrows, highlights (no quantity) */
@@ -8592,6 +9130,7 @@ function colorPop(anchor, c){   // an area's has two parts: its line (outline) a
 
 /* ------------------------------------------------------------------ dialogs */
 function ask(title, body, okLabel, read, focusId){
+  cmdPopClose(); { const ci = $("cmdLine"); if (ci && document.activeElement === ci) ci.blur(); }   // the command line's list never stays over a window, its line never keeps the keys under it
   if (ask.cur) ask.cur(null);   // a dialog opened over another: the one underneath is cancelled, never left listening for Enter
   return new Promise(res => {
     $("dlgT").textContent = title; $("dlgB").innerHTML = body + '<div class="err" id="dlgErr"></div>';
@@ -8857,6 +9396,13 @@ document.addEventListener("change", e => {   // dialog: preset and type change
   }
   if (e.target.id === "cType") $("cUnit").innerHTML = UNITS[e.target.value].map(u => `<option value="${u}">${uL(u)}</option>`).join("");
 });
+/* the warning bar's Verify: the page whose scale is not checked (this one first), then measure a dimension you know, as the scale window's Verify */
+async function wbVerify(){
+  if (!P.proj) return; const sc = P.proj.scales || {}, un = Object.keys(sc).filter(k => sc[k] && !sc[k].verified);
+  const k = un.includes(S.key) ? S.key : un[0]; if (!k) { scaleDialog(); return; }
+  if (k !== S.key) { const i = k.lastIndexOf(":"); await gotoPage(k.slice(0, i), +k.slice(i + 1)); if (S.key !== k) return; }
+  S.verify = true; setTool("measure"); toast("Verify the scale: measure a dimension you know, then press Enter", 4000);
+}
 async function scaleDialog(){
   if (!S.page) return;
   const key0 = S.key; let pv = []; try { pv = await pdfScalesOn(S.fileId, S.pageNo, S.base); } catch (e) {}
@@ -8876,6 +9422,8 @@ async function scaleDialog(){
     <p style="margin-top:12px"><b>Viewports</b> <span class="small">— parts of this sheet drawn at another scale (enlarged details, sections). Measurements inside one use its scale.</span></p>
     ${((P.proj.viewports || {})[S.key] || []).map(v => `<div class="cand"><b>${esc(v.name)}</b><span class="small">${v.ptPerFt ? esc(v.text || "1 ft = " + v.ptPerFt.toFixed(3) + " pt") : "scale not set"}</span><span style="flex:1"></span><button class="btn sm" data-vpcal="${esc(v.id)}">Calibrate</button><button class="btn sm dng" data-vpdel="${esc(v.id)}">Delete</button></div>`).join("") || '<p class="small">None on this page.</p>'}`;
   $("dlgT").textContent = "Page scale"; $("dlgB").innerHTML = body;
+  $("dlgB").insertAdjacentHTML("afterbegin", `<div class="sunits"><b>Units</b><span class="seg"><button class="btn sm tg2${isM() ? "" : " on"}" type="button" data-units="ft">ft · Sft · cft</button><button class="btn sm tg2${isM() ? " on" : ""}" type="button" data-units="m">m · m² · m³</button></span><span class="small">every figure in the project — kept in feet underneath</span></div>`);
+  $("dlgB").querySelectorAll("[data-units]").forEach(b => b.onclick = () => { setUnits(b.dataset.units); $("dlgB").querySelectorAll("[data-units]").forEach(x => x.classList.toggle("on", x === b)); });
   $("dlgF").innerHTML = `<button class="btn" id="dlgCancel">Close</button><button class="btn" id="dlgVp">+ Viewport…</button>${sc ? '<button class="btn" id="dlgAll">Copy scale to…</button><button class="btn" id="dlgVer">Verify…</button>' : ""}${sc ? '<button class="btn" id="dlgChk" title="Compare the scale with the room sizes written on the drawing">Check vs room sizes</button>' : ""}<button class="btn pri" id="dlgCal">Calibrate…</button>`;
   $("dlgBack").classList.add("on");
   const close = () => $("dlgBack").classList.remove("on");
@@ -8976,7 +9524,7 @@ function exportSegmentsCsv(){
 function loadExcel(){ return window.ExcelJS ? Promise.resolve(window.ExcelJS) : new Promise((ok, bad) => { const s = document.createElement("script"); s.src = EXCELJS; s.onload = () => ok(window.ExcelJS); s.onerror = () => bad(new Error("Excel library could not be loaded (offline?) — use CSV")); document.head.appendChild(s); }); }
 function saveBlob(blob, name){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
 const fileBase = () => (P.proj.name || "takeoff").replace(/[^A-Za-z0-9]+/g, "_") + "_" + today();
-function rowDesc(x){ const {r, it, i} = x, c = cond(it.cond); return (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") + " " + uLenT(Math.abs(r.rise)) : "") + (r.F != null ? " × slope " + pitchIn(pitchOf(it, c)) + " (√(1 + p²) = " + r.F.toFixed(4) + ")" : "") + (r.below ? " (≤ " + f2(+c.dedMin || 0) + " — not deducted)" : "") + (r.bad ? " — ⚠ OUTLINE CROSSES ITSELF: its area by coordinates is not the area drawn, left out of the total until the points are fixed" : r.how === "poly" ? " (plan area, " + r.sides + "-sided outline — area in the L column)" : r.how === "circle" ? " (circle dia " + uLenT(r.D) + (r.A != null ? ", π/4 × D² — area in the L column)" : ", π × D)") : ""); }
+function rowDesc(x){ const {r, it, i} = x, c = cond(it.cond); return (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") + " " + uLenT(Math.abs(r.rise)) : "") + (r.F != null ? " × slope " + pitchIn(pitchOf(it, c)) + " (√(1 + p²) = " + r.F.toFixed(4) + ")" : "") + (r.T != null ? " × " + r.T + " floors (" + ((repFloor(it) || {}).name || "typical floor") + ")" : "") + (r.below ? " (≤ " + f2(+c.dedMin || 0) + " — not deducted)" : "") + (r.bad ? " — ⚠ OUTLINE CROSSES ITSELF: its area by coordinates is not the area drawn, left out of the total until the points are fixed" : r.how === "poly" ? " (plan area, " + r.sides + "-sided outline — area in the L column)" : r.how === "circle" ? " (circle dia " + uLenT(r.D) + (r.A != null ? ", π/4 × D² — area in the L column)" : ", π × D)") : ""); }
 async function exportExcel(){
   busy("Building Excel…");
   try {
@@ -8989,7 +9537,7 @@ async function exportExcel(){
     ws.mergeCells("A2:I2"); ws.getCell("A2").value = "PDF takeoff · " + dmy(today()) + (isM() ? " · metres (m, m², m³)" : " · decimal feet") + " · Qty = Nos × L × W × H (blank = not used) · deductions as negative rows";
     ws.getCell("A2").font = {size: 9, color: {argb: "FF52514E"}};
     ws.mergeCells("A3:I3"); ws.getCell("A3").value = "Blue = measured / input · green = formula · grey = totals · yellow = check (see Assumptions)"; ws.getCell("A3").font = {size: 9, color: {argb: "FF52514E"}};
-    const SR = sheetRows(), anyF = SR.some(g => g.rows.some(x => x.r.F != null));   // a slope: its factor in column L, inside the row's PRODUCT
+    const SR = sheetRows(), anyF = SR.some(g => g.rows.some(x => x.r.F != null)), RNx = repNotes();   // a slope: its factor in column L, inside the row's PRODUCT
     if (anyF) { ws.getColumn(12).width = 10; ws.getCell("A2").value += " · sloped rows × slope √(1 + p²) in column L"; }
     /* a wall measured in ft whose condition has a height or thickness (its Properties): W = its thickness, H = its height on every row,
        its Qty still its length (Nos × L), and its wall area (Nos × L × H × faces) and volume (Nos × L × W × H) in two columns of their
@@ -8997,13 +9545,16 @@ async function exportExcel(){
     const wallWH = c => c.type === "linear" && c.unit === "ft" && (+c.h > 0 || +c.t > 0), anyW = SR.some(g => wallWH(g.c)), cA = anyF ? 13 : 12, cV = cA + 1;
     if (anyW) { ws.getColumn(cA).width = 14; ws.getColumn(cV).width = 14;
       ws.getCell("A2").value += " · a wall in " + uL("ft") + ": W its thickness, H its height (its Properties), Qty its length; wall area and volume in columns " + xlLetter(cA) + "–" + xlLetter(cV); }
+    const anyT = SR.some(g => g.rows.some(x => x.r.T != null)), cT = anyW ? cV + 1 : cA, LT = xlLetter(cT);   // a typical floor folder's × N: its own input column, inside the row's PRODUCT
+    if (anyT) { ws.getColumn(cT).width = 10; ws.getCell("A2").value += " · a typical floor folder's × N floors in column " + LT; }
     const hr = ws.getRow(4); hr.values = ["S.No", "Description", "Drawing / page", "Nos", "L (" + uL("ft") + ") / Area", "W (" + uL("ft") + ")", "H (" + uL("ft") + ")", "Qty", "Unit", "Location", "QA"].concat(anyF ? ["Slope ×"] : []);
     if (anyW) { if (!anyF) hr.getCell(12).value = ""; hr.getCell(cA).value = "Wall area (" + uL("Sft") + ")"; hr.getCell(cV).value = "Volume (" + uL("cft") + ")"; }
+    if (anyT) { for (let n = 12; n < cT; n++) if (hr.getCell(n).value == null) hr.getCell(n).value = ""; hr.getCell(cT).value = "Floors ×"; }
     hr.font = {bold: true, color: {argb: "FFFFFFFF"}}; hr.eachCell(c => { c.fill = HEAD; });
     let row = 5, sn = 0; const totals = [];
     for (const g of SR) {
       const ww = wallWH(g.c), faces = +g.c.faces || 1;
-      const head = ws.getRow(row); head.values = ["", (g.c.boq ? g.c.boq + " — " : "") + g.c.name + " (" + uL(g.c.unit) + ")" + (ww ? " — " + [+g.c.h > 0 ? "H " + uLenT(+g.c.h) : "", +g.c.t > 0 ? "T " + uLenT(+g.c.t) : "", faces > 1 ? faces + " faces" : ""].filter(Boolean).join(", ") : g.c.type === "linear" && g.c.unit !== "ft" ? " — H " + uLenT(+g.c.h) + (g.c.t ? ", T " + uLenT(+g.c.t) : "") + ((+g.c.faces || 1) > 1 ? ", " + g.c.faces + " faces" : "") : g.c.unit === "cft" ? " — T " + uLenT(+g.c.t) : "")];
+      const head = ws.getRow(row); head.values = ["", (g.c.boq ? g.c.boq + " — " : "") + g.c.name + " (" + uL(g.c.unit) + ")" + (ww ? " — " + [+g.c.h > 0 ? "H " + uLenT(+g.c.h) : "", +g.c.t > 0 ? "T " + uLenT(+g.c.t) : "", faces > 1 ? faces + " faces" : ""].filter(Boolean).join(", ") : g.c.type === "linear" && g.c.unit !== "ft" ? " — H " + uLenT(+g.c.h) + (g.c.t ? ", T " + uLenT(+g.c.t) : "") + ((+g.c.faces || 1) > 1 ? ", " + g.c.faces + " faces" : "") : g.c.unit === "cft" ? " — T " + uLenT(+g.c.t) : "") + (RNx.get(g.c.id) ? " — incl. typical " + RNx.get(g.c.id) : "")];
       head.font = {bold: true}; for (let n = 1; n <= 9; n++) head.getCell(n).fill = GREY;
       const first = ++row;
       g.rows.forEach(x => {
@@ -9020,16 +9571,17 @@ async function exportExcel(){
           if (v != null) { cell.fill = BLUE; cell.numFmt = j === 0 ? "0.###" : "0.000"; cell.protection = {locked: false}; }
         });
         if (r.F != null) { const fc = rr.getCell(12); fc.value = r.F; fc.fill = BLUE; fc.numFmt = "0.0000"; fc.protection = {locked: false}; }   // √(1 + p²) as an input cell, live in the PRODUCT
-        const q = rr.getCell(8), cols = ww ? `D${row}:E${row}` : `D${row}:G${row}`;   // (a wall in ft: its Qty its length — W and H not in it)
-        q.value = r.below || r.bad ? {formula: "0", result: 0} : {formula: (r.sign < 0 ? "-" : "") + (r.F != null ? `PRODUCT(${cols},L${row})` : `PRODUCT(${cols})`), result: uV(r.qty, r.unit)};
+        if (r.T != null) { const tc = rr.getCell(cT); tc.value = r.T; tc.fill = BLUE; tc.numFmt = "0"; tc.protection = {locked: false}; }   // × N floors as an input cell, live in the PRODUCT
+        const q = rr.getCell(8), cols = ww ? `D${row}:E${row}` : `D${row}:G${row}`, tT = r.T != null ? "*" + LT + row : "";   // (a wall in ft: its Qty its length — W and H not in it)
+        q.value = r.below || r.bad ? {formula: "0", result: 0} : {formula: (r.sign < 0 ? "-" : "") + "PRODUCT(" + [cols].concat(r.F != null ? ["L" + row] : [], r.T != null ? [LT + row] : []).join(",") + ")", result: uV(r.qty, r.unit)};
         q.fill = r.below || r.bad ? YELLOW : GREEN; q.numFmt = qFmt(r.unit);
         if (ww) {   // its wall area and volume, as its Properties work them out (on plan: no slope)
-          const n0 = r.sign * (r.nos || 1) * (uX(r.L, "ft") || 0), neg = r.sign < 0 ? "-" : "";
-          if (H != null) { const c2 = rr.getCell(cA); c2.value = {formula: `${neg}D${row}*E${row}*G${row}` + (faces > 1 ? "*" + faces : ""), result: n0 * uX(H, "ft") * faces}; c2.fill = GREEN; c2.numFmt = qFmt("Sft"); }
-          if (H != null && W != null) { const c3 = rr.getCell(cV); c3.value = {formula: `${neg}D${row}*E${row}*F${row}*G${row}`, result: n0 * uX(W, "ft") * uX(H, "ft")}; c3.fill = GREEN; c3.numFmt = qFmt("cft"); }
+          const n0 = r.sign * (r.nos || 1) * (uX(r.L, "ft") || 0) * (r.T || 1), neg = r.sign < 0 ? "-" : "";   // (× N floors of a typical floor folder too)
+          if (H != null) { const c2 = rr.getCell(cA); c2.value = {formula: `${neg}D${row}*E${row}*G${row}` + (faces > 1 ? "*" + faces : "") + tT, result: n0 * uX(H, "ft") * faces}; c2.fill = GREEN; c2.numFmt = qFmt("Sft"); }
+          if (H != null && W != null) { const c3 = rr.getCell(cV); c3.value = {formula: `${neg}D${row}*E${row}*F${row}*G${row}` + tT, result: n0 * uX(W, "ft") * uX(H, "ft")}; c3.fill = GREEN; c3.numFmt = qFmt("cft"); }
         }
         rr.getCell(9).value = uL(r.unit);
-        if (i === 0) { rr.getCell(10).value = locText(locOf(it)); rr.getCell(11).value = QA_NAMES[it.qa || ""] + (it.qa === "checked" ? " — " + it.qaBy + ", " + dmy(it.qaAt) : "") + (it.ai && it.qa !== "checked" ? " · AI-generated" : "") + (it.copied && it.qa !== "checked" ? " · copied, not checked" : "") + (verOf(it) ? " · " + VER_NAMES[verOf(it)] : "");
+        if (i === 0) { rr.getCell(10).value = locTextN(it); rr.getCell(11).value = QA_NAMES[it.qa || ""] + (it.qa === "checked" ? " — " + it.qaBy + ", " + dmy(it.qaAt) : "") + (it.ai && it.qa !== "checked" ? " · AI-generated" : "") + (it.copied && it.qa !== "checked" ? " · copied, not checked" : "") + (verOf(it) ? " · " + VER_NAMES[verOf(it)] : "");
           if (it.qa !== "checked") rr.getCell(11).fill = YELLOW; }
         if (r.sign < 0) rr.font = {color: {argb: "FFB32D2D"}};
         row++;
@@ -9071,8 +9623,28 @@ async function exportExcel(){
     const lc = wb.addWorksheet("By location");
     lc.columns = [{header: "Building / floor", width: 26}, {header: "BOQ code", width: 13}, {header: "Item", width: 46}, {header: "Qty", width: 13}, {header: "Unit", width: 8}, {header: "Rate PKR", width: 13}, {header: "Amount PKR", width: 15}];
     lc.getRow(1).font = {bold: true, color: {argb: "FFFFFFFF"}}; lc.getRow(1).eachCell(c2 => { c2.fill = HEAD; });
-    floorGroups().forEach(g => billLines(g.only).forEach(l => { const r = lc.addRow([g.name, l.boq || "", (l.kind === "asm" ? "   " : "") + l.name, +uV(l.qty, l.unit).toFixed(isM() ? 6 : 3), uL(l.unit), uX(l.rate, l.unit, 1) || 0, {formula: `D${lc.rowCount + 1}*F${lc.rowCount + 1}`, result: l.qty * (l.rate || 0)}]);
-      r.getCell(4).numFmt = "#,##0.000"; r.getCell(6).numFmt = "#,##0.00"; r.getCell(7).numFmt = "#,##0.00"; }));
+    floorGroups().forEach(g => { const gn = g.name + (x => x ? " " + x : "")(flGrpRep(g.only)); billLines(g.only).forEach(l => { const r = lc.addRow([gn, l.boq || "", (l.kind === "asm" ? "   " : "") + l.name, +uV(l.qty, l.unit).toFixed(isM() ? 6 : 3), uL(l.unit), uX(l.rate, l.unit, 1) || 0, {formula: `D${lc.rowCount + 1}*F${lc.rowCount + 1}`, result: l.qty * (l.rate || 0)}]);
+      r.getCell(4).numFmt = "#,##0.000"; r.getCell(6).numFmt = "#,##0.00"; r.getCell(7).numFmt = "#,##0.00"; }); });
+    { const F = billFloorCols();   // one line per item with floors as columns (as the Bill's "floors as columns"): the Total a live SUM over its floors
+      if (F.rows.length) {
+        const fc = wb.addWorksheet("By floor (columns)", {views: [{state: "frozen", ySplit: 1}], pageSetup: {paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0}});
+        const nC = F.cols.length, c0 = 4, cT = c0 + nC, X = xlLetter;
+        fc.columns = [{width: 6}, {width: 13}, {width: 46}].concat(F.cols.map(c => ({width: Math.max(12, Math.min(28, (c.name + (c.rep ? " " + c.rep : "")).length + 3))})), [{width: 14}, {width: 8}, {width: 13}, {width: 15}]);
+        const hr = fc.getRow(1); hr.values = ["S.No", "BOQ code", "Item"].concat(F.cols.map(c => c.name + (c.rep ? " " + c.rep : "")), ["Total", "Unit", "Rate PKR", "Amount PKR"]);
+        hr.font = {bold: true, color: {argb: "FFFFFFFF"}}; hr.alignment = {wrapText: true, vertical: "middle"}; hr.eachCell(c2 => { c2.fill = HEAD; });
+        let sn = 0;
+        F.rows.forEach(r => { const n = fc.rowCount + 1, rr = fc.getRow(n), U = r.unit, qs = r.q.map(v => +uV(v, U).toFixed(9));
+          rr.getCell(1).value = r.l.kind === "cond" ? ++sn : ""; rr.getCell(2).value = r.boq; rr.getCell(3).value = (r.l.kind === "asm" ? "   " : "") + r.name;
+          qs.forEach((v, j) => { const cl = rr.getCell(c0 + j); cl.value = v; cl.numFmt = qFmt(U); });
+          const tc = rr.getCell(cT); tc.value = {formula: `SUM(${X(c0)}${n}:${X(cT - 1)}${n})`, result: qs.reduce((a, v) => a + v, 0)}; tc.numFmt = qFmt(U); tc.fill = GREEN;
+          rr.getCell(cT + 1).value = uL(U);
+          const rc = rr.getCell(cT + 2); rc.value = uX(r.rate, U, 1) || 0; rc.numFmt = "#,##0.00"; rc.fill = BLUE;
+          const ac = rr.getCell(cT + 3); ac.value = {formula: `${X(cT)}${n}*${X(cT + 2)}${n}`, result: r.tot * r.rate}; ac.numFmt = "#,##0.00"; ac.fill = GREEN;
+          if (r.l.kind === "cond") rr.font = {bold: true}; });
+        const n = fc.rowCount + 1, tr = fc.getRow(n); tr.getCell(3).value = "Total";
+        tr.getCell(cT + 3).value = {formula: n > 2 ? `SUM(${X(cT + 3)}2:${X(cT + 3)}${n - 1})` : "0", result: F.amt}; tr.getCell(cT + 3).numFmt = "#,##0.00"; tr.font = {bold: true}; for (let j = 1; j <= cT + 3; j++) tr.getCell(j).fill = GREY;
+        fc.addRow([]); fc.addRow(["", "", "One line per item: each floor's own copy of a condition is added into its item; a typical floor (× N in its header) is counted N times in its column. Total = SUM of the floor columns" + (F.cols.some(c => c.adj) ? " and of “Formula on the whole” (an item whose formula is not a plain sum, e.g. a ceil, worked out on the whole bill less its floors added)" : "") + " — the Bill sheet's quantity."]);
+      } }
     if ((P.proj.openings || []).length) {
       const os = wb.addWorksheet("Openings");
       os.columns = [{header: "Mark", width: 10}, {header: "Type", width: 10}, {header: "Width " + uL("ft"), width: 11}, {header: "Height " + uL("ft"), width: 11}, {header: "Area " + uL("Sft"), width: 11}, {header: "Placed", width: 9}];
@@ -9138,7 +9710,8 @@ function exportCsv(){
   const rows = [["S.No", "Condition", "Description", "Drawing / page", "Nos", "L (" + uL("ft") + ") / Area (" + uL("Sft") + ")", "W (" + uL("ft") + ")", "H (" + uL("ft") + ")", "Qty", "Unit", "BOQ code", "Location", "QA"]];
   let sn = 0; const SR = sheetRows(), anyF = SR.some(g => g.rows.some(x => x.r.F != null)); if (anyF) rows[0].push("Slope ×");   // a slope's factor: its own last column
   const anyV = P.proj.items.some(i => verOf(i)); if (anyV) rows[0].push("Verification");   // how far each outline is proved (a traced / imported takeoff)
-  SR.forEach(g => { g.rows.forEach(x => { const r = x.r; rows.push([x.i === 0 ? ++sn : "", g.c.name, rowDesc(x), pageName(x.it), r.nos ?? "", r.bad ? "" : r.A != null ? f3(uV(r.A, "Sft")) : r.L == null ? "" : uLen(r.L), r.bad || r.W == null ? "" : uLen(r.W), r.bad || r.H == null ? "" : uLen(r.H), qCsv(uV(r.qty, r.unit), r.unit), uL(r.unit), g.c.boq || "", x.i === 0 ? locText(locOf(x.it)) : "", x.i === 0 ? QA_NAMES[x.it.qa || ""] + (x.it.ai && x.it.qa !== "checked" ? " · AI" : "") + (x.it.copied && x.it.qa !== "checked" ? " · copied" : "") : ""].concat(anyF ? [r.F != null ? r.F.toFixed(4) : ""] : []).concat(anyV ? [x.i === 0 && verOf(x.it) ? VER_NAMES[verOf(x.it)] : ""] : [])); });
+  const anyT = SR.some(g => g.rows.some(x => x.r.T != null)); if (anyT) rows[0].push("Floors ×");   // a typical floor folder's × N: in the Qty, and its own column
+  SR.forEach(g => { g.rows.forEach(x => { const r = x.r; rows.push([x.i === 0 ? ++sn : "", g.c.name, rowDesc(x), pageName(x.it), r.nos ?? "", r.bad ? "" : r.A != null ? f3(uV(r.A, "Sft")) : r.L == null ? "" : uLen(r.L), r.bad || r.W == null ? "" : uLen(r.W), r.bad || r.H == null ? "" : uLen(r.H), qCsv(uV(r.qty, r.unit), r.unit), uL(r.unit), g.c.boq || "", x.i === 0 ? locTextN(x.it) : "", x.i === 0 ? QA_NAMES[x.it.qa || ""] + (x.it.ai && x.it.qa !== "checked" ? " · AI" : "") + (x.it.copied && x.it.qa !== "checked" ? " · copied" : "") : ""].concat(anyF ? [r.F != null ? r.F.toFixed(4) : ""] : []).concat(anyV ? [x.i === 0 && verOf(x.it) ? VER_NAMES[verOf(x.it)] : ""] : []).concat(anyT ? [r.T != null ? r.T : ""] : [])); });
     rows.push(["", g.c.name, "Total " + g.c.name, "", "", "", "", "", qCsv(uV(g.t.net, g.c.unit), g.c.unit), uL(g.c.unit), g.c.boq || "", "", ""]); });
   const t = rows.map(r => r.map(v => { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(",")).join("\r\n");
   saveBlob(new Blob(["﻿" + t], {type: "text/csv;charset=utf-8"}), fileBase() + "_Measurement.csv");
@@ -9194,7 +9767,7 @@ function pageOverlaySvg0(file, page, sc, W, H, legend){
     const c = cond(it.cond); if (!c) return;
     const k = qScale(it), rows = k ? rowsOf(it, k) : [], q = rows.reduce((a, r) => a + r.qty, 0), col = c.color, ded = it.kind === "ded";
     tot[c.id] = (tot[c.id] || 0) + q; (its[c.id] = its[c.id] || []).push(it);
-    if (c.type === "area" && it.kind === "shape" && k && !crossed(it)) per[c.id] = (per[c.id] || 0) + (+it.nos || 1) * itemPerimFt(it, k);   // (as P in the bill)
+    if (c.type === "area" && it.kind === "shape" && k && !crossed(it)) per[c.id] = (per[c.id] || 0) + (+it.nos || 1) * repOf(it) * itemPerimFt(it, k);   // (as P in the bill)
     if (c.type === "count") { h.push(countSvg(c, it.pts, T, z, -1)); return; }
     if (it.kind === "open") { const a = T(it.pts[0]), b = T(it.pts[1]); h.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#d03b3b" stroke-width="${4 * z * wz}" stroke-linecap="round"/>`); return; }
     h.push(measSvg(it, c, {T, z, lz: o.z > 0 ? z : z * lblPageK(file, page), lps: lblPS() && !(o.z > 0), wz, sp: sc, k, lbl: lblOn, seg: lblOn && S.lbl.seg, small: false, lblOut: LBX}));   // (a plot gives its labels' size on paper)
@@ -10525,9 +11098,9 @@ function unmergeAreas(ids){
 /* workspace: layouts, icon-only toolbar, minimap, full screen (kept per browser) */
 function wsPref(){ let o = null; try { o = JSON.parse(pref("zdTakeoffWs") || "null"); } catch (e) { o = null; } return Object.assign({tb: "full", mini: false}, o && typeof o === "object" ? o : {}); }
 function wsSet(ch){ const o = Object.assign(wsPref(), ch); pref("zdTakeoffWs", JSON.stringify(o)); wsApply(o); }
-function wsApply(o){ o = o || wsPref(); document.body.classList.toggle("tbicons", o.tb === "icons"); const b = $("bMini"); if (b) b.classList.toggle("on", !!o.mini); PANES.forEach(pn => miniUpdate(pn)); }
+function wsApply(o){ o = o || wsPref(); document.body.classList.toggle("tbicons", o.tb === "icons"); const b = $("bMini"); if (b) b.classList.toggle("on", !!o.mini); PANES.forEach(pn => miniUpdate(pn)); ribFitSoon(); }
 function wsLayout(l){
-  if (l === "focus") { S.lHide = true; S.rHide = true; } else { S.lHide = false; S.rHide = l === "pages"; }
+  if (l === "focus") panHide(true, true); else panHide(false, l === "pages");
   setPanels();
   const tab = l === "pages" || l === "check" ? "tPages" : "tCond"; if ($(tab)) $(tab).click();
   if (l === "check" && $("vSheet")) $("vSheet").click();
@@ -10542,7 +11115,7 @@ function wsMenu(x, y){
     {t: "Minimap", on: !!W.mini, fn: () => wsSet({mini: !W.mini})},
     {t: "Full screen", on: !!document.fullscreenElement, fn: fullScreen},
     {t: "Page thumbnails", sub: [["s", "Small"], ["m", "Medium"], ["l", "Large"]].map(([z, t]) => ({t, on: sz === z, fn: () => { S.pgSz = z; pref("zdTakeoffPgSz", z); renderPages(); }}))}, {sep: 1},
-    {t: "Reset panel sizes", fn: () => { S.lw = 260; S.rw = 360; S.lHide = false; S.rHide = false; setPanels(); }},
+    {t: "Reset panel sizes", fn: () => { S.pAuto = true; panHide(false, false); setPanels(); }},
     {t: "All commands…", k: "Ctrl+K", fn: openPalette}], x, y);
 }
 function fullScreen(){ const d = document, el = d.documentElement; if (d.fullscreenElement) { d.exitFullscreen().catch(() => {}); return; } if (!el.requestFullscreen) return toast("Full screen is not available here — press F11", 3000); el.requestFullscreen().catch(() => toast("Full screen is not available here — press F11", 3000)); }
@@ -10560,6 +11133,46 @@ function ribShow(tab){
   document.querySelectorAll("#tools [data-rtab]").forEach(b => { const on = b.dataset.rtab === tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
   document.querySelectorAll("#tools [data-rp]").forEach(pn => { pn.hidden = pn.dataset.rp !== tab; });
   if (tab !== S.ribTab) { S.ribTab = tab; pref("zdTakeoffRibLast", tab); }   // for Settings → General "the tab used last"
+  ribFit();
+}
+/* the ribbon fits itself, as Office's: its row never wraps. When the tab's tools do not fit, its groups fold from the last one
+   backwards, first to small buttons (icon and name on one line, three to a column), then to icons alone (the name stays in the
+   tooltip); My tools folds in runs of three from its end. Fitted again on resize, tab change, the software's zoom, My tools changed */
+function ribFitSoon(){ cancelAnimationFrame(ribFitSoon.t); ribFitSoon.t = requestAnimationFrame(() => ribFit()); }
+function ribFit(){
+  const row = document.querySelector("#tools .rrow"), pn = document.querySelector("#tools .rpanel[data-rp]:not([hidden])");
+  if (!row || !pn) return;
+  const box = pn.dataset.rp === "mine" ? $("mineBox") : null;
+  pn.querySelectorAll(".tool.rsm, .tool.rio").forEach(t => t.classList.remove("rsm", "rio")); pn.querySelectorAll(".rgb.rfold").forEach(x => x.classList.remove("rfold"));
+  if (box) [...box.children].forEach(t => { t.style.gridColumn = t.style.gridRow = ""; });
+  row.classList.remove("rscroll");
+  if (window.innerWidth <= 860 || !row.offsetWidth || !pn.offsetWidth) return;
+  const over = () => pn.scrollWidth > pn.clientWidth + 1;
+  if (document.body.classList.contains("tbicons")) { if (over()) row.classList.add("rscroll"); return; }   // icons only: nothing left to fold; a row still too wide scrolls to its last tools
+  if (!over()) return;   // everything fits as it is
+  const W = el => el.getBoundingClientRect().width, avail = W(pn) - 2;
+  let U, lvl, width;   // the units that fold, their level (0 big, 1 small with the name, 2 icon alone), the row's width at given levels
+  if (box) {
+    const g = box.closest(".rg"), T = [...box.children].filter(t => t.style.display !== "none"); U = [];
+    for (let e = T.length; e > 0; e -= 3) U.unshift(T.slice(Math.max(0, e - 3), e));   // runs of three, counted from the end
+    lvl = L => { box.classList.toggle("rfold", L.some(x => x > 0)); let c = 1;
+      U.forEach((u, i) => { if (!L[i]) u.forEach(t => { t.classList.remove("rsm", "rio"); t.style.gridColumn = String(c++); t.style.gridRow = "1 / span 3"; });
+        else { u.forEach((t, j) => { t.classList.add("rsm"); t.classList.toggle("rio", L[i] > 1); t.style.gridColumn = String(c); t.style.gridRow = String(j + 1); }); c++; } }); };
+    const M = [1, 2, 0].map(l => { lvl(U.map(() => l)); return U.map(u => u.map(W)); }); M.unshift(M.pop());   // (big measured last: the row is left so for the padding below)
+    const sum = a => a.reduce((x, y) => x + y, 0), gap = parseFloat(getComputedStyle(box).columnGap) || 0, pad = W(g) - sum(M[0].flat()) - gap * Math.max(0, T.length - 1);   // the group's padding and border
+    width = L => { let w = pad, n = 0; U.forEach((u, i) => { if (!L[i]) { w += sum(M[0][i]); n += u.length; } else { w += Math.max(...M[L[i]][i]); n++; } }); return w + gap * Math.max(0, n - 1); };
+  } else {
+    U = [...pn.children].filter(g => g.classList.contains("rg") && g.offsetWidth);
+    lvl = L => U.forEach((g, i) => { const b = g.querySelector(".rgb"); if (b) b.classList.toggle("rfold", L[i] > 0); g.querySelectorAll(".tool").forEach(t => { t.classList.toggle("rsm", L[i] > 0); t.classList.toggle("rio", L[i] > 1); }); });
+    const M = [0, 1, 2].map(l => { lvl(U.map(() => l)); return U.map(W); });
+    width = L => U.reduce((w, g, i) => w + M[L[i]][i], 0);
+  }
+  const steps = [], L = U.map(() => 0);   // the last unit first: small, then the one before …; then icons alone, from the last again
+  for (const l of [1, 2]) for (let i = U.length - 1; i >= 0; i--) steps.push([i, l]);
+  let k = 0; while (k < steps.length && width(L) > avail) { L[steps[k][0]] = steps[k][1]; k++; }
+  lvl(L);
+  while (over() && k < steps.length) { L[steps[k][0]] = steps[k][1]; k++; lvl(L); }   // the estimate was short: one more step at a time
+  if (over()) row.classList.add("rscroll");   // still too wide (a very narrow window, a big software zoom): the row scrolls
 }
 function ribFollow(t){   // the tab of the tool just picked (Select / Match / Lasso / Pan are always on show and change nothing)
   const m = setPref().ribFollow; if (S.ribHold || m === "never") return;   // Settings → General: smart (default) / always / never
@@ -10614,21 +11227,23 @@ function pcApply(){
   const hid = id => !!$(id) && getComputedStyle($(id)).display === "none";
   if ((S.leftTab === "pages" && hid("tPages")) || (S.leftTab === "lay" && hid("tLay"))) $("tCond").click();
   if ((S.billView && hid("vBill")) || (S.matView && hid("vMat"))) $("vSheet").click();
+  ribFitSoon();
 }
 function pcSave(o){ pref(PC_KEY, JSON.stringify(o)); pcApply(); if (S.page) setTimeout(() => { applyView(); renderHi(); }, 60); }
 async function panelDialog(side){
   const o = pcPref(), off = new Set(o.off || []);
   const cb = ([k, t]) => `<label class="pk"><input type="checkbox" data-pc="${k}"${off.has(k) ? "" : " checked"}> ${esc(t)}</label>`;
   const body = `<div class="pset"><div class="presets">${Object.entries(PC_PRESETS).map(([k, p]) => `<button class="btn" data-pcp="${k}"><b>${esc(p.n)}</b><small>${esc(p.d)}</small></button>`).join("")}</div>
-    <div class="pcols"><div><h4>Left panel${side === "l" ? " ◂" : ""}</h4><label class="pk"><input type="checkbox" id="pcLhide"${S.lHide ? "" : " checked"}> Show the left panel</label>${PC_ITEMS.l.map(cb).join("")}<div class="xrow"><label>Width</label><input type="number" id="pcLw" min="160" max="520" step="10" value="${S.lw}"> px</div></div>
-    <div><h4>Right panel${side === "r" ? " ◂" : ""}</h4><label class="pk"><input type="checkbox" id="pcRhide"${S.rHide ? "" : " checked"}> Show the right panel</label>${PC_ITEMS.r.map(cb).join("")}<div class="xrow"><label>Width</label><input type="number" id="pcRw" min="260" max="820" step="10" value="${S.rw}"> px</div></div></div>
+    <div class="pcols"><div><h4>Left panel${side === "l" ? " ◂" : ""}</h4><label class="pk"><input type="checkbox" id="pcLhide"${panDock().l ? "" : " checked"}> Show the left panel</label>${PC_ITEMS.l.map(cb).join("")}<div class="xrow"><label>Width</label><input type="number" id="pcLw" min="160" max="520" step="10" value="${S.lw}"> px</div></div>
+    <div><h4>Right panel${side === "r" ? " ◂" : ""}</h4><label class="pk"><input type="checkbox" id="pcRhide"${panDock().r ? "" : " checked"}> Show the right panel</label>${PC_ITEMS.r.map(cb).join("")}<div class="xrow"><label>Width</label><input type="number" id="pcRw" min="260" max="820" step="10" value="${S.rw}"> px</div></div></div>
     <h4>Workspace</h4><div class="pcols"><div>${PC_ITEMS.u.map(cb).join("")}</div><div><label class="pk"><input type="checkbox" id="pcCompact"${o.compact ? " checked" : ""}> Compact ribbon (half the height)</label><label class="pk"><input type="checkbox" id="pcIcons"${wsPref().tb === "icons" ? " checked" : ""}> Icons only (no labels)</label><span class="small">Drag the edge of a panel to resize it. Ribbon tools: use <b>Customize</b> in the ribbon.</span></div></div></div>`;
   const pr = ask("Panel & layout settings", body, "Apply", () => ({off: [...document.querySelectorAll("#dlgB [data-pc]")].filter(i => !i.checked).map(i => i.dataset.pc), compact: $("pcCompact").checked, icons: $("pcIcons").checked,
     lw: Math.max(160, Math.min(520, +$("pcLw").value || 280)), rw: Math.max(260, Math.min(820, +$("pcRw").value || 390)), lHide: !$("pcLhide").checked, rHide: !$("pcRhide").checked}));
   document.querySelectorAll("#dlgB [data-pcp]").forEach(b => b.addEventListener("click", () => { const p = PC_PRESETS[b.dataset.pcp];
     document.querySelectorAll("#dlgB [data-pc]").forEach(i => { i.checked = !p.off.includes(i.dataset.pc); }); $("pcCompact").checked = p.compact; $("pcLw").value = p.lw; $("pcRw").value = p.rw; $("pcLhide").checked = !p.lHide; $("pcRhide").checked = !p.rHide; }));
   const r = await pr; if (!r) return;
-  S.lw = r.lw; S.rw = r.rw; S.lHide = r.lHide; S.rHide = r.rHide; wsSet({tb: r.icons ? "icons" : "full"}); pcSave({off: r.off, compact: r.compact}); setPanels();
+  if (r.lw !== S.lw || r.rw !== S.rw) S.pAuto = false;   // a width changed here: kept, no longer following the window
+  S.lw = r.lw; S.rw = r.rw; panHide(r.lHide, r.rHide); wsSet({tb: r.icons ? "icons" : "full"}); pcSave({off: r.off, compact: r.compact}); setPanels();
   toast("Layout updated — ⚙ in either panel opens these settings again", 2600);
 }
 
@@ -10638,20 +11253,38 @@ const TB_KEY = "zdTakeoffTb";
    changed My tools keeps theirs */
 const MINE_START = ["takeoff/draw", "takeoff/rect", "takeoff/auto", "takeoff/count", "takeoff/vsearch", "takeoff/measure", "takeoff/cal", "takeoff/ded",
   "modify/move", "modify/offset", "modify/trim", "modify/extend", "modify/fillet", "modify/break", "modify/join", "modify/explode",
-  "markup/dimension", "markup/arrow", "costing/openings", "export/bAdd",
+  "markup/dimension", "markup/arrow", "costing/openings", "file/bAdd",
   "view/bHideMk", "view/bLbl", "view/bLegend", "view/bMini", "view/bDim", "view/bMono", "view/bBg_black", "takeoff/dedrect"];
 const tbKey = b => b.dataset.tool || b.dataset.mod || b.dataset.rv || b.dataset.px || b.dataset.fn || b.id || "";
 const tbName = b => ((b.querySelector(".tl") || {}).textContent || b.title || tbKey(b)).trim().split(" — ")[0].split("(")[0].trim();
+/* tools that moved tab (Export became File; Typical and New condition went to Takeoff, Sheet links to Markup, Costing's copy of Check
+   before export is Review's): a key saved under the old tab is read under the new one — My tools, the hidden tools, the order in a
+   group and the hidden tabs — and saved back once. mineBuild also finds a tool by its own key when its tab no longer matches */
+const TB_MOVED = {"review/typical": "takeoff/typical", "costing/bNewCond": "takeoff/bNewCond", "review/sheetlinks": "markup/sheetlinks", "costing/validate": "review/validate"};
+const tbMoveKey = k => typeof k !== "string" ? k : TB_MOVED[k] || (k.startsWith("export/") ? "file/" + k.slice(7) : k);
+function tbMigrate(o){   // -> true when something was changed
+  let ch = false; const mv = k => { const n = tbMoveKey(k); if (n !== k) ch = true; return n; };
+  if (Array.isArray(o.mine)) { const m = []; o.mine.forEach(k => { k = mv(k); if (!m.includes(k)) m.push(k); }); if (m.length !== o.mine.length) ch = true; o.mine = m; }
+  if (Array.isArray(o.off)) { const f = o.off.filter(k => k !== "costing/validate"); if (f.length !== o.off.length) ch = true; o.off = [...new Set(f.map(mv))]; }   // (hiding Costing's copy never hides Review's)
+  if (o.order && typeof o.order === "object") { const n = {}; Object.entries(o.order).forEach(([g, L]) => { const g2 = g.startsWith("export/") ? "file/" + g.slice(7) : g; if (g2 !== g) ch = true; n[g2] = Array.isArray(L) ? L.map(mv) : L; }); o.order = n; }
+  if (Array.isArray(o.tabs) && o.tabs.includes("export")) { o.tabs = o.tabs.map(t => t === "export" ? "file" : t); ch = true; }
+  return ch;
+}
 function tbPref(){ let o = null; try { o = JSON.parse(pref(TB_KEY) || "null"); } catch (e) { o = null; } o = o && typeof o === "object" ? o : {};
-  if (!Array.isArray(o.mine)) o.mine = MINE_START.slice();   // never set up here: the default set
+  if (tbMigrate(o)) pref(TB_KEY, JSON.stringify(o));   // keys of tools that moved tab (My tools, hidden tools and tabs, a group's order): saved back under the new tab, once
+  if (!Array.isArray(o.mine)) o.mine = MINE_START.slice();   // never set up here: the default set (not saved, so it follows MINE_START)
   return o; }
-const tbAll = () => [...document.querySelectorAll('#tools .rpanel[data-rp]:not([data-rp="mine"]) .tool, #topTools .tool')].map(b => ({k: (b.closest("[data-rp]") ? b.closest("[data-rp]").dataset.rp : "top") + "/" + tbKey(b), b}));
+const tbAll = () => [...document.querySelectorAll('#tools .rpanel[data-rp]:not([data-rp="mine"]) .tool, #topTools .tool, #stTools .tool')].map(b => ({k: (b.closest("[data-rp]") ? b.closest("[data-rp]").dataset.rp : "top") + "/" + tbKey(b), b}));
 function mineSet(list){ const o = tbPref(); o.mine = list; pref(TB_KEY, JSON.stringify(o)); tbApply(); }
 function mineAdd(k){ if (!k) return false; const o = tbPref(), L = o.mine || []; if (L.includes(k)) { toast("Already in My tools", 1800); return false; } L.push(k); mineSet(L); toast("Added to My tools", 1800); return true; }
 function mineRemove(k){ const o = tbPref(), L = (o.mine || []).filter(x => x !== k); mineSet(L); toast("Taken out of My tools", 1800); }
+const tbOwn = k => String(k).slice(String(k).indexOf("/") + 1);   // a tool's own key, without its tab
+function tbFind(k, all){ all = all || tbAll(); return all.find(x => x.k === k) || all.find(x => tbOwn(x.k) === tbOwn(k) && !x.b.closest("#topTools, #stTools")) || all.find(x => tbOwn(x.k) === tbOwn(k)) || null; }   // a tool that moved tab is still found by its own key
 function mineBuild(){
   const box = $("mineBox"), L = tbPref().mine || [], all = tbAll(); box.innerHTML = "";
-  L.forEach(k => { const src = all.find(x => x.k === k); if (!src) return; const c = document.createElement("button"); c.className = "tool"; c.dataset.mine = k; c.title = src.b.title + " — right-click to take it out, or use Customize → My tools"; c.innerHTML = src.b.innerHTML; c.__src = src.b;
+  L.forEach(k => { const src = tbFind(k, all); if (!src) return;
+    const c = document.createElement("button"); c.className = "tool" + (src.b.classList.contains("vis") ? " vis" : "") + (src.b.classList.contains("on") ? " on" : ""); c.dataset.mine = k; c.title = src.b.title + " — right-click to take it out, or use Customize → My tools"; c.innerHTML = src.b.innerHTML; c.__src = src.b;
+    if (src.b.hasAttribute("data-bak")) c.setAttribute("data-bak", "");   // (Backups / Recover: the team view hides the copy too)
     c.addEventListener("click", () => { S.ribHold = true; try { src.b.click(); } finally { S.ribHold = false; } setTimeout(syncMine, 60); });   // a tool picked from My tools keeps My tools open
     c.addEventListener("contextmenu", e => { e.preventDefault(); mineRemove(k); });
     box.appendChild(c); });
@@ -10663,30 +11296,32 @@ function tbApply(){
   const o = tbPref(), off = new Set(o.off || []), tabsOff = new Set(o.tabs || []), ord = o.order || {};
   tbGroups().forEach(G => {   // original order remembered once, so Reset can put it back; then the saved order is applied inside each group
     if (!G.box.__orig) G.box.__orig = [...G.box.children];
-    const want = ord[G.id] || [], by = new Map(G.box.__orig.map(b => [G.panel + "/" + tbKey(b), b])), seq = want.map(k => by.get(k)).filter(Boolean).concat(G.box.__orig.filter(b => !want.includes(G.panel + "/" + tbKey(b))));
+    const want = ord[G.id] || [], by = new Map(G.box.__orig.map(b => [G.panel + "/" + tbKey(b), b])), seq = [...new Set(want.map(k => by.get(k)).filter(Boolean))];
+    G.box.__orig.forEach((b, i) => { if (seq.includes(b)) return; let j = i - 1; while (j >= 0 && !seq.includes(G.box.__orig[j])) j--; seq.splice(j >= 0 ? seq.indexOf(G.box.__orig[j]) + 1 : 0, 0, b); });   // a tool the saved order does not know (new, or moved into this group) goes back beside the tool it follows in the original order, not to the end
     seq.forEach(b => G.box.appendChild(b));
   });
   document.querySelectorAll("#tools .rrow .tool").forEach(b => { const pn = b.closest("[data-rp]"); b.style.display = pn && off.has(pn.dataset.rp + "/" + tbKey(b)) ? "none" : ""; });
   document.querySelectorAll("#tools .rtab").forEach(b => { b.style.display = tabsOff.has(b.dataset.rtab) ? "none" : ""; });
   const topOff = new Set(o.topOff || []);
-  document.querySelectorAll("#topTools .tool, #topTools .tg").forEach(b => { b.style.display = topOff.has(tbKey(b)) ? "none" : ""; });
+  document.querySelectorAll("#topTools .tool, #topTools .tg, #stTools .tool, #stTools .tg").forEach(b => { b.style.display = topOff.has(tbKey(b)) ? "none" : ""; });
   const rs = document.querySelector("#topTools .rsel"); if (rs) rs.style.display = [...rs.querySelectorAll(".tool")].some(b => b.style.display !== "none") ? "" : "none";
   mineBuild();
   document.querySelectorAll("#tools .rg:not(#mineHint)").forEach(g => { const vis = [...g.querySelectorAll(".tool")].some(b => b.style.display !== "none"); g.style.display = vis ? "" : "none"; });
-  const cur = document.querySelector("#tools .rtab.on"); if (cur && cur.style.display === "none") { const f = [...document.querySelectorAll("#tools .rtab")].find(b => b.style.display !== "none"); if (f) ribShow(f.dataset.rtab); }
+  ribFitSoon();
+  const cur = document.querySelector("#tools .rtab.on"); if (cur && cur.style.display === "none") { const V = [...document.querySelectorAll("#tools .rtab")].filter(b => b.style.display !== "none"), f = V.find(b => b.dataset.rtab === "takeoff") || V.find(b => b.dataset.rtab !== "file") || V[0]; if (f) ribShow(f.dataset.rtab); }   // the tab shown is hidden: Takeoff, not File (the first tab)
 }
 async function tbDialog(){
   const o = tbPref(), off = new Set(o.off || []), tabsOff = new Set(o.tabs || []), W = wsPref();
   const topOff = new Set(o.topOff || []);
-  const topEls = [...document.querySelectorAll("#topTools .tool, #topTools .tg")].filter(b => b.id !== "bCustTb");
+  const topEls = [...document.querySelectorAll("#topTools .tool, #topTools .tg, #stTools .tool, #stTools .tg")].filter(b => b.id !== "bCustTb");
   const topRow = b => { const k = tbKey(b); return `<div class="tbrow" data-tbtop-row="${esc(k)}"><label class="pk"><input type="checkbox" data-tbtop="${esc(k)}"${topOff.has(k) ? "" : " checked"}> ${esc(tbName(b))}</label></div>`; };
   const tabs = [...document.querySelectorAll("#tools .rtab")], GR = tbGroups();
-  const mineRow = k => { const x = tbAll().find(y => y.k === k); return x ? `<div class="tbrow" data-mk="${esc(k)}"><span style="flex:1;padding-left:2px">${esc(tbName(x.b))} <span class="small">(${esc(k.split("/")[0])})</span></span><button class="btn sm" data-tbmv="-1">&#9650;</button><button class="btn sm" data-tbmv="1">&#9660;</button><button class="btn sm dng" data-tbrm="1" title="Take out of My tools">&#10005;</button></div>` : ""; };
+  const mineRow = k => { const x = tbFind(k); return x ? `<div class="tbrow" data-mk="${esc(k)}"><span style="flex:1;padding-left:2px">${esc(tbName(x.b))} <span class="small">(${esc(x.k.split("/")[0])})</span></span><button class="btn sm" data-tbmv="-1">&#9650;</button><button class="btn sm" data-tbmv="1">&#9660;</button><button class="btn sm dng" data-tbrm="1" title="Take out of My tools">&#10005;</button></div>` : ""; };
   const row = (G, b) => { const k = G.panel + "/" + tbKey(b); return `<div class="tbrow" data-tbrow="${esc(k)}"><label class="pk"><input type="checkbox" data-tbk="${esc(k)}"${off.has(k) ? "" : " checked"}> ${esc(tbName(b))}</label><button class="btn sm" data-tbmv="-1" title="Move earlier">&#9650;</button><button class="btn sm" data-tbmv="1" title="Move later">&#9660;</button></div>`; };
   const body = `<p class="small">Tick what you want on the toolbar and use ▲ ▼ to change the order inside a group. Nothing is deleted — the shortcuts and Ctrl+K still reach every tool.</p>
     <label class="pk"><input type="checkbox" id="tbIcons"${W.tb === "icons" ? " checked" : ""}> Icons only (no labels)</label>
     <div id="tbList" style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin-top:6px"><div class="tbmine"><b style="color:var(--navy)">&#9733; My tools</b> <span class="small">— add any tool from any tab to your own tab; ✕ takes it out again. You can also drag a tool straight onto the My tools tab.</span><div id="tbMine">${(o.mine || []).map(k => mineRow(k)).join("")}</div>
-      <select id="tbAdd" style="margin:6px 0 2px 22px"><option value="">+ Add a tool…</option>${tbAll().map(x => `<option value="${esc(x.k)}">${esc(x.k.split("/")[0])} › ${esc(tbName(x.b))}</option>`).join("")}</select></div>
+      <select id="tbAdd" style="margin:6px 0 2px 22px"><option value="">+ Add a tool…</option>${tbAll().filter(x => !(TEAM && x.b.hasAttribute("data-bak"))).map(x => `<option value="${esc(x.k)}">${esc(x.k.split("/")[0])} › ${esc(tbName(x.b))}</option>`).join("")}</select></div>
       <div class="tbmine" style="border-style:solid;margin-top:8px"><b style="color:var(--navy)">Top bar</b> <span class="small">— tick the buttons shown on the top bar (Delete, Select, Ortho …); untick to take one off. Customize itself always stays.</span><div>${topEls.map(topRow).join("")}</div></div>` +
     tabs.map(t => `<div style="margin:8px 0"><label class="pk" style="font-weight:700!important;color:var(--navy)!important"><input type="checkbox" data-tbtab="${t.dataset.rtab}"${tabsOff.has(t.dataset.rtab) ? "" : " checked"}> ${esc(t.textContent)} tab</label>` +
       GR.filter(G => G.panel === t.dataset.rtab).map(G => `<div class="tbgrp" data-tbg="${G.id}"><div class="small" style="margin:4px 0 0 22px">${esc(G.label)}</div>${[...G.box.children].map(b => row(G, b)).join("")}</div>`).join("") + "</div>").join("") + `</div>
@@ -10872,25 +11507,35 @@ async function quickItemsAdd(picks, tool){   // -> the condition now active, or 
   else S.cond = first.id;
   const c = cond(S.cond) || first;
   setTool(tool || (c.type === "count" ? "count" : "draw")); refresh();
-  toast((made.length > 1 ? made.length + " items added — " : made.length ? "Added " + c.name + " — " : "Using " + c.name + " — ") + (c.type === "count" ? "click each one to count it" : c.type === "area" ? "draw it, Rect (R) or Auto area (W)" : "draw along the run (Enter finishes) or Line pick (Shift+A)") + (made.length > 1 ? " · the condition button beside the tabs switches between them" : ""), 4200);
+  toast((made.length > 1 ? made.length + " items added — " : made.length ? "Added " + c.name + " — " : "Using " + c.name + " — ") + (c.type === "count" ? "click each one to count it" : c.type === "area" ? "draw it, Rect (R) or Auto area (W)" : "draw along the run (Enter finishes) or Line pick (Shift+A)") + (made.length > 1 ? " · the condition button beside the tabs switches between them" : "") + (rccMatch(c) ? " · Properties offers its " + rccMatch(c).name.replace(/ \(.*$/, "") + " assembly" : ""), 4200);
   return c;
 }
 /* Auto takeoff: the free agents and the fast tools, one menu under the ribbon button */
 function ribAnchor(id){ const b = $(id); return [b].concat([...document.querySelectorAll('#mineBox [data-mine$="/' + id + '"]')]).filter(Boolean).find(x => x.offsetParent) || b; }   // the visible one: the ribbon button or its My tools copy
+/* the Auto takeoff menu and the Auto tab run the same entry of one table, looked up when clicked (so a test can put a spy in its place) */
+const agClick = id => { const t = $(id); if (t) t.click(); };
+const pgNeed = fn => () => S.page ? fn() : toast("Open a drawing first", 2000);
+const AUTO_RUN = {fulltakeoff: () => agClick("agFull"), rooms: pgNeed(() => agClick("agRooms")), tracefloor: pgNeed(() => traceFloorUI()), apartment: pgNeed(() => agClick("agUnit")),
+  walls: pgNeed(() => agClick("agWalls")), beams: pgNeed(() => agClick("agBeams")), slabs: pgNeed(() => agClick("agSlabs")), blocks: pgNeed(() => agClick("agBlock")),
+  doorswin: pgNeed(() => agClick("agTags")), finishes: pgNeed(() => agClick("agFin")), namerooms: pgNeed(() => nameRooms()),
+  learnapply: pgNeed(() => learnApply("page")), learned: () => learnDialog(),
+  ocr: () => P.proj && P.proj.files.length ? ocrDialog(S.page ? [S.key] : null) : toast("Add a drawing first", 2000),
+  scanlines: () => S.page && S.geo[S.key] && S.geo[S.key].vec ? vecToggle() : toast("No lines read from a scan on this page yet — Read the drawing (OCR) first", 3000),
+  details: pgNeed(() => agClick("aiDetails")), checktakeoff: () => agClick("agCheck"), askagent: () => { if (!$("aiPanel").classList.contains("on")) $("bClaude").click(); }};
 function autoMenu(){
-  const r = ribAnchor("rbAuto").getBoundingClientRect(), pg = !!S.page, ag = id => () => { const t = $(id); if (t) t.click(); };
+  const r = ribAnchor("rbAuto").getBoundingClientRect(), pg = !!S.page, ag = k => () => AUTO_RUN[k]();
   ctxShow([{h: "Auto takeoff", s: "free — no API key · one Ctrl+Z takes each run back" + (S.learnNew ? " · 🧠 " + S.learnNew + " new thing" + (S.learnNew === 1 ? "" : "s") + " learned (Learned skills)" : "")},
-    {t: "Full takeoff — rooms, walls, doors / windows, finishes…", fn: ag("agFull")},
-    {t: "Rooms — every named room on this page", fn: ag("agRooms"), dis: !pg}, {t: "Rooms in a window — box part of the plan", fn: autoWindowUI, dis: !pg},
-    {t: "Trace the whole floor — from the drawing's wall layers", fn: traceFloorUI, dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("agUnit"), dis: !pg}, {sep: 1},
-    {t: "Walls — from their two face lines…", fn: ag("agWalls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("agBeams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("agSlabs"), dis: !pg || !$("agSlabs")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("agBlock"), dis: !pg || !$("agBlock")},
-    {t: "Doors / windows — tags and schedules…", fn: ag("agTags"), dis: !pg}, {t: "Finishes — plaster, paint, skirting, ceiling per room…", fn: ag("agFin"), dis: !pg},
-    {t: "Name rooms by contents (this page)", fn: nameRooms, dis: !pg}, {t: "Ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply learned skills — what your team takes off with each room", fn: () => learnApply("page"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: () => learnDialog()}, {t: "Count my symbols — WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {sep: 1},
-    {t: "Earthworks: spot levels — click in, or read those written…", fn: levelsMenu, dis: !pg}, {t: "Earthworks: cut / fill from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
-    {t: "Read the drawing (OCR) — words and lines of a scan or photo…", fn: () => ocrDialog(pg ? [S.key] : null), dis: !P.proj || !P.proj.files.length},
-    {t: (S.vecShow && S.vecShow.on ? "✓ " : "") + "Show the lines read from the scan", fn: vecToggle, dis: !pg || !(S.geo[S.key] && S.geo[S.key].vec)}, {sep: 1},
-    {t: "Check the takeoff — rooms missed, counted twice…", fn: ag("agCheck")}, {t: "Drawing details — rooms, sizes, tags, levels", fn: ag("aiDetails"), dis: !pg},
-    {t: "Ask the takeoff agent (Claude)…", fn: () => { if (!$("aiPanel").classList.contains("on")) $("bClaude").click(); }}], r.left, r.bottom + 4);
+    {t: "Full takeoff — rooms, walls, doors / windows, finishes…", fn: ag("fulltakeoff")},
+    {t: "Rooms — every named room on this page", fn: ag("rooms"), dis: !pg}, {t: "Rooms in box — box part of the plan (a window)", fn: autoWindowUI, dis: !pg},
+    {t: "Trace floor — the whole floor from the drawing's wall layers", fn: ag("tracefloor"), dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("apartment"), dis: !pg}, {sep: 1},
+    {t: "Walls — from their two face lines…", fn: ag("walls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("beams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("slabs"), dis: !pg || !$("agSlabs")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("blocks"), dis: !pg || !$("agBlock")},
+    {t: "Doors / windows — tags and schedules…", fn: ag("doorswin"), dis: !pg}, {t: "Finishes — plaster, paint, skirting, ceiling per room…", fn: ag("finishes"), dis: !pg},
+    {t: "Name rooms by contents (this page)", fn: ag("namerooms"), dis: !pg}, {t: "Hatch areas — ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply skills — what your team takes off with each room", fn: ag("learnapply"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: ag("learned")}, {t: "My symbols — count the WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {t: "Count tags… — every tag-like label (D1, W2, C3…) with its count; tick to count", fn: () => labelsDialog(), dis: !pg}, {sep: 1},
+    {t: "Spot levels — earthworks: click in, or read those written…", fn: () => levelsMenu(), dis: !pg}, {t: "Cut / fill — earthworks from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
+    {t: "Read (OCR) — the words and lines of a scan or photo…", fn: ag("ocr"), dis: !P.proj || !P.proj.files.length},
+    {t: (S.vecShow && S.vecShow.on ? "✓ " : "") + "Scan lines — show the lines read from the scan", fn: ag("scanlines"), dis: !pg || !(S.geo[S.key] && S.geo[S.key].vec)}, {sep: 1},
+    {t: "Check takeoff — rooms missed, counted twice…", fn: ag("checktakeoff")}, {t: "Drawing details — rooms, sizes, tags, levels", fn: ag("details"), dis: !pg},
+    {t: "Takeoff agent — ask it in words…", fn: ag("askagent")}], r.left, r.bottom + 4);
 }
 async function autoWindowUI(){
   const w = await pickWindow("Auto area: click one corner of the area to scan, then the opposite corner"); if (!w) return;
@@ -10904,13 +11549,13 @@ async function autoWindowUI(){
 /* Nos ×N — sticky for every new area, run, cut-out and opening; *N + Enter for one shape */
 function nosNow(){ return Math.max(1, Math.min(100000, Math.round(+S.nosNext || 1))); }
 function nosNew(){ const n = S.nosOnce > 0 ? S.nosOnce : nosNow(); S.nosOnce = 0; return Math.max(1, Math.min(100000, Math.round(n))); }   // the Nos of a measurement being made (a one-shape *N is used up)
-function nosPaint(){ const n = nosNow(); [$("rbNos")].concat([...document.querySelectorAll('#mineBox [data-mine$="/rbNos"]')]).forEach(b => { if (!b) return; b.classList.toggle("on", n > 1); const t = b.querySelector(".tl"); if (t) t.textContent = "Nos ×" + n; }); }
+function nosPaint(){ const n = nosNow(); [$("rbNos")].concat([...document.querySelectorAll('#mineBox [data-mine$="/rbNos"]')]).forEach(b => { if (!b) return; b.classList.toggle("on", n > 1); const t = b.querySelector(".tl"); if (t) t.textContent = "Nos ×" + n; }); ribFitSoon(); }
 function nosSet(n){ S.nosNext = Math.max(1, Math.min(100000, Math.round(+n || 1))); nosPaint(); hint();
   toast(S.nosNext > 1 ? "Nos ×" + S.nosNext + " for every new area, run, cut-out and opening — set ×1 when done (a count stays one a click)" : "Nos ×1 — new measurements count once", 3600); }
 function nosMenu(){
   const r = ribAnchor("rbNos").getBoundingClientRect(), n = nosNow();
   ctxShow([{h: "Nos for each new measurement", s: "areas, runs, cut-outs, openings · a count stays one a click"}].concat([1, 2, 3, 4, 5, 6, 8, 10, 12].map(k => ({t: "× " + k + (k === 1 ? " — each counts once" : ""), on: n === k, fn: () => nosSet(k)})),
-    [{t: "Other…", fn: async () => { const v = await ask("Nos for each new measurement", `<div class="fg"><label>Nos</label><input type="number" id="nosIn" min="1" max="100000" step="1" value="${n}"></div><p class="small" style="margin-top:6px">e.g. 8 for a typical floor measured once for 8 floors. Counts are not multiplied.</p>`, "Set", () => { const x = Math.round(+$("nosIn").value); return x >= 1 && x <= 100000 ? x : "A whole number, 1 or more"; }, "nosIn"); if (v) nosSet(v); }},
+    [{t: "Other…", fn: async () => { const v = await ask("Nos for each new measurement", `<div class="fg"><label>Nos</label><input type="number" id="nosIn" min="1" max="100000" step="1" value="${n}"></div><p class="small" style="margin-top:6px">e.g. 8 for a typical floor measured once for 8 floors. Counts are not multiplied. For a whole typical floor, give its floor folder <b>Repeats ×N</b> instead (its ⋯ menu in the By page tree) — not both.</p>`, "Set", () => { const x = Math.round(+$("nosIn").value); return x >= 1 && x <= 100000 ? x : "A whole number, 1 or more"; }, "nosIn"); if (v) nosSet(v); }},
       {sep: 1}, {t: "Set Nos of the selection…", fn: nosSelDialog, dis: !selIds().size}]), r.left, r.bottom + 4);
 }
 function nosTyped(buf){   // *3 + Enter while drawing: this shape gets Nos 3 (finished at once when it can be)
@@ -10938,11 +11583,13 @@ async function nosSelDialog(){
    on, whether it follows the tool picked, snap and pick distances, your own shortcuts) are kept under SET_KEY. All of it stays in this
    browser — Settings → Backup & reset saves it to a file for another computer. */
 const SET_KEY = "zdTakeoffSet";
-const SET_DEF = {homeTab: "mine", ribFollow: "smart", openLast: true, snapStart: true, snapPx: 11, hitPx: 7, keys: [], look: "pro", condBtn: false, bigPdfLevel: "balanced"};
+const SET_DEF = {homeTab: "mine", ribFollow: "smart", openLast: true, snapStart: true, snapPx: 11, hitPx: 7, keys: [], alias: [], typeCad: true, typePdf: false, look: "pro", condBtn: false, bigPdfLevel: "balanced"};
 let SETV = null;
-function setPref(){ if (!SETV) { let o = null; try { o = JSON.parse(pref(SET_KEY) || "null"); } catch (e) { o = null; } SETV = Object.assign({}, SET_DEF, o && typeof o === "object" ? o : {}); if (!Array.isArray(SETV.keys)) SETV.keys = []; } return SETV; }
+function setPref(){ if (!SETV) { let o = null; try { o = JSON.parse(pref(SET_KEY) || "null"); } catch (e) { o = null; } SETV = Object.assign({}, SET_DEF, o && typeof o === "object" ? o : {}); if (!Array.isArray(SETV.keys)) SETV.keys = []; if (!Array.isArray(SETV.alias)) SETV.alias = [];
+    if (SETV.homeTab === "export") { SETV.homeTab = "file"; pref(SET_KEY, JSON.stringify(SETV)); } if (pref("zdTakeoffRibLast") === "export") pref("zdTakeoffRibLast", "file"); }   // the Export tab is the File tab now
+  return SETV; }
 function setSave(ch){ SETV = Object.assign({}, setPref(), ch); pref(SET_KEY, JSON.stringify(SETV)); setApply(); return SETV; }
-function setApply(){ const o = setPref(); SNAP_PX = Math.max(4, Math.min(40, Math.round(+o.snapPx) || 11)); HIT_PX = Math.max(3, Math.min(30, Math.round(+o.hitPx) || 7)); document.documentElement.setAttribute("data-look", o.look === "classic" ? "classic" : o.look === "colourful" ? "colour" : "pro"); document.documentElement.toggleAttribute("data-condbtn", o.condBtn === true); }
+function setApply(){ const o = setPref(); SNAP_PX = Math.max(4, Math.min(40, Math.round(+o.snapPx) || 11)); HIT_PX = Math.max(3, Math.min(30, Math.round(+o.hitPx) || 7)); document.documentElement.setAttribute("data-look", o.look === "classic" ? "classic" : o.look === "colourful" ? "colour" : "pro"); document.documentElement.toggleAttribute("data-condbtn", o.condBtn === true); keyChip(); ribFitSoon(); }
 /* the look: Professional (the default — an older saved "colour" was the old default, so it opens Professional too), Colourful, Classic */
 const lookNow = () => { const l = setPref().look; return l === "classic" || l === "colourful" ? l : "pro"; };
 function ribHome(){   // the tab the ribbon opens on: My tools unless Settings → General says otherwise (a tab hidden in Customize is skipped)
@@ -10957,7 +11604,12 @@ function keyCombo(e){   // "Ctrl+Alt+L", "F3", "Ctrl+Shift+1" — "" for a modif
   return [e.ctrlKey || e.metaKey ? "Ctrl" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : "", n].filter(Boolean).join("+");
 }
 const keyOk = k => /^F([1-9]|1[0-2])$/.test(String(k).split("+").pop()) || /^(Ctrl|Alt)\+./.test(String(k));
-function keyCmd(t){ const L = paletteCmds(), t0 = String(t || "").split(" — ")[0]; return L.find(c => c.t === t) || L.find(c => c.t.split(" — ")[0] === t0) || null; }
+/* a shortcut saved by the name a command had before (Measure is Distance now, Material's Defaults is Material defaults; the palette's own
+   entries that copied a ribbon button go by the button's name) still runs it */
+const KEY_RENAMED = {"Measure": "Distance", "Defaults": "Material defaults", "Trace the whole floor": "Trace floor", "Auto area: every room in a window…": "Rooms in box", "Apply learned skills to the rooms on this page": "Apply skills",
+  "Areas by hatch pattern": "Hatch areas", "Name rooms by contents (this page)": "Name rooms", "Cut / fill from spot levels (earthworks)": "Cut / fill", "Show / hide the lines read from a scan": "Scan lines", "Backups of this project": "Backups"};
+function keyCmd(t){ const L = paletteCmds(); t = String(t || ""); let t0 = t.split(" — ")[0]; const n = KEY_RENAMED[t] || KEY_RENAMED[t0]; if (n && !L.some(c => c.t === t)) { t = n; t0 = n; }
+  return L.find(c => c.t === t) || L.find(c => c.t.split(" — ")[0] === t0) || null; }
 function settingsInit(){
   setApply(); $("snapOn").checked = setPref().snapStart !== false;
   document.addEventListener("keydown", e => {
@@ -11054,20 +11706,20 @@ function setPages(){   // [{id, n (name), d (what it holds), rows, reset}] — a
      reset: () => { const o = tbPref(); o.tabs = []; pref(TB_KEY, JSON.stringify(o)); tbApply(); wsSet({tb: "full"}); pcSave({off: (pcPref().off || []).filter(k => k !== "ui-tabs" && k !== "ui-ribbon"), compact: true}); setSave({look: SET_DEF.look, condBtn: SET_DEF.condBtn}); }},
     {id: "panels", n: "Panels & layout", d: "left and right panels, bars, ready-made layouts", rows: [
       {t: "html", n: "Ready-made layouts", html: () => `<div class="presets">${Object.entries(PC_PRESETS).map(([k, p]) => `<button class="btn" data-setp="${k}"><b>${esc(p.n)}</b><small>${esc(p.d)}</small></button>`).join("")}</div>`,
-        wire: paint => document.querySelectorAll("#dlgB [data-setp]").forEach(b => b.addEventListener("click", () => { const p = PC_PRESETS[b.dataset.setp]; S.lw = p.lw; S.rw = p.rw; S.lHide = p.lHide; S.rHide = p.rHide; pcSave({off: p.off.slice(), compact: p.compact}); setPanels(); toast("Layout: " + p.n, 1600); paint(); }))},
+        wire: paint => document.querySelectorAll("#dlgB [data-setp]").forEach(b => b.addEventListener("click", () => { const p = PC_PRESETS[b.dataset.setp]; S.lw = p.lw; S.rw = p.rw; S.pAuto = false; panHide(p.lHide, p.rHide); pcSave({off: p.off.slice(), compact: p.compact}); setPanels(); toast("Layout: " + p.n, 1600); paint(); }))},
       {h: "Left panel"},
-      {t: "tog", n: "Left panel", d: "conditions, pages, layers and properties", get: () => !S.lHide, set: v => { S.lHide = !v; setPanels(); }},
-      {t: "num", n: "Left panel width", u: "px", min: 160, max: 520, step: 10, get: () => S.lw, set: v => { S.lw = v; setPanels(); }},
+      {t: "tog", n: "Left panel", d: "conditions, pages, layers and properties", get: () => !panDock().l, set: v => { panHide(!v, panDock().r); setPanels(); }},
+      {t: "num", n: "Left panel width", u: "px", min: 160, max: 520, step: 10, get: () => S.lw, set: v => { S.lw = v; S.pAuto = false; setPanels(); }},
       ...PC_ITEMS.l.map(([k, n]) => ({t: "tog", n: n.replace(/^— /, ""), d: /^— /.test(n) ? "in the Properties box" : "", get: () => pcOn(k), set: v => pcSet(k, v)})),
       {h: "Right panel"},
-      {t: "tog", n: "Right panel", d: "the measurement sheet and the bill", get: () => !S.rHide, set: v => { S.rHide = !v; setPanels(); }},
-      {t: "num", n: "Right panel width", u: "px", min: 260, max: 820, step: 10, get: () => S.rw, set: v => { S.rw = v; setPanels(); }},
+      {t: "tog", n: "Right panel", d: "the measurement sheet and the bill", get: () => !panDock().r, set: v => { panHide(panDock().l, !v); setPanels(); }},
+      {t: "num", n: "Right panel width", u: "px", min: 260, max: 820, step: 10, get: () => S.rw, set: v => { S.rw = v; S.pAuto = false; setPanels(); }},
       ...PC_ITEMS.r.map(([k, n]) => ({t: "tog", n, get: () => pcOn(k), set: v => pcSet(k, v)})),
       {h: "Bars and navigation"},
       ...PC_ITEMS.u.filter(([k]) => k === "ui-cbar" || k === "ui-status").map(([k, n]) => ({t: "tog", n, get: () => pcOn(k), set: v => pcSet(k, v)})),
       {t: "tog", n: "Minimap", d: "the whole page in a corner while zoomed in", get: () => !!wsPref().mini, set: v => wsSet({mini: v})},
       {t: "sel", n: "Page thumbnails", o: [["s", "Small"], ["m", "Medium"], ["l", "Large"]], get: () => S.pgSz || "m", set: v => { S.pgSz = v; pref("zdTakeoffPgSz", v); renderPages(); }}],
-     reset: () => { const o = pcPref(); pcSave({off: ["l-keys", "r-info", "l-strip"].concat((o.off || []).filter(k => k === "ui-tabs" || k === "ui-ribbon" || k === "ui-agent")), compact: o.compact}); S.lw = 260; S.rw = 360; S.lHide = false; S.rHide = false; setPanels(); wsSet({mini: false}); S.pgSz = "m"; pref("zdTakeoffPgSz", ""); renderPages(); }},
+     reset: () => { const o = pcPref(); pcSave({off: ["l-keys", "r-info", "l-strip"].concat((o.off || []).filter(k => k === "ui-tabs" || k === "ui-ribbon" || k === "ui-agent")), compact: o.compact}); S.pAuto = true; panHide(false, false); setPanels(); wsSet({mini: false}); S.pgSz = "m"; pref("zdTakeoffPgSz", ""); renderPages(); }},
     {id: "view", n: "Drawing & display", d: "edit mode, background, dimmer, line weights, cursor", rows: [
       {t: "sel", n: "Edit mode", d: "PDF: dimmer 60 %, white, monochrome · AutoCAD: no dimming, black, the drawing's colours — and the lines Offset, Trim, Fillet … edit", o: [["pdf", "PDF mode"], ["cad", "AutoCAD mode"]], get: () => S.edMode === "cad" ? "cad" : "pdf", set: v => setEdMode(v, true)},
       {t: "sel", n: "Background", o: [["auto", "Auto — black for AutoCAD drawings, white for PDFs"], ["white", "White"], ["black", "Black"]], get: () => S.bg || "auto", set: v => setBg(v)},
@@ -11142,10 +11794,13 @@ function setPages(){   // [{id, n (name), d (what it holds), rows, reset}] — a
       lb("seg", "Length of every side", "always shown on the selected one"), lb("small", "Hide labels on shapes too small to read"), lb("zoom", "Labels grow and shrink with the zoom", "off: always one size on screen"),
       lb("declutter", "Leave out a label that would cover another", "the bigger object's label stays"), lb("autoName", "Name new areas from the room name written inside them")],
      reset: () => { S.lbl = Object.assign({}, LBL_DEF); lblSet({}); setLblOn(true); }},
-    {id: "keys", n: "Keyboard shortcuts", d: "your own keys for any command", rows: [
+    {id: "keys", n: "Keyboard shortcuts", d: "your own keys and command aliases, AutoCAD-style typing", rows: [
+      {t: "tog", n: "Type commands on the drawing (AutoCAD style) — in AutoCAD Mode", d: "letters typed with the pointer on the drawing go into the command line, Space or Enter runs them (e Erase, c Circle, pl Length, tr Trim …); off: the single-letter tool keys. The chip beside the command line shows the keys in use", get: () => setPref().typeCad !== false, set: v => { setSave({typeCad: v}); }},
+      {t: "tog", n: "Type commands on the drawing — in PDF Mode too", d: "off: PDF Mode keeps the single-letter keys of Bluebeam / PlanSwift (A Length, E Circle, C Count, M Measure …)", get: () => setPref().typePdf === true, set: v => { setSave({typePdf: v}); }},
+      {t: "html", n: "Command aliases", html: aliasHtml, wire: aliasWire},
       {t: "html", n: "Your shortcuts", html: keysHtml, wire: keysWire},
       {t: "btn", n: "Built-in keys and mouse", d: "every shortcut the app has", b: "Show…", fn: keysDialog}],
-     reset: () => setSave({keys: []})},
+     reset: () => { setSave({keys: [], alias: [], typeCad: true, typePdf: false}); CP.L = null; }},
     {id: "export", n: "Export & print", d: "preview, exports, plot, report", rows: [
       {t: "tog", n: "Preview before printing or saving a PDF", get: () => prevAlways(), set: v => pref("zdTakeoffPrev", v ? "" : "0")},
       {t: "btn", n: "Export", d: "Excel, CSV, marked-up PDF / PNG, report, project — with the check before export", b: "Export…", need: 1, fn: exportMenu},
@@ -11585,7 +12240,7 @@ function chatBadge(){
 }
 function chatInit(){   // Feedback (a friend) or Inbox (the owner) in the top bar
   const b = document.createElement("button"); b.className = "btn sm"; b.id = "bChat"; b.type = "button";
-  const set = () => { const me = chatMe() || chatGuest(); b.innerHTML = (me ? "&#128172; Feedback" : "&#128229; Inbox") + '<span class="chbadge" id="chBadge" hidden></span>';
+  const set = () => { const me = chatMe() || chatGuest(); b.innerHTML = (me ? '<svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg><span class="tl">Feedback</span>' : '<svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg><span class="tl">Inbox</span>') + '<span class="chbadge" id="chBadge" hidden></span>';
     b.title = me ? "Feedback — chat with Sajjad: ideas, problems, questions" : "Inbox — feedback and questions from the team; reply to them"; chatBadge(); };
   set(); $("bExport").after(b); b.onclick = () => chatToggle();
   window.addEventListener("zd-signed-in", () => { set(); setTimeout(chatPeek, 1500); });
@@ -11598,13 +12253,13 @@ function teamInit(){   // the team view: who is signed in, and Sign out (the pag
     const s = document.createElement("span"); s.id = "teamWho"; s.className = "small"; s.style.cssText = "white-space:nowrap;margin-left:6px";
     if (document.documentElement.hasAttribute("data-zd-guest")) {   // the login is switched off for now: in as a guest, counted
       s.title = "Open to everyone for now — no login needed. Each visit is counted (device and place) so the owner sees how many use the takeoff.";
-      s.innerHTML = `&#128100; Guest <button class="btn sm" id="bSignIn" title="Sign in with your team login — for the Feedback chat under your name">Sign in</button>`;
+      s.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Guest <button class="btn sm" id="bSignIn" title="Sign in with your team login — for the Feedback chat under your name">Sign in</button>`;
       $("bExport").after(s); $("bSignIn").onclick = async () => { try { await flushSave(); } catch (e) {} if (window.zdTeamSignIn) window.zdTeamSignIn(); };
       let told = "1"; try { told = localStorage.getItem("zd-guest-told") || ""; localStorage.setItem("zd-guest-told", "1"); } catch (e) {}
       if (!told) setTimeout(() => toast("Open to everyone for now — no login needed. Visits are counted (device and place) for the owner.", 7000), 1500);
       return;
     }
-    s.innerHTML = `&#128100; ${esc(n || "owner")} <button class="btn sm" id="bSignOut" title="Sign out — this computer forgets the login and the page asks for a username and password again; the login can then be used on another computer">Sign out</button>`;
+    s.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>${esc(n || "owner")} <button class="btn sm" id="bSignOut" title="Sign out — this computer forgets the login and the page asks for a username and password again; the login can then be used on another computer">Sign out</button>`;
     $("bExport").after(s); $("bSignOut").onclick = async () => { try { await flushSave(); } catch (e) {} try { if (window.zdTeamSignOut) await window.zdTeamSignOut(); } catch (e) {} location.reload(); }; };
   show(); window.addEventListener("zd-signed-in", show);
 }
@@ -11667,15 +12322,18 @@ function ribbonInit(){
   document.querySelectorAll("#tools .rtab").forEach(t => { t.addEventListener("dblclick", ribTog); t.addEventListener("click", () => { const o = pcPref(); if ((o.off || []).includes("ui-ribbon")) pcSave({off: o.off.filter(k => k !== "ui-ribbon"), compact: o.compact}); }); });
   pcApply(); settingsInit();
   $("bCustTb").onclick = () => tbDialog(); tbApply();
+  window.addEventListener("resize", ribFitSoon); { const rr = document.querySelector("#tools .rrow"); if (rr && window.ResizeObserver) { let w0 = -1; new ResizeObserver(() => { const w = rr.clientWidth; if (w !== w0) { w0 = w; ribFitSoon(); } }).observe(rr); } }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(ribFitSoon);
   $("rbCond").addEventListener("click", () => condPop()); $("rbAuto").addEventListener("click", () => autoMenu()); $("rbNos").addEventListener("click", () => nosMenu()); nosPaint();
   $("bMineStart").onclick = e => { e.preventDefault(); mineSet(MINE_START.filter(k => tbAll().some(x => x.k === k))); ribShow("mine"); toast("My tools: the usual takeoff tools — drag more onto the tab, right-click one to take it out, or Customize → My tools", 3600); };
   $("bMineQuick").onclick = e => { e.preventDefault(); if (P.proj) quickItemsDialog(); else toast("Open a project first", 2000); };
   ribHome();   // open on My tools every time the page is loaded / refreshed (Settings → General can choose another tab)
+  if ($("bTZr")) $("bTZr").onclick = () => uiZoom(1);   // the % between A− and A+: back to 100 %
   /* drag a tool from any tab onto the My tools tab or panel to keep it there as a favourite */
   const mineTab = document.querySelector('#tools .rtab[data-rtab="mine"]');
   const dropTargets = [mineTab, $("mineBox"), $("mineHint")].filter(Boolean);
   const dropClear = () => dropTargets.forEach(el => el.classList.remove("dropok"));
-  document.querySelectorAll('#tools .rpanel:not([data-rp="mine"]) .tool, #topTools .tool').forEach(b => {
+  document.querySelectorAll('#tools .rpanel:not([data-rp="mine"]) .tool, #topTools .tool, #stTools .tool').forEach(b => {
     b.draggable = true;
     b.addEventListener("dragstart", e => { const pn = b.closest("[data-rp]"); e.dataTransfer.setData("text/plain", (pn ? pn.dataset.rp : "top") + "/" + tbKey(b)); e.dataTransfer.effectAllowed = "copy"; b.classList.add("dragging"); });
     b.addEventListener("dragend", () => { b.classList.remove("dragging"); dropClear(); });
@@ -11686,14 +12344,20 @@ function ribbonInit(){
     el.addEventListener("drop", dropHere); });
   /* ribbon tabs added for Costing / Export / View: each button runs an existing control or dialog */
   const FN = {openings: () => openingsDialog(), revcost: () => revCompareDialog(), floors: () => floorsDialog(), quick: () => quickItemsDialog(), autowin: () => S.page ? autoWindowUI() : toast("Open a drawing first", 2000),
-    symbols: () => symCountDialog(), levels: () => levelsMenu(), cutfill: () => cutFillDialog(), sheetlinks: () => sheetLinksMake(), hatchsplit: () => hatchSplitDialog(), cadcmp: () => cadCompareDialog(),   // (PlanSwift's: My symbols, earthworks, Auto Bookmark, ceilings by pattern)
+    symbols: () => symCountDialog(), labels: () => labelsDialog(), levels: () => levelsMenu(), cutfill: () => cutFillDialog(), sheetlinks: () => sheetLinksMake(), hatchsplit: () => hatchSplitDialog(), cadcmp: () => cadCompareDialog(),   // (PlanSwift's: My symbols, earthworks, Auto Bookmark, ceilings by pattern)
     matview: () => matShow(), matkind: () => matShow("kind"), matfloor: () => matShow("floor"), matpage: () => matShow("page"), matitem: () => matShow("item"), matcond: () => matShow("cond"),   // the Material tab
-    mattot: () => matDialog(), matset: () => matSetupDialog(), matdef: () => matDefDialog(), matxls: () => exportMatExcel(), workbook: () => openWb(), wbxls: () => wbXls(), boq: () => openBoq(), boqxls: () => boqXls()};
+    mattot: () => matDialog(), matset: () => matSetupDialog(), matdef: () => matDefDialog(), matsteel: () => steelDialog(), matxls: () => exportMatExcel(), workbook: () => openWb(), wbxls: () => wbXls(), boq: () => openBoq(), boqxls: () => boqXls(),
+    backups: () => backupsDialog(), recover: () => recoverDialog()};   // the File tab
+  Object.keys(AUTO_RUN).forEach(k => { FN[k] = () => AUTO_RUN[k](); });   // the Auto tab: the Auto takeoff menu's own entries
+  FN.levels = b => levelsMenu(b);
   const PX = {bDefaults: () => settingsDialog("measure")};   // Costing → Defaults: the top bar's Defaults is now in Settings (the tool keeps its name, so My tools keeps it)
   document.querySelectorAll("#tools [data-px]").forEach(b => b.addEventListener("click", () => { if (PX[b.dataset.px]) return PX[b.dataset.px](); const t = $(b.dataset.px); if (t && !t.disabled) t.click(); setTimeout(syncPx, 60); }));
-  document.querySelectorAll("#tools [data-fn]").forEach(b => b.addEventListener("click", () => { if (P.proj && FN[b.dataset.fn]) FN[b.dataset.fn](); else toast("Open a project first", 2000); }));
-  const syncPx = () => document.querySelectorAll("#tools [data-px]").forEach(b => { const t = $(b.dataset.px); b.classList.toggle("on", !!t && t.classList.contains("tg2") && t.classList.contains("on")); });
-  setInterval(() => { syncPx(); syncMine(); }, 800);
+  document.querySelectorAll("#tools [data-fn]").forEach(b => b.addEventListener("click", () => { if (P.proj && FN[b.dataset.fn]) FN[b.dataset.fn](b); else toast("Open a project first", 2000); }));
+  const syncPx = () => { document.querySelectorAll("#tools [data-px]").forEach(b => { const t = $(b.dataset.px); b.classList.toggle("on", !!t && t.classList.contains("tg2") && t.classList.contains("on")); });
+    document.querySelectorAll("#viewPop [data-vpx]").forEach(b => { const t = $(b.dataset.vpx); b.classList.toggle("on", !!t && t.classList.contains("on")); });   // the View ▾ copies of the View tab's own switches
+    const sl = document.querySelector('#tools [data-fn="scanlines"]'); if (sl) sl.classList.toggle("on", !!(S.vecShow && S.vecShow.on && S.vecShow.key === S.key)); };
+  document.querySelectorAll("#viewPop [data-vpx]").forEach(b => b.addEventListener("click", () => { const t = $(b.dataset.vpx); if (t && !t.disabled) t.click(); syncPx(); }));
+  syncPx(); syncMine(); setInterval(() => { syncPx(); syncMine(); }, 800);
   $("propsHead").addEventListener("click", () => $("propsBox").classList.toggle("min"));
   /* left panel: filter and type tabs of the condition list */
   $("pageStrip").addEventListener("click", e => { const t = e.target.closest("[data-pg]"); if (!t) return; const [f, p2] = t.dataset.pg.split("|"); gotoPage(f, +p2); });
@@ -11820,7 +12484,7 @@ function reportPrint(){
   const row = c => { const t = condTotals(c), n = P.proj.items.filter(i => i.cond === c.id).length; return n ? `<tr><td><span class="sw" style="background:${c.color}"></span>${c.boq ? esc(c.boq) + " · " : ""}${esc(c.name)}</td><td class="n">${n}</td><td class="n">${fq(t.gross, c.unit)}</td><td class="n">${t.ded ? "−" + fq(t.ded, c.unit) : ""}</td><td class="n"><b>${fq(t.net, c.unit)}</b></td><td>${esc(uL(c.unit))}</td></tr>` : ""; };
   const pages = allPages().filter(o => P.proj.items.some(i => i.file === o.f.id && i.page === o.i)).map(o => { const sh = (P.proj.sheets || {})[o.key] || {}, n = P.proj.items.filter(i => i.file === o.f.id && i.page === o.i), st = scaleState(P.proj.scales[o.key]);
     return `<tr><td>${esc(sh.no || "")}</td><td>${esc(sh.title || "")}</td><td>${esc(o.f.name.replace(/\.pdf$/i, ""))} p.${o.i}</td><td>${esc([sh.bldg, sh.floor].filter(Boolean).join(" · "))}</td><td class="n">${n.length}</td><td class="n">${n.filter(i => i.qa === "checked").length}</td><td>${esc(st.t)}</td></tr>`; }).join("");
-  const fl = floorGroups(), byFloor = fl.length > 1 ? fl.map(g => `<tr class="g"><td colspan="3">${esc(g.name)}</td></tr>` + billLines(g.only).filter(l => l.kind === "cond").map(l => `<tr><td>${esc(l.name)}</td><td class="n">${fq(l.qty, l.unit)}</td><td>${esc(uL(l.unit))}</td></tr>`).join("")).join("") : "";
+  const fl = floorGroups(), byFloor = fl.length > 1 ? fl.map(g => `<tr class="g"><td colspan="3">${esc(g.name + (x => x ? " " + x : "")(flGrpRep(g.only)))}</td></tr>` + billLines(g.only).filter(l => l.kind === "cond").map(l => `<tr><td>${esc(l.name)}</td><td class="n">${fq(l.qty, l.unit)}</td><td>${esc(uL(l.unit))}</td></tr>`).join("")).join("") : "";
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(P.proj.name)} — takeoff report</title><style>
     body{font:12px "Segoe UI",Arial,sans-serif;color:#1e2b3a;margin:24px}h1{font-size:20px;color:#0f2942;margin:0 0 4px}h2{font-size:14px;color:#0f2942;margin:22px 0 6px;border-bottom:2px solid #0f2942;padding-bottom:3px}
     table{width:100%;border-collapse:collapse}th{background:#12263f;color:#fff;font-size:10.5px;text-align:left;padding:5px 6px}td{padding:4px 6px;border-bottom:1px solid #e3e8ef;vertical-align:top}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -11855,8 +12519,8 @@ function reportBuild(o){   // -> {o, cols, groups: [{name, rows | sub: [{name, r
   const pgOrd = new Map(allPages().map((x, n) => [x.key, n])), cOrd = new Map(P.proj.conds.map((c, n) => [c.id, n])), recs = [];
   P.proj.items.forEach(it => { const c = cond(it.cond), k = c && qScale(it); if (!k) return;   // no page scale: left out, as on the measurement sheet (counts need none)
     const R = rowsOf(it, k), key = keyOf(it.file, it.page), L = locOf(it), r = rateOf(c, c.unit);
-    recs.push({it, c, key, qty: R.reduce((a, x) => a + x.qty, 0), nos: c.type === "count" ? R.reduce((a, x) => a + (+x.nos || 0), 0) : +it.nos || 1, lbl: it.label || kindName(it, c) + (it.kind === "ded" ? " (deduction)" : ""),
-      floor: [L.bldg, L.floor].filter(Boolean).join(" · ") || repPage(key), fb: L.bldg, ff: L.floor, rate: !r.na && r.rate > 0 ? r.rate : 0});
+    recs.push({it, c, key, qty: R.reduce((a, x) => a + x.qty, 0), nos: c.type === "count" ? R.reduce((a, x) => a + (+x.nos || 0) * (x.T || 1), 0) : +it.nos || 1, lbl: (it.label || kindName(it, c) + (it.kind === "ded" ? " (deduction)" : "")) + (R[0] && R[0].T ? " × " + R[0].T + " floors" : ""),
+      floor: [L.bldg, L.floor].filter(Boolean).join(" · ") || repPage(key), fb: L.bldg, ff: L.floor, rp: R[0] && R[0].T || 1, rate: !r.na && r.rate > 0 ? r.rate : 0});
     const x = recs[recs.length - 1]; x.qty = uV(x.qty, c.unit); x.rate = uR(x.rate, c.unit); });   // in the project's units (the amount is the same)
   let flOrd = null; const flO = x => { if (!flOrd) flOrd = new Map(floorSort(recs.map(y => ({n: y.floor, b: y.fb, f: y.ff}))).map((n, i) => [n, i])); return flOrd.get(x.floor); };   // floors in their order (floorSort), pages after
   const byOrd = (a, b) => typeof a.ord === "number" && typeof b.ord === "number" ? a.ord - b.ord : String(a.ord).localeCompare(String(b.ord), undefined, {numeric: true});
@@ -11869,8 +12533,10 @@ function reportBuild(o){   // -> {o, cols, groups: [{name, rows | sub: [{name, r
         return line(g.recs[0].c, {page: ks.length === 1 ? repPage(ks[0]) : ks.length + " pages", lbl: "", nos: g.recs.reduce((a, x) => a + x.nos, 0), qty: g.recs.reduce((a, x) => a + x.qty, 0), rate: g.recs[0].rate, n: g.recs.length}); })
     : L.slice().sort((a, b) => cOrd.get(a.c.id) - cOrd.get(b.c.id) || pgOrd.get(a.key) - pgOrd.get(b.key)).map(x => line(x.c, {page: repPage(x.key), lbl: x.lbl, nos: x.nos, qty: x.qty, rate: x.rate, n: 1}));
   const sum = (rows, g) => { const us = [...new Set(rows.map(r => r.unit))]; return Object.assign(g, {unit: us.length === 1 ? us[0] : null, qty: us.length === 1 ? rows.reduce((a, r) => a + r.qty, 0) : null, amt: rows.reduce((a, r) => a + (r.amt || 0), 0), n: rows.reduce((a, r) => a + r.n, 0)}); };
-  const groups = split(recs, lv[0]).map(g => { if (!lv[1]) { const rows = rowsOfG(g.recs); return sum(rows, {name: g.name, rows}); }
-    const sub = split(g.recs, lv[1]).map(s => { const rows = rowsOfG(s.recs); return sum(rows, {name: s.name, rows}); }); return sum(sub.flatMap(s => s.rows), {name: g.name, sub}); });
+  const rpTag = L => { const s = new Set(L.map(x => x.rp).filter(n => n > 1)); return s.size ? " ×" + [...s].sort((a, b) => a - b).join(" / ×") + (L.some(x => x.rp === 1) ? " (part)" : "") : ""; };   // a typical floor's group: "… ×8"
+  const gN = g => o.grp === "floor" ? g.name + rpTag(g.recs) : g.name;
+  const groups = split(recs, lv[0]).map(g => { if (!lv[1]) { const rows = rowsOfG(g.recs); return sum(rows, {name: gN(g), rows}); }
+    const sub = split(g.recs, lv[1]).map(s => { const rows = rowsOfG(s.recs); return sum(rows, {name: s.name, rows}); }); return sum(sub.flatMap(s => s.rows), {name: gN(g), sub}); });
   const byCond = P.proj.conds.map(c => { const L = recs.filter(x => x.c === c); return L.length ? {c, unit: uL(c.unit), qty: L.reduce((a, x) => a + x.qty, 0), amt: L.reduce((a, x) => a + (x.rate ? x.qty * x.rate : 0), 0), n: L.length, rate: L[0].rate} : null; }).filter(Boolean);
   const us = [...new Set(groups.map(g => g.unit))], gunit = us.length === 1 ? us[0] : null;   // the grand total's quantity: only when every group is in one unit ("mixed units" otherwise)
   return {o, cols, groups, byCond, amt: byCond.reduce((a, x) => a + x.amt, 0), n: recs.length, gunit, gqty: gunit ? groups.reduce((a, g) => a + g.qty, 0) : null};
@@ -12118,6 +12784,7 @@ function doorsOn(it){
 const LOC_KEYS = ["bldg", "floor", "zone", "room"], LOC_NAMES = {bldg: "Building", floor: "Floor", zone: "Zone / Apt", room: "Room"};
 function locOf(it){ const pk = keyOf(it.file, it.page), sh = (P.proj.sheets || {})[pk] || {}; return {bldg: it.bldg || sh.bldg || "", floor: floorName(it, pk) || sh.floor || "", zone: it.zone || "", room: it.room || ""}; }
 const locText = L => [L.bldg, L.floor, L.zone, L.room].filter(Boolean).join(" · ");
+const locTextN = it => { const L = locOf(it), n = repOf(it); return locText(n > 1 ? Object.assign({}, L, {floor: L.floor + " ×" + n}) : L); };   // as shown: "Typical 3rd–10th ×8"
 function locValues(k){ const s = new Set(); P.proj.items.forEach(it => { const v = locOf(it)[k]; if (v) s.add(v); }); Object.values(P.proj.sheets || {}).forEach(sh => { if (sh[k]) s.add(sh[k]); });
   if (k === "floor") Object.values(P.proj.floors || {}).forEach(L => (L || []).forEach(f => { if (f && f.name) s.add(f.name); }));   // (floor folders, empty ones too)
   return [...s].sort(); }
@@ -12156,6 +12823,62 @@ function floorName(it, pk){
   return flGrp(it, floorPt(it));
 }
 const floorOf = it => locOf(it).floor;
+/* typical floors: a floor folder standing for N floors — a "Typical 3rd–10th" plan measured once counts × 8. f.n is a whole number 2…999
+   (none: once). Every quantity of what is in the folder (areas, lengths, counts, deductions, openings) counts N times: rowsOf carries N on
+   each of its rows as one more printed factor T (the sheet's "… × 8 floors", Excel's "Floors ×" column), condVars and the totals the same,
+   so the conditions list, the bill, the Workbook links, the legends, the materials, the report and the exports all have it. The labels on
+   the drawing show what is drawn (one floor) with "×8"; the geometry checks look at one floor. */
+const FL_REP_MAX = 999;
+function flRep(f){ const n = f ? +f.n : 1; return Number.isInteger(n) && n >= 2 && n <= 999 ? n : 1; }   // (999 = FL_REP_MAX, written out: called before that line runs is safe)
+function repFloor(it){   // the typical floor folder (× N, N > 1) a measurement is in, or null
+  const pk = flPk(it), L = floorList(pk); if (!L.length || !L.some(f => flRep(f) > 1)) return null;
+  const n = locOf(it).floor, f = n ? floorNamed(pk, n) : null; return f && flRep(f) > 1 ? f : null;
+}
+function repOf(it){ const f = repFloor(it); return f ? flRep(f) : 1; }
+function flRepTag(pk, name){ const n = name ? flRep(floorNamed(pk, name)) : 1; return n > 1 ? " ×" + n : ""; }   // " ×8" after a typical floor's name
+function flRepAny(){ return !!(P.proj && P.proj.floors) && Object.values(P.proj.floors).some(L => (L || []).some(f => flRep(f) > 1)); }
+/* N read from a typical floor's name — "Typical 3rd to 10th" or "1st–8th floor" -> 8 (0: none) */
+function flRangeN(name){ const m = /(\d{1,3})\s*(?:st|nd|rd|th)?\s*(?:floors?\s*)?(?:to|[-–—~])\s*(\d{1,3})\s*(?:st|nd|rd|th)?/i.exec(String(name || "")); if (!m) return 0; const a = +m[1], b = +m[2]; return b > a && b - a + 1 <= FL_REP_MAX ? b - a + 1 : 0; }
+/* the measurements of a floor with a Nos of their own above 1 — in a × N folder they count N × Nos (maybe twice by mistake) */
+const floorNosOwn = (pk, name) => floorItems(pk, name).filter(it => (+it.nos || 1) > 1);
+const floorRepNos = (pk, name) => flRep(floorNamed(pk, name)) > 1 ? floorNosOwn(pk, name) : [];
+/* a floor's repeat set (1: counted once again); a floor met only on its measurements becomes a folder -> true, or why not (a string) */
+function floorRepSet(pk, name, n){
+  pk = pk || S.key; const nm = flName(name); if (!pk) return "Open a page first"; if (!nm) return "Give the floor a name";
+  n = +n; if (!(Number.isInteger(n) && n >= 1 && n <= FL_REP_MAX)) return "Repeats: a whole number from 1 to " + FL_REP_MAX;
+  if (flRep(floorNamed(pk, nm)) === n) return true;
+  const lo = flLow(name);
+  mutate(() => { P.proj.floors = P.proj.floors || {}; const L = P.proj.floors[pk] = P.proj.floors[pk] || [], had = L.length; let f = L.find(x => flLow(x.name) === flLow(nm));
+    if (!f) { L.push(f = {id: uid("FL"), name: nm, r: null, hold: 1});   // a floor met only on its measurements (the sheet's floor) becomes a folder to hold its × N
+      if (!had && !flShared(pk)) { P.proj.flShare = (P.proj.flShare || []).concat(pk); f.hold = 2; }   // (a page with no folders keeps one condition for the page, as before: no copy per floor)
+      if (flLow(nm) !== lo) { const sh = (P.proj.sheets || {})[pk]; if (sh && flLow(sh.floor) === lo) sh.floor = nm;   // (a name cut to 60 characters or with double spaces: what is in the floor goes in the folder by its name)
+        P.proj.items.forEach(it => { if (flPk(it) === pk && it.floor && flLow(it.floor) === lo) it.floor = nm; });
+        (P.proj.marks || []).forEach(m => { if (m.type === "legend" && keyOf(m.file, m.page) === pk && m.floor && m.floor !== "*" && flLow(m.floor) === lo) m.floor = nm; }); } }
+    if (n > 1) { f.n = n; return; } delete f.n;
+    if (f.hold && !f.r && !P.proj.items.some(it => flPk(it) === pk && it.floor && flLow(it.floor) === flLow(f.name))) { const M = L.filter(x => x !== f); if (M.length) P.proj.floors[pk] = M; else delete P.proj.floors[pk];   // a folder made only for × N, back to once: gone again
+      if (f.hold === 2 && !M.length) P.proj.flShare = (P.proj.flShare || []).filter(k => k !== pk); } },
+    n > 1 ? "“" + nm + "” repeats × " + n : "“" + nm + "” counted once");
+  return true;
+}
+/* the Repeats dialog's note when × N makes a floor a folder of a page split by floor: it gets its own conditions, as the page's other floors */
+function flRepOwn(pk, name){
+  if (floorNamed(pk, name) || !floorList(pk).length || flShared(pk)) return "";
+  const nm = flName(name), c = floorItems(pk, name).map(i => cond(i.cond)).find(Boolean), ex = c ? " (“" + condShort(c) + " — " + nm + "”)" : "";
+  return `<p class="small warn" style="margin-top:6px">This page is split by floor: setting Repeats makes “${esc(nm)}” a folder of it with <b>its own conditions</b>${esc(ex)}, as the page's other floors have.</p>`;
+}
+const flSig = pk => floorsOf(pk).map(f => f.name + (f.adhoc ? "?" : "")).join("|");   // the page's floor list, to see it changed
+async function floorRepAsk(pk, name){
+  pk = pk || S.key; const cur = flRep(floorNamed(pk, name)), g = flRangeN(name), own = floorNosOwn(pk, name);
+  const body = `<p><b>${esc(name)}</b> on ${esc(keyName(pk))} — a typical floor measured once that stands for several floors. Everything in it (areas, lengths, counts, deductions and openings) counts this many times: in the conditions list, the measurement sheet (as its own <b>× N floors</b> step), the bill, Excel, the legends, the materials and the report. The labels on the drawing keep showing one floor, with ×N.</p>
+    <div class="grid" style="margin-top:8px"><div class="fg"><label>Repeats — number of floors</label><input type="number" id="flRepN" min="1" max="${FL_REP_MAX}" step="1" value="${cur > 1 ? cur : g || 1}"></div></div>
+    <p class="small" style="margin-top:6px">1 = counted once (as before).${g && cur < 2 ? " Read from its name: " + g + " floors." : ""}</p>${flRepOwn(pk, name)}
+    ${own.length ? `<p class="warn small" style="margin-top:6px">⚠ ${own.length} measurement${own.length > 1 ? "s" : ""} in this floor also ha${own.length > 1 ? "ve" : "s"} a Nos of ${own.length > 1 ? "their" : "its"} own above 1 (${esc(own.slice(0, 4).map(i => (i.label || kindName(i, cond(i.cond) || {})) + " ×" + i.nos).join(", "))}${own.length > 4 ? " …" : ""}) — with Repeats they count Nos × Repeats: check nothing is counted twice.</p>` : ""}`;
+  const v = await ask("Repeats — " + name, body, "Set", () => { const s = String($("flRepN").value).trim(), x = +s; return s !== "" && Number.isInteger(x) && x >= 1 && x <= FL_REP_MAX ? {n: x} : "A whole number from 1 to " + FL_REP_MAX; }, "flRepN");
+  if (!v) return;
+  const r = floorRepSet(pk, name, v.n); if (r !== true) { toast(r, 3000); return; }
+  toast(v.n > 1 ? "“" + name + "” counts × " + v.n + " — every quantity in it" + (own.length ? " · ⚠ " + own.length + " with a Nos of their own: check them" : "") : "“" + name + "” is counted once", 3200);
+}
+async function floorSelect(pk, its){ const it = its[0]; if (!it) return; if (S.key !== pk) await gotoPage(it.file, it.page); setSel(its.map(i => i.id)); refresh(); }
 /* the page's floors: its folders in their order, then the floors its measurements are in without a folder (their own floor, the sheet's:
    "ad hoc", in the order first met) — [{id | null, name, r | null, adhoc}] */
 function floorsOf(pk){
@@ -12227,7 +12950,7 @@ function floorDelete(pk, name){
   pk = pk || S.key; const lo = flLow(name); if (!lo) return 0;
   const has = !!floorNamed(pk, name), on = P.proj.items.filter(it => flPk(it) === pk), was = on.filter(it => flLow(locOf(it).floor) === lo), own = on.filter(it => it.floor && flLow(it.floor) === lo);
   if (!has && !own.length) return 0;
-  mutate(() => { if (has) { const L = P.proj.floors[pk].filter(f => flLow(f.name) !== lo); if (L.length) P.proj.floors[pk] = L; else delete P.proj.floors[pk]; } own.forEach(it => { delete it.floor; }); }, "Delete floor “" + (has ? floorNamed(pk, name).name : flName(name)) + "”");
+  mutate(() => { if (has) { const h2 = floorNamed(pk, name).hold === 2, L = P.proj.floors[pk].filter(f => flLow(f.name) !== lo); if (L.length) P.proj.floors[pk] = L; else { delete P.proj.floors[pk]; if (h2) P.proj.flShare = (P.proj.flShare || []).filter(k => k !== pk); } } own.forEach(it => { delete it.floor; }); }, "Delete floor “" + (has ? floorNamed(pk, name).name : flName(name)) + "”");
   return was.filter(it => flLow(locOf(it).floor) !== lo).length;
 }
 /* a folder's boundary drawn, redrawn (r = [x0, y0, x1, y1], page points) or removed (null); a floor without a folder gets one -> the folder */
@@ -12471,9 +13194,11 @@ async function floorRenameAsk(pk, name){
 }
 /* the menu of a floor row in the By page tree (⋯ or right-click) */
 function floorMenu(x, y, pk, name){
-  const f = floorNamed(pk, name), L = floorList(pk), at = f ? L.indexOf(f) : -1, n = floorItems(pk, name).length;
+  const f = floorNamed(pk, name), L = floorList(pk), at = f ? L.indexOf(f) : -1, n = floorItems(pk, name).length, rp = flRep(f), dbl = name ? floorRepNos(pk, name) : [];
   const ids = [...selIds()].filter(id => P.proj.items.some(i => i.id === id && flPk(i) === pk));
-  ctxShow([{h: name || "No floor", s: keyName(pk) + " · " + n + " measurement" + (n === 1 ? "" : "s")}, {t: "Zoom to it", k: "Dbl-click", fn: () => floorZoom(pk, name), dis: !(f && f.r) && !n},
+  ctxShow([{h: (name || "No floor") + (rp > 1 ? " ×" + rp : ""), s: keyName(pk) + " · " + n + " measurement" + (n === 1 ? "" : "s") + (rp > 1 ? " · every quantity × " + rp + " floors" : "")}, {t: "Zoom to it", k: "Dbl-click", fn: () => floorZoom(pk, name), dis: !(f && f.r) && !n},
+    name ? {t: "Repeats ×N… " + (rp > 1 ? "(now ×" + rp + ")" : "— a typical floor measured once"), fn: () => floorRepAsk(pk, name)} : null,
+    dbl.length ? {t: "⚠ " + dbl.length + " here also ha" + (dbl.length > 1 ? "ve a Nos of their" : "s a Nos of its") + " own (× Nos × " + rp + ") — select to check", fn: () => floorSelect(pk, dbl)} : null,
     name ? {t: "Move the selected here" + (ids.length ? " (" + ids.length + ")" : " — select on the drawing first"), fn: () => { const k = floorMove(ids, name, pk); toast(k ? k + " moved to “" + name + "”" : "Already in “" + name + "”", 2200); }, dis: !ids.length} : null,
     name ? {t: "Rename…", fn: () => floorRenameAsk(pk, name)} : null,
     name ? {t: f && f.r ? "Redraw its boundary" : "Draw its boundary", fn: () => floorBoxStart(pk, name)} : null,
@@ -12498,7 +13223,7 @@ async function floorsDialog(pk, found){
   const one = (f, i) => `<div class="cand"><input type="checkbox" data-flck="${i}"${!nT || f.titled !== false ? " checked" : ""} title="Add this floor"><input type="text" data-flnew="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name"><span class="small">${size(f.r)}${floorNamed(pk, f.name) ? " · its boundary replaces the one there" : ""}</span><button class="btn sm" data-flpz="${i}" title="Show this plan on the drawing (the dialog stays open)">Show</button></div>`;
   const prop = F.map((f, i) => !un || f.titled !== false ? one(f, i) : "").join("") + (un ? `<details style="margin-top:4px"><summary class="small">${un} other plan${un > 1 ? "s" : ""} with no floor title (sections, details, a site plan…) — tick one to add it as a floor</summary>${F.map((f, i) => f.titled === false ? one(f, i) : "").join("")}</details>` : "");
   const rows = L.map((f, i) => { const n = floorItems(pk, f.name).length;
-    return `<div class="cand"><input type="text" data-flname="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name" title="Type to rename"><span class="small">${n} measurement${n === 1 ? "" : "s"} · ${f.r ? "boundary drawn" : f.adhoc ? "set on its measurements" : "no boundary"}</span>
+    return `<div class="cand"><input type="text" data-flname="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name" title="Type to rename"><span class="small">${n} measurement${n === 1 ? "" : "s"} · ${f.r ? "boundary drawn" : f.adhoc ? "set on its measurements" : "no boundary"}</span><label class="small" title="Repeats: a typical floor measured once counts this many times (1 = once)${f.adhoc ? " — setting it makes the floor a folder of this page" + (floorList(pk).length && !flShared(pk) ? ", with its own conditions" : "") : ""}" style="white-space:nowrap">× <input type="number" data-flrep="${i}" value="${flRep(floorNamed(pk, f.name))}" min="1" max="${FL_REP_MAX}" step="1" style="width:52px" aria-label="Repeats (floors)"></label>
       <button class="btn sm" data-fla="zoom" data-i="${i}" title="Show it on the drawing"${f.r || n ? "" : " disabled"}>Zoom</button><button class="btn sm" data-fla="box" data-i="${i}" title="Click two corners round this floor's plan">${f.r ? "Redraw" : "Draw"} boundary</button>${f.r ? `<button class="btn sm" data-fla="unbox" data-i="${i}" title="Remove the boundary (the floor stays)">No boundary</button>` : ""}
       ${f.adhoc ? "" : `<button class="btn sm" data-fla="up" data-i="${i}" title="Earlier in the list"${i ? "" : " disabled"}>&#9650;</button><button class="btn sm" data-fla="down" data-i="${i}" title="Later in the list"${i < floorList(pk).length - 1 ? "" : " disabled"}>&#9660;</button>`}<button class="btn sm dng" data-fla="del" data-i="${i}" title="Delete the floor — its measurements are kept, out of any floor">Delete</button></div>`; }).join("");
   const body = `<p><b>${esc(keyName(pk))}</b> — one sheet with several floor plans split by floor: every measurement inside a floor's boundary is in that floor. The By page tree lists each floor with its own conditions and quantities, and the bill, the report and Excel split by floor.</p>
@@ -12519,6 +13244,8 @@ async function floorsDialog(pk, found){
     setTimeout(() => document.addEventListener("pointerdown", function back(e){ document.removeEventListener("pointerdown", back, true); e.stopPropagation(); e.preventDefault(); $("dlgBack").classList.remove("peek"); S.flShow = null; draw(); }, true), 0); }));
   B.querySelectorAll("[data-flname]").forEach(inp => inp.addEventListener("change", () => { const f = L[+inp.dataset.flname], r = floorRename(pk, f.name, inp.value);
     if (r === true) { f.name = flName(inp.value); inp.value = f.name; $("dlgErr").textContent = ""; } else { $("dlgErr").textContent = r; inp.value = f.name; } }));
+  B.querySelectorAll("[data-flrep]").forEach(inp => inp.addEventListener("change", () => { const f = L[+inp.dataset.flrep], s = String(inp.value).trim(), was = flSig(pk), r = s === "" ? "Repeats: a whole number from 1 to " + FL_REP_MAX : floorRepSet(pk, f.name, +s);   // a typical floor's × N
+    if (r === true) { $("dlgErr").textContent = ""; if (flSig(pk) !== was) again(); } else { $("dlgErr").textContent = r; inp.value = flRep(floorNamed(pk, f.name)); } }));   // (a floor that became a folder, or a folder made only for × N gone again: the list again)
   B.querySelectorAll("[data-fla]").forEach(b => b.addEventListener("click", async () => { const a = b.dataset.fla, f = L[+b.dataset.i];
     if (a === "find") { busy("Finding the floor plans on this sheet…"); let r = []; try { r = await floorDetect(pk); } finally { busy(""); } if (S.key === pk) floorsDialog(pk, r); return; }
     if (a === "draw" || a === "box" || a === "zoom" || a === "add" || a === "legs" || a === "leg1") { if (ask.cur) ask.cur(null); }
@@ -12786,6 +13513,8 @@ function validate(){
   overlapCheck("project").forEach(p => { if (dk.has(p.a.id + "|" + p.b.id)) return; const ca = cond(p.a.cond), cb = cond(p.b.cond);
     out.push({lvl: "WARNING", msg: `${uArea(p.sft)} counted twice where ${nmOf(p.a)} and ${nmOf(p.b)} overlap — ${ca === cb ? ca.name : ca.name + " / " + cb.name} on ${pageName(p.a)} (Review → Overlaps to fix)`, ov: ca === cb ? 1 : 2}); });
   floorGaps().forEach(g => E("WARNING", `${g.c.name}: measured on ${g.have} floor${g.have > 1 ? "s" : ""}${g.bldg ? " of " + g.bldg : ""} but not on ${g.miss.join(", ")} — check nothing was missed there`));
+  if (flRepAny()) Object.entries(P.proj.floors).forEach(([pk, L]) => (L || []).forEach(f => { const n = flRep(f), d = n > 1 ? floorNosOwn(pk, f.name) : []; if (d.length)   // a typical floor (× N) holding measurements with their own Nos too
+    E("WARNING", `${keyName(pk)} — ${f.name} (× ${n} floors): ${d.length} measurement${d.length > 1 ? "s have a Nos of their" : " has a Nos of its"} own too (${d.slice(0, 6).map(i => (i.label || kindName(i, cond(i.cond) || {})) + " ×" + i.nos).join(", ")}${d.length > 6 ? " …" : ""}) — counted Nos × ${n}: check nothing is counted twice`); }));
   const rc = P.proj.items.filter(i => i.qa === "recheck").length, ai = P.proj.items.filter(i => i.ai && i.qa !== "checked").length, cp = P.proj.items.filter(i => i.copied && i.qa !== "checked").length;
   if (rc) E("ERROR", `${rc} measurement${rc > 1 ? "s" : ""} marked Recheck required`);
   if (ai) E("WARNING", `${ai} AI-generated measurement${ai > 1 ? "s" : ""} not yet checked`);
@@ -13173,19 +13902,21 @@ async function mergeProject(text, pre, opt){
     if (ok) scUse = scDiff;
   }
   Object.entries(s.viewports).forEach(([k, L]) => { if (!L.length) return; if ((pr.viewports[k] || []).length) vpSkip++; else vp[k] = L.map(v => Object.assign({}, v, {id: uid("V")})); });
-  const fl = {}; let flN = 0, flAdd = 0, flSkip = 0;   // floor folders by name per page: a name already a folder on that page is kept as it is (what comes in under that name is in it)
-  Object.entries(s.floors || {}).forEach(([k, L]) => { (L || []).forEach(x => { flN++; if (((pr.floors || {})[k] || []).concat(fl[k] || []).some(y => low(y.name) === low(x.name))) { flSkip++; return; }
+  const fl = {}, flTake = [], flDiff = []; let flN = 0, flAdd = 0, flSkip = 0;   // floor folders by name per page: a name already a folder on that page is kept as it is (what comes in under that name is in it)
+  Object.entries(s.floors || {}).forEach(([k, L]) => { (L || []).forEach(x => { flN++; const y = ((pr.floors || {})[k] || []).concat(fl[k] || []).find(y => low(y.name) === low(x.name));
+    if (y) { flSkip++; const a = flRep(y), b = flRep(x); if (a !== b) { flDiff.push([k, y.name, a, b]); if (a < 2) flTake.push([y, b]); } return; }   // (its × N: kept when it has one, else the file's taken — warned either way)
     (fl[k] = fl[k] || []).push(Object.assign({}, x, {id: uid("FL"), r: Array.isArray(x.r) ? x.r.slice() : null})); flAdd++; }); });
+  const flShAdd = (s.flShare || []).filter(k => fl[k] && !((pr.floors || {})[k] || []).length && !(pr.flShare || []).includes(k));   // a page given its first folders keeps one condition for its floors, as in the file
   Object.entries(s.sheets).forEach(([k, v]) => { if (pr.sheets && pr.sheets[k]) shSkip++; else sh[k] = v; });
   const oAdd = []; let oUse = 0; s.openings.forEach(x => { if ((pr.openings || []).concat(oAdd).some(y => low(y.mark) === low(x.mark))) oUse++; else oAdd.push(Object.assign({}, x, {id: uid("O")})); });
   const bbWas = new Set(Object.keys(pr.bbImp || {}).filter(f => pr.bbImp[f].off));
-  const nAdd = scUse.length + iAdd.length + mAdd.length + cAdd.length + Object.keys(sc).length + Object.keys(vp).length + flAdd + Object.keys(sh).length + oAdd.length + kAdd.length + Object.keys(rAdd).length + Object.keys(eAdd).length + hAdd.length;
+  const nAdd = scUse.length + iAdd.length + mAdd.length + cAdd.length + Object.keys(sc).length + Object.keys(vp).length + flAdd + Object.keys(sh).length + oAdd.length + kAdd.length + Object.keys(rAdd).length + Object.keys(eAdd).length + hAdd.length + flTake.length;
   if (fAdd.length) { pr.files.push(...fAdd); s.files.forEach(f => { const id = fmap[f.id]; if (fAdd.some(x => x.id === id) && s.layersOff && s.layersOff[id] && !(pr.layersOff || {})[id]) { pr.layersOff = pr.layersOff || {}; pr.layersOff[id] = s.layersOff[id]; } }); }   // drawings: kept, as after + PDF
   if (nAdd) mutate(() => {
     pr.conds.push(...cAdd); pr.items.push(...iAdd); pr.marks = (pr.marks || []).concat(mAdd);
     if (lAdd.length) pr.mkLayers = (pr.mkLayers || []).concat(lAdd);
     if (Array.isArray(s.mkStatuses) && s.mkStatuses.length) pr.mkStatuses = [...new Set((pr.mkStatuses || []).concat(s.mkStatuses))].slice(0, 60);
-    Object.assign(pr.scales, sc); scUse.forEach(([k, v]) => { pr.scales[k] = Object.assign({}, v); }); Object.assign(pr.viewports, vp); if (flAdd) { pr.floors = pr.floors || {}; Object.entries(fl).forEach(([k, L]) => { pr.floors[k] = (pr.floors[k] || []).concat(L); }); } pr.sheets = Object.assign(pr.sheets || {}, sh); pr.openings = (pr.openings || []).concat(oAdd);
+    Object.assign(pr.scales, sc); scUse.forEach(([k, v]) => { pr.scales[k] = Object.assign({}, v); }); Object.assign(pr.viewports, vp); if (flAdd) { pr.floors = pr.floors || {}; Object.entries(fl).forEach(([k, L]) => { pr.floors[k] = (pr.floors[k] || []).concat(L); }); if (flShAdd.length) pr.flShare = (pr.flShare || []).concat(flShAdd); } flTake.forEach(([y, b]) => { y.n = b; }); pr.sheets = Object.assign(pr.sheets || {}, sh); pr.openings = (pr.openings || []).concat(oAdd);
     if (kAdd.length) pr.cols = (pr.cols || []).concat(kAdd); if (Object.keys(rAdd).length) pr.rot = Object.assign({}, pr.rot, rAdd);
     if (Object.keys(eAdd).length) pr.cadEd = Object.assign({}, pr.cadEd, eAdd); if (hAdd.length) pr.pageHide = (pr.pageHide || []).concat(hAdd);
     Object.entries(s.bbImp || {}).forEach(([f, v]) => { if (!v || !pr.files.some(x => x.id === f)) return; const w = (pr.bbImp || {})[f] || {};   // Bluebeam markups brought in there: not brought in twice here
@@ -13204,6 +13935,7 @@ async function mergeProject(text, pre, opt){
   if (aMiss.length) add("Markup pictures / files", "", "", "WARNING", aMiss.length + " not in this browser (a .json carries none — a .zdtakeoff does): shown empty");
   [["Page scales", s.scales, sc, scSkip], ["Viewports", s.viewports, vp, vpSkip], ["Sheet info", s.sheets, sh, shSkip]].forEach(([n, a, b, k]) => { const na = Object.keys(a).length; if (na) add(n, na, Object.keys(b).length + " added", "PASS", k ? k + " page" + (k > 1 ? "s" : "") + " already had one — kept" : ""); });
   if (flN) add("Floor folders", flN, flAdd + " added", "PASS", flSkip ? flSkip + " already a folder on that page (same name) — kept" : "");
+  flDiff.forEach(([k, nm, a, b]) => add("Floor folder × N", "×" + b, "×" + (a < 2 ? b : a), "WARNING", "“" + nm + "” on " + keyName(k) + " — ×N differs: here ×" + a + ", in the file ×" + b + " — " + (a < 2 ? "the file's ×" + b + " taken (what is here in it counts × " + b + " too)" : "kept ×" + a) + "; check"));
   if (scUse.length) add("Page scales replaced", scDiff.length, scUse.length + " replaced", "PASS", "the file's verified calibration now used on " + scUse.map(([k, v]) => keyName(k) + " (" + v.ptPerFt.toFixed(4) + " pt per ft)").join(", ") + " — quantities recalculated");
   else if (scDiff.length) add("Page scales", scDiff.length, "kept", "WARNING", "the file was measured at another verified scale on " + scDiff.map(([k, v]) => keyName(k) + " (" + v.ptPerFt.toFixed(4) + " pt per ft, here " + pr.scales[k].ptPerFt.toFixed(4) + ")").join(", ") + " — this project's scale kept");
   if (src.openings.length) add("Opening schedule", src.openings.length, oAdd.length + " added", "PASS", oUse ? oUse + " mark" + (oUse > 1 ? "s" : "") + " already in the schedule — kept" : "");
@@ -13481,7 +14213,7 @@ function dxfBuild(opts){
   P.proj.items.filter(it => it.file === S.fileId && it.page === S.pageNo).forEach(it => {
     const c = cond(it.cond), k = itemScale(it); if (!c || !it.pts || !it.pts.length || it.kind === "open") return;
     if (!k) { skipped++; return; }
-    const L = lname(c), q = rowsOf(it, k).reduce((a, r) => a + r.qty, 0), lab = (it.label ? it.label + " " : "") + c.name + " " + fq(q, c.unit) + " " + uL(c.unit);
+    const L = lname(c), q = rowsOf(it, k, true).reduce((a, r) => a + r.qty, 0), lab = (it.label ? it.label + " " : "") + c.name + " " + fq(q, c.unit) + " " + uL(c.unit) + (repOf(it) > 1 ? " x" + repOf(it) + " floors" : "");
     count++;
     if (c.type === "count") {
       it.pts.forEach(p => { const a = xy(p, k); put([0, "POINT"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0]); put([0, "CIRCLE"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0], [40, n4(0.5 * ftU)]); });
@@ -13599,46 +14331,44 @@ const PAL_KEY = "zdTakeoffPal";
 function palClean(t){ return String(t || "").replace(/[\u2190-\u2BFF\u{1F300}-\u{1FAFF}\uFE0F]/gu, "").replace(/\s+/g, " ").trim(); }
 function paletteCmds(){
   const L = [], seen = new Set();
-  const add = (t, run, g, k) => { t = palClean(t); if (!t || seen.has(g + "|" + t)) return; seen.add(g + "|" + t); L.push({t, run, g, k: k || ""}); };
-  const btn = (b, g) => {
-    if (b.disabled || b.closest("#dlgBack,#pal,#ctx")) return;
+  const add = (t, run, g, k, id) => { t = palClean(t); if (!t || seen.has(g + "|" + t)) return; seen.add(g + "|" + t); L.push({t, run, g, k: k || "", id: id || ""}); };
+  const btn = (b, g, full) => {   // full: with its title — a second button of the same name (New: a project, the agent's conversation)
+    if (b.disabled || b.closest("#dlgBack,#pal,#ctx") || (TEAM && b.hasAttribute("data-bak"))) return;   // (the team view has no Backups / Recover)
     const k = [...b.querySelectorAll("kbd")].map(x => x.textContent).join("+"), c = b.cloneNode(true); c.querySelectorAll("kbd,.vdot").forEach(x => x.remove());
     let t = palClean(c.textContent); const ti = palClean((b.title || "").split(/ — | \(|: /)[0]);
-    if (t.length < 3) t = ti; else if (ti && ti.toLowerCase() !== t.toLowerCase() && ti.length < 50 && !ti.toLowerCase().includes(t.toLowerCase())) t = t + " — " + ti;
-    add(t, () => b.click(), g, k);
+    if (t.length < 3) t = ti; else if (ti && ti.toLowerCase() !== t.toLowerCase() && ti.length < 50 && (full || !ti.toLowerCase().includes(t.toLowerCase()))) t = t + " — " + ti;
+    add(t, () => b.click(), g, k, b.dataset.tool ? "tool:" + b.dataset.tool : b.dataset.mod ? "mod:" + b.dataset.mod : b.dataset.rv ? "rv:" + b.dataset.rv : b.dataset.fn ? "fn:" + b.dataset.fn : b.id ? "#" + b.id : "");
   };
   if (!P.proj) {
-    add("New project", () => $("bNewProj").click(), "Project"); add("Import project (.json or .zdtakeoff)", () => $("impIn").click(), "Project"); add("Export projects (.zdtakeoff) — every project with its PDFs, to another computer", exportAllDialog, "Project"); add("Recover a deleted project (from its backups)", recoverDialog, "Project"); add("Full screen", fullScreen, "View");
-    add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,");
-    return L;
+    add("New project", () => $("bNewProj").click(), "Project"); add("Import project (.json or .zdtakeoff)", () => $("impIn").click(), "Project"); add("Export projects (.zdtakeoff) — every project with its PDFs, to another computer", exportAllDialog, "Project"); if (!TEAM) add("Recover a deleted project (from its backups)", recoverDialog, "Project"); add("Full screen", fullScreen, "View");
+    add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,", "settings"); add("Command aliases… — your own short names for commands", () => aliasDialog(), "Settings", "", "aliases");
+    return palAlias(L);
   }
   document.querySelectorAll("#tools [data-tool]").forEach(b => btn(b, "Tool"));
   add("Units: feet — ft, Sft, cft", () => setUnits("ft"), "View"); add("Units: metres — m, m², m³ (metric)", () => setUnits("m"), "View");
   document.querySelectorAll("#tools [data-mod]").forEach(b => btn(b, "Modify")); document.querySelectorAll("#tools [data-rv]").forEach(b => btn(b, "Check")); document.querySelectorAll("#tools [data-fn]").forEach(b => btn(b, "Tool"));
-  add("Ortho on / off", () => setOrtho(!S.ortho), "Tool", "F8"); add("Polar tracking on / off", () => setPolar(!S.polar), "Tool", "F10"); add("Object snaps…", () => snapPopToggle(true), "Tool");
+  add("Ortho on / off", () => setOrtho(!S.ortho), "Tool", "F8", "ortho"); add("Polar tracking on / off", () => setPolar(!S.polar), "Tool", "F10", "polar"); add("Object snaps…", () => snapPopToggle(true), "Tool", "", "osnap");
   add("Search the measurement sheet", () => { const q = $("shQ"); if (q) { q.focus(); q.select(); } }, "View");
-  Object.entries(MK_TOOL_NAMES).forEach(([t, n]) => add("Markup: " + n, () => setTool(t), "Tool"));
+  Object.entries(MK_TOOL_NAMES).forEach(([t, n]) => add("Markup: " + n, () => setTool(t), "Tool", "", "tool:" + t));
   add("Markups list — filter, statuses, replies, summaries (Alt+L)", () => mlToggle(true), "View");
   add("Next unchecked measurement", nextUnchecked, "Check");
-  if (S.page) add((S.unmOn ? "Hide" : "Show") + " what is not measured yet — the spaces inside the walls no area covers, shaded red", () => unmToggle(), "Check");
-  if (S.page) add("Name rooms by contents (this page) — Bath, Kitchen, Stair, Lift/Shaft, Balcony, Store from the lines in each (by layer)", nameRooms, "Modify");
+  if (S.page) add((S.unmOn ? "Hide" : "Show") + " what is not measured yet — the spaces inside the walls no area covers, shaded red", () => unmToggle(), "Check", "", "unmshow");
   add("Combine the selected areas into one (union) — merge them, small gaps between them filled", () => combineAreas(), "Modify");
-  if (S.page) add("Trace the whole floor — every room, washroom, corridor, threshold and wall run from the drawing's wall layers (a CAD PDF, or the AutoCAD plan on screen)", traceFloorUI, "Tool");
-  if (S.page) add("Auto area: every room in a window…", autoWindowUI, "Tool");
-  add("Learned skills — how your team takes off (the agent learns it from your takeoffs)", () => learnDialog(), "Tool"); if (S.page) add("Apply learned skills to the rooms on this page", () => learnApply("page"), "Tool");
-  if (S.page) { add("Areas by hatch pattern — ceilings / floors grouped by the pattern drawn inside them", () => hatchSplitDialog(), "Tool"); add("Spot levels — click in, or read the levels written on the drawing (earthworks)", levelsPlace, "Tool");
-    add("Spot levels — read those written on this page", levelsRead, "Tool"); add("Spot levels on this page — edit, delete, unit", levelsList, "Tool"); add("Cut / fill from spot levels (earthworks)", () => cutFillDialog(), "Tool"); }
+  /* (Name rooms, Trace floor, Rooms in box, Learned skills, Apply skills, Hatch areas, Cut / fill, Scan lines and Backups come from their ribbon buttons above, one entry each) */
+  if (S.page) { add("Spot levels — click in, or read the levels written on the drawing (earthworks)", levelsPlace, "Tool");
+    add("Spot levels — read those written on this page", levelsRead, "Tool"); add("Spot levels on this page — edit, delete, unit", levelsList, "Tool"); }
   add("Check before export (errors and warnings)", exportMenu, "Check");
   add("Excel measurement sheet", exportExcel, "Export"); add("CSV", exportCsv, "Export"); add("BOQ Excel — house format (Main BOQ + Measurement + Summary)", boqXls, "Export"); add("BOQ (house format) — standard items, floors, Main BOQ", openBoq, "Costing");
-  if (S.page) add("DXF (AutoCAD) — this page's takeoff as drawing layers", exportDxf, "Export");
-  add("Cross-hair on / off — hair-lines across the whole window", () => setXh(!S.xh), "View", "Shift+C");
+  if (S.page) add("DXF (AutoCAD) — this page's takeoff as drawing layers", exportDxf, "Export", "", "dxf");
+  add("Labels — show / hide the measurement labels", () => setLblOn(!S.lbl.on), "View", "L", "lbl");   // (typed: labels — the tags written on the drawings are Count tags…)
+  add("Cross-hair on / off — hair-lines across the whole window", () => setXh(!S.xh), "View", "Shift+C", "xhair");
   add("Magnifier on / off — a 3× glass at the cursor while drawing and measuring", () => setMag(!MAG.on), "View", "Shift+G");
   if (S.page) { add("Marked-up page (.png)", exportPng, "Export"); add("Marked-up page (.pdf)", () => exportPdf(false, "ui"), "Export"); }
   add("All project sheets (.pdf)", () => exportPdf(true, "ui"), "Export"); add("Project (.json) — measurements only", exportJson, "Export");
   add("Project + PDFs (.zdtakeoff) — to move to another computer", exportBundle, "Export"); add("All projects + PDFs (.zdtakeoff) — every project, to another computer", exportAllDialog, "Export");
   if (S.page && !cadMeta(S.fileId)) { add("Bluebeam: import this PDF's markups — measurements become conditions", () => bbImport(S.fileId), "Page");
-    const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View"); } if (!TEAM) add("Backups of this project", () => backupsDialog(), "Project"); add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
-  if (S.page) add("Plot / print — a window, the view or the page, at a scale", plotDialog, "Export", "Ctrl+P");
+    const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View", "", "bbshow"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View", "", "bbshow"); } add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
+  if (S.page) add("Plot / print — a window, the view or the page, at a scale", plotDialog, "Export", "Ctrl+P", "plot");
   if (S.page && cadMeta(S.fileId)) add("AutoCAD quantities — lengths, areas and blocks from the drawing", () => cadQtyDialog(), "Page");
   add("Background: black, as AutoCAD's model space", () => setBg("black"), "View"); add("Background: white", () => setBg("white"), "View"); add("Background: auto — black for AutoCAD drawings, white for PDFs", () => setBg("auto"), "View");
   add("Monochrome view on / off", () => setMono(!S.mono), "View");
@@ -13649,46 +14379,72 @@ function paletteCmds(){
   add("AutoCAD edits: put this drawing back as it was read", () => cedRestore(), "Modify");
   if (S.page) { add("Split window: this drawing in two windows (side by side)", () => splitOpen("same", "v"), "View", "Ctrl+\\"); add("Split window: stacked, one above the other", () => splitOpen("same", "h"), "View"); }
   if (P.proj) add("Split window: open another project in a second window…", splitPickProject, "View");
-  if (SPLIT.on) { add("Split window: close (back to one window)", () => splitClose(), "View", "Ctrl+\\"); add("Split window: work in the other window", splitFocusNext, "View", "F6"); add("Split window: sync zoom & pan " + (SPLIT.sync ? "off" : "on"), () => splitSetSync(!SPLIT.sync), "View");
-    add("Split window: link cursor " + (SPLIT.link ? "off" : "on"), () => splitSetLink(!SPLIT.link), "View"); add("Split window: give the other window this zoom and position", () => splitMatch(), "View"); add("Split window: swap the windows", splitSwap, "View"); }
-  add("Export pages… — PDF, PDF per page, PNG or JPEG; pages, resolution, legend", () => exportPagesDialog(), "Export");
+  if (SPLIT.on) { add("Split window: close (back to one window)", () => splitClose(), "View", "Ctrl+\\"); add("Split window: work in the other window", splitFocusNext, "View", "F6"); add("Split window: sync zoom & pan " + (SPLIT.sync ? "off" : "on"), () => splitSetSync(!SPLIT.sync), "View", "", "splitsync");
+    add("Split window: link cursor " + (SPLIT.link ? "off" : "on"), () => splitSetLink(!SPLIT.link), "View", "", "splitlink"); add("Split window: give the other window this zoom and position", () => splitMatch(), "View"); add("Split window: swap the windows", splitSwap, "View"); }
+  add("Export pages… — PDF, PDF per page, PNG or JPEG; pages, resolution, legend", () => exportPagesDialog(), "Export", "", "export");
   add("Export the pages with takeoff as one PDF…", () => exportPagesDialog({scope: "tk", fmt: "pdf"}), "Export"); add("Export pages as PNG images (high resolution)…", () => exportPagesDialog({fmt: "png"}), "Export");
   add("Takeoff report — print or save as PDF", reportPrint, "Export"); add("Report… — rows by condition, page or floor, your columns, totals — Excel or CSV", reportDialog, "Export");
   add("Import PDFs — choose pages, version set…", () => $("impPdfIn").click(), "Project"); add("Add a folder of PDFs…", () => $("dirIn").click(), "Project"); add("Add photos / scans as pages (JPG, PNG)…", () => $("imgIn").click(), "Project");
-  add("Sheet info from the title blocks (AI read)…", () => autoSheetDialog(), "Page"); add("Read scanned drawings — OCR: words and lines (walls, beams, columns)…", () => ocrDialog(), "Page"); add("Show / hide the lines read from a scan", () => vecToggle(), "View");
+  add("Sheet info from the title blocks (AI read)…", () => autoSheetDialog(), "Page"); add("Read scanned drawings — OCR: words and lines (walls, beams, columns)…", () => ocrDialog(), "Page");
   add("Pages panel — search, filter, pin and tick pages", () => wsLayout("pages"), "View");
   [["takeoff", "Workspace: takeoff (all panels)"], ["focus", "Workspace: drawing only"], ["pages", "Workspace: pages + drawing"], ["check", "Workspace: pages + measurement sheet"]].forEach(([l, t]) => add(t, () => wsLayout(l), "View"));
   add("Toolbar: icons only / icons and names", () => wsSet({tb: wsPref().tb === "icons" ? "full" : "icons"}), "View"); add("Minimap on / off", () => wsSet({mini: !wsPref().mini}), "View"); add("Full screen", fullScreen, "View");
   add("Save now", () => { savePr = P.proj; flushSave().then(ok => toast(ok ? "Saved in this browser" : "Not saved — see the message above")); }, "Project", "Ctrl+S");
-  add("Undo", undoAny, "Edit", "Ctrl+Z"); add("Redo", redoAny, "Edit", "Ctrl+Y");
+  add("Undo", undoAny, "Edit", "Ctrl+Z", "undo"); add("Redo", redoAny, "Edit", "Ctrl+Y", "redo");
+  add("Erase — in AutoCAD Mode the AutoCAD objects selected, else the measurements and markups selected", cmdErase, "Modify", "Delete", "erase");
+  add("Layers — the drawing's layers on / off (la A-WALL finds a layer or a block)", cmdLayers, "View", "", "layers"); add("Properties — the details of what is selected", cmdProps, "View", "", "props");
+  add("Regen — draw the drawing again", cmdRegen, "View", "", "regen"); add("Command aliases… — your own short names for commands", () => aliasDialog(), "Settings", "", "aliases");
   add("Find text on the drawings", () => { $("findIn").focus(); $("findIn").select(); }, "View", "Ctrl+F");
-  add("Set scale", scaleDialog, "Page", "K"); add("Keyboard shortcuts", keysDialog, "Help");
-  add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,"); add("Professional defaults — and apply them to what is drawn…", defaultsDialog, "Settings");
-  setPages().forEach(p => add("Settings: " + p.n + " — " + p.d, () => settingsDialog(p.id), "Settings"));
+  add("Set scale", scaleDialog, "Page", "K"); add("Keyboard shortcuts", keysDialog, "Help", "", "keys");
+  add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,", "settings"); add("Professional defaults — and apply them to what is drawn…", defaultsDialog, "Settings");
+  setPages().forEach(p => add("Settings: " + p.n + " — " + p.d, () => settingsDialog(p.id), "Settings", "", "set:" + p.id));
   add("AI engine — local AI (free, offline) setup and benchmark", locSetup, "AI"); add("KPIs — Auto area and agent performance (from recorded results)", kpiDialog, "AI"); add("Project knowledge — documents and offline search", kbDialog, "AI"); add("Agent instructions — the working rules the AI follows", rulesDialog, "AI");
-  add("Invert selection", invertSel, "Select", "Ctrl+I"); add("Quick select… (by condition, kind, markup type, check state)", quickSelect, "Select"); add("Deselect all", clearSel, "Select", "Esc");
+  add("Invert selection", invertSel, "Select", "Ctrl+I", "invert"); add("Quick select… (by condition, kind, markup type, check state)", quickSelect, "Select", "", "qselect"); add("Deselect all", clearSel, "Select", "Esc");
     add("Pick a condition — the recent ones and every one, with a filter", () => condPop(true), "Condition", "J"); add("Back to the condition used before", condBack, "Condition", "`");
     add("Nos for each new measurement — ×2, ×3 … typical rooms, units, floors", nosMenu, "Tool"); add("Set Nos of the selection…", nosSelDialog, "Modify"); add("Auto takeoff — the free agents and fast tools in one menu", autoMenu, "Tool");
-    add("Zoom window — drag a box round the part to see", () => setTool("zoomwin"), "View", "Z"); add("Fit page", () => { fit(); renderHi(); }, "View", "F");
+    add("Zoom window — drag a box round the part to see", () => setTool("zoomwin"), "View", "Z", "tool:zoomwin"); add("Fit page", () => { fit(); renderHi(); }, "View", "F");
     add("New condition", () => editCond(null), "Condition"); add("Custom columns… — your own figures per condition by formula (Tiles = Q / 4 * 1.05)", colsDialog, "Condition");
   add("Apply to pages / typical floors… — the selection, or a condition on this page, to the same place on other pages", () => copyToPagesDialog(selIds().size ? null : S.cond), "Edit"); add("All projects", showStart, "Project");
-  document.querySelectorAll("header button[id], #viewPop button[id], #qaBar button, aside button[id], .panel button[id]").forEach(b => btn(b, b.closest("#viewPop") ? "View" : b.closest("#qaBar") ? "Check" : "Button"));
+  if (P.proj && S.key) floorsOf(S.key).forEach(f => { const pk = S.key, n = flRep(floorNamed(pk, f.name)); add("Repeats ×N of floor “" + f.name + "” — a typical floor measured once counts N times" + (n > 1 ? " (now ×" + n + ")" : ""), () => floorRepAsk(pk, f.name), "Tool", "", "flrep:" + f.name); });   // (the floors of the page open now)
+  document.querySelectorAll("header button[id], #viewPop button[id], #qaBar button, aside button[id], .panel button[id]").forEach(b => { const n = L.length, g = b.closest("#viewPop") ? "View" : b.closest("#qaBar") ? "Check" : "Button"; btn(b, g); if (L.length === n && b.id && !L.some(c => c.id === "#" + b.id)) btn(b, g, true); if (L.length > n) L[n].gen = 1; });   // gen: the panels' own buttons (Auto, New, Rooms, Check …) — in Ctrl+K and the lists, never run by a name typed in the command line
   P.proj.conds.forEach(c => add("Use condition: " + c.name + " (" + (c.type === "count" ? "count" : c.unit || c.type) + ")", () => { S.cond = c.id; setTool(c.type === "count" ? "count" : "draw"); refresh(); toast("Condition: " + c.name, 1800); }, "Condition"));
   palAlias(L);
   let n = 0; P.proj.files.forEach(f => { for (let i = 1; i <= f.pages && n < 600; i++, n++) { const sh = (P.proj.sheets || {})[keyOf(f.id, i)] || {}; add("Go to: " + f.name.replace(/\.pdf$/i, "") + " p." + i + (sh.no ? " · " + sh.no : "") + (sh.title ? " " + sh.title : ""), () => gotoPage(f.id, i), "Page"); } });
   return L;
 }
-/* AutoCAD command aliases: type tr + Enter for Trim, f for Fillet, sc for Scale… (the command whose name starts so; a "…" one — the dialog — first) */
-const PAL_ALIAS = [["tr", "trim"], ["ex", "extend"], ["f", "fillet"], ["fil", "fillet"], ["cha", "chamfer"], ["s", "stretch"], ["str", "stretch"], ["sc", "scale selection"], ["scale", "scale selection"],
-  ["ro", "rotate…"], ["rotate", "rotate…"], ["o", "offset"], ["off", "offset"], ["m", "move"], ["mo", "move"], ["co", "copy"], ["cp", "copy"], ["mi", "mirror"], ["br", "break"], ["j", "join"], ["x", "explode"], ["mer", "merge areas"], ["merge", "merge areas"], ["uni", "merge areas"], ["union", "merge areas"], ["unm", "unmerge"], ["unmerge", "unmerge"],
-  ["ar", "array"], ["l", "length"], ["rec", "rect"], ["qi", "quick items"], ["ci", "circle"], ["pol", "polygon"], ["qs", "quick select"], ["qselect", "quick select"], ["inv", "invert selection"], ["di", "measure"], ["dist", "measure"], ["dan", "angle"], ["dimangular", "angle"], ["dra", "radius"], ["dimradius", "radius"], ["ddi", "radius"], ["z", "zoom window"], ["pl", "plot"], ["xh", "cross-hair"], ["cross", "cross-hair"],
-  ["dxf", "dxf"], ["dxfout", "dxf"], ["u", "undo"], ["re", "redo"], ["or", "ortho"], ["po", "polar"], ["os", "object snaps"], ["lock", "lock"], ["w", "auto area", 1], ["aa", "auto area", 1]];   // (1: the command of exactly that name — the Auto area tool, not "Auto area: every room in a window…")
-function palAlias(L){
-  PAL_ALIAS.forEach(([a, pre, ex]) => {
-    const m = L.filter(c => c.t.toLowerCase().startsWith(pre)), c = (ex && m.find(x => x.t.toLowerCase() === pre)) || m.find(x => x.t.includes("…")) || m[0];
-    if (c) (c.al = c.al || []).push(a);
-  });
+/* AutoCAD command aliases (acad.pgp) where the app has the tool, and the app's own: tr + Enter (or Space) is Trim, e Erase, pl a Length run, la Layers …
+   [alias, the command's id]: a ribbon button's data-tool / data-mod / data-rv / data-fn ("tool:trim", "mod:move"), or an id given in paletteCmds ("erase").
+   Where the app's old alias differed from AutoCAD's and the app has AutoCAD's tool, AutoCAD's wins: pl is PLINE (a Length run; Plot is plot / print),
+   re REGEN (Redo: redo or Ctrl+Y), mo PROPERTIES (Move: m). Kept where the app lacks AutoCAD's tool: po Polar (AutoCAD: POINT), w Auto area (WBLOCK);
+   l stays a Length run (LINE). Your own come first: Settings > Keyboard shortcuts, or Aliases… under the command line's list. */
+const PAL_ALIAS = [["tr", "tool:trim"], ["ex", "tool:extend"], ["f", "tool:fillet"], ["fil", "tool:fillet"], ["cha", "tool:chamfer"], ["s", "tool:stretch"], ["str", "tool:stretch"], ["sc", "mod:scalesel"], ["scale", "mod:scalesel"],
+  ["ro", "mod:rot"], ["rotate", "mod:rot"], ["o", "mod:offset"], ["off", "mod:offset"], ["m", "mod:move"], ["co", "mod:copy"], ["cp", "mod:copy"], ["mi", "mod:fh"], ["mirror", "mod:fh"], ["br", "tool:break"], ["j", "mod:join"], ["x", "mod:explode"],
+  ["mer", "mod:merge"], ["merge", "mod:merge"], ["uni", "mod:merge"], ["union", "mod:merge"], ["unm", "mod:unmerge"], ["unmerge", "mod:unmerge"], ["ar", "mod:array"], ["lock", "mod:lock"],
+  ["l", "tool:draw"], ["pl", "tool:draw"], ["pline", "tool:draw"], ["rec", "tool:rect"], ["c", "tool:circle"], ["ci", "tool:circle"], ["pol", "tool:polygon"], ["w", "tool:auto"], ["aa", "tool:auto"], ["area", "tool:auto"], ["bo", "tool:auto"], ["boundary", "tool:auto"],
+  ["qi", "fn:quick"], ["qs", "qselect"], ["qselect", "qselect"], ["inv", "invert"], ["e", "erase"], ["erase", "erase"],
+  ["di", "tool:measure"], ["dist", "tool:measure"], ["mea", "tool:measure"], ["measuregeom", "tool:measure"], ["dan", "tool:angle"], ["dimangular", "tool:angle"], ["dra", "tool:radius"], ["dimradius", "tool:radius"], ["ddi", "tool:radius"], ["dimdiameter", "tool:radius"],
+  ["dli", "tool:dimension"], ["dimlinear", "tool:dimension"], ["dal", "tool:dimension"], ["dimaligned", "tool:dimension"], ["dim", "tool:dimension"], ["rev", "tool:cloud"], ["revcloud", "tool:cloud"], ["ma", "tool:match"], ["matchprop", "tool:match"],
+  ["t", "tool:mk_text"], ["mt", "tool:mk_text"], ["mtext", "tool:mk_text"], ["dt", "tool:mk_text"], ["text", "tool:mk_text"], ["el", "tool:mk_ellipse"], ["le", "tool:mk_callout"], ["qleader", "tool:mk_callout"], ["mld", "tool:mk_callout"], ["mleader", "tool:mk_callout"],
+  ["la", "layers"], ["layer", "layers"], ["li", "props"], ["ls", "props"], ["list", "props"], ["pr", "props"], ["props", "props"], ["ch", "props"], ["mo", "props"],
+  ["z", "tool:zoomwin"], ["zoom", "tool:zoomwin"], ["p", "tool:pan"], ["re", "regen"], ["regen", "regen"], ["rea", "regen"], ["r", "regen"], ["ra", "regen"], ["redraw", "regen"], ["u", "undo"], ["redo", "redo"],
+  ["or", "ortho"], ["ortho", "ortho"], ["po", "polar"], ["polar", "polar"], ["os", "osnap"], ["osnap", "osnap"], ["ds", "set:snap"], ["dsettings", "set:snap"], ["op", "settings"], ["options", "settings"],
+  ["xh", "xhair"], ["cross", "xhair"], ["plot", "plot"], ["print", "plot"], ["exp", "export"], ["dxf", "dxf"], ["dxfout", "dxf"]];
+function palAlias(L){   // each alias on its command (c.al, for the lists); L.amap: alias -> command (yours first), L.abuilt: the built-in ones, L.aUser: yours -> what they run
+  const byId = new Map(), A = new Map(), U = new Map();
+  L.forEach(c => { if (c.id && !byId.has(c.id)) byId.set(c.id, c); });
+  PAL_ALIAS.forEach(([a, id]) => { const c = byId.get(id); if (c && !A.has(a)) A.set(a, c); });
+  L.abuilt = new Map(A);
+  aliasUser().forEach(u => { U.set(u.a, u.c); const c = aliasTarget(u.c, L, u.id); if (c) A.set(u.a, c); else A.delete(u.a); });   // (yours, when what it runs is not here now: not the built-in one either)
+  A.forEach((c, a) => { (c.al = c.al || []).push(a); });
+  L.amap = A; L.aUser = U;
   return L;
+}
+function aliasTarget(t, L, id){   // what one of your aliases runs: the command it was added for (by its id — a toggle's title changes: Show / Hide), a command typed with its number ("ro 90"), a built-in alias, a command's name or its title
+  const byId = id && L.find(c => c.id === id); if (byId) return byId;
+  t = String(t || "").trim(); if (!t) return null;
+  const ty = palTyped(t); if (ty.length) return ty[0];
+  const tl = t.toLowerCase().replace(/\s+/g, " ");
+  return (L.abuilt && L.abuilt.get(tl)) || cmdName(tl, L) || L.find(c => c.t.toLowerCase() === tl) || null;   // (a panel's own button: by its whole title)
 }
 function palTyped(q){   // a command typed with its number: "ro 37", "sc 1.5", "f 0.5", "cha 0.5 0.75", "o 0.375"
   const out = [], num = "(-?\\d*\\.?\\d+)"; let m;
@@ -13699,6 +14455,7 @@ function palTyped(q){   // a command typed with its number: "ro 37", "sc 1.5", "
     if ((m = new RegExp("^(?:sc|scale)\\s+" + num + "$", "i").exec(q)) && +m[1] > 0) { const f = +m[1]; add("Scale the selection × " + f, () => scaleBy(f)); add("Scale a copy of the selection × " + f, () => scaleBy(f, {copy: true})); }
     if ((m = new RegExp("^(?:f|fil|fillet)\\s+" + num + "$", "i").exec(q)) && +m[1] >= 0) add("Fillet with radius " + m[1] + " ft", () => { S.fc.r = +m[1]; S.fcSkip = true; setTool("fillet"); });
     if ((m = new RegExp("^(?:cha|chamfer)\\s+" + num + "(?:\\s+" + num + ")?$", "i").exec(q)) && +m[1] >= 0) add("Chamfer " + m[1] + " × " + (m[2] || m[1]) + " ft", () => { S.fc.d1 = +m[1]; S.fc.d2 = +(m[2] || m[1]); S.fcSkip = true; setTool("chamfer"); });
+    if ((m = /^(?:la|layer|layers)\s+(\S.*)$/i.exec(q))) { const nm = m[1].trim(); add("Layer or block “" + nm + "” — find it in the Layers list", () => cmdLayer(nm)); }
     if ((m = new RegExp("^(?:o|off|offset)\\s+" + num + "$", "i").exec(q)) && +m[1] > 0) { const it = [...selIds()].map(objById).filter(o => o && o.cond && onPage(o))[0]; if (it) add("Offset the selected measurement " + m[1] + " ft (keeping the original)", () => offsetItem(it, +m[1], true)); }
   }
   return out;
@@ -13707,57 +14464,312 @@ function palHi(t, q){   // the typed words marked in a command's name
   const w = q.toLowerCase().split(/\s+/).filter(x => x && !/^[a-z]+:$/.test(x)).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return w.length ? esc(t).replace(new RegExp("(" + w.map(x => esc(x)).join("|") + ")", "ig"), '<span class="pm">$1</span>') : esc(t);
 }
-function palScore(c, q){
+function palScore(c, q, noUse){   // noUse: without the usage weighting (the command line: the same letters always list the same commands)
   if (!q) return 1;
   const ql = q.toLowerCase().trim();
   if (c.al && c.al.indexOf(ql) >= 0) return 100;   // an exact alias is the first answer
   const t = (c.t + " " + c.g).toLowerCase(), w = ql.split(/\s+/).filter(Boolean), tl = c.t.toLowerCase();
-  if (w.every(x => t.includes(x))) return 10 + (tl.startsWith(w[0]) ? 6 : new RegExp("(^|[\\s:(—-])" + w[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(tl) ? 3 : 0) + (c.g === "Page" ? -2 : 0) + palUse(c) - tl.length / 200;
+  if (w.every(x => t.includes(x))) return 10 + (tl.startsWith(w[0]) ? 6 : new RegExp("(^|[\\s:(—-])" + w[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(tl) ? 3 : 0) + (c.g === "Page" ? -2 : 0) + (noUse ? 0 : palUse(c)) - tl.length / 200;
   const q2 = ql.replace(/\s+/g, "");   // letters in order ("shtr" -> "Shutter…"): a looser match, listed after the exact ones
   if (q2.length >= 3) { let j = 0, i0 = -1, i1 = 0; for (let i = 0; i < tl.length && j < q2.length; i++) if (tl[i] === q2[j]) { if (i0 < 0) i0 = i; i1 = i; j++; }
-    if (j === q2.length) return Math.max(1, 4 + palUse(c) - (i1 - i0 + 1 - q2.length) / 40 - tl.length / 400); }   // the letters close together first: "crsshr" is Cross-hair, not Cut / fill from spot levels
+    if (j === q2.length) return Math.max(1, 4 + (noUse ? 0 : palUse(c)) - (i1 - i0 + 1 - q2.length) / 40 - tl.length / 400); }   // the letters close together first: "crsshr" is Cross-hair, not Cut / fill from spot levels
   return 0;
 }
 let PAL_USE = null;
 function palUse(c){ if (!PAL_USE) { try { PAL_USE = JSON.parse(pref("zdTakeoffPalUse") || "{}"); } catch (e) { PAL_USE = {}; } } return Math.min(2, (PAL_USE[c.t] || 0) * 0.25); }
-/* the command line (status bar, AutoCAD-style): an alias or a command's name + Enter runs it — tr, f 0.5, ro 37, pol 8, qs —
-   Enter on an empty line repeats the last command, ↑ / ↓ walk the history (kept in this browser), Esc leaves it. ":" from the
-   drawing puts the cursor in it. Typing in it never reaches the tool shortcuts. */
+/* the command line (status bar, AutoCAD-style) — it never guesses. A line runs only when it is a command typed with its number or name
+   (f 0.5, ro 37, pol 8, la A-WALL), an alias (yours first, then AutoCAD's: tr, e, pl …), a command's exact name, or 4 or more letters
+   that only one command's name starts with; anything else says "Unknown command" with the 5 nearest to click — and what usage made
+   popular never changes what runs. While typing, the 6 best are listed above the line: ↑ / ↓ choose, Enter or Space runs the one
+   chosen (or the exact one), Esc closes. Enter (or Space) on an empty line repeats the last command, ↑ / ↓ on it walk the history (kept
+   in this browser), Esc leaves it. ":" from the drawing puts the cursor in it — and with AutoCAD keys on (Settings > Keyboard shortcuts;
+   on in AutoCAD Mode by default) so does any letter typed with the pointer on the drawing. Typing in it never reaches the tool keys. */
 const CMD_KEY = "zdTakeoffCmdHist";
+const CP = {mode: "", list: [], at: -1, moved: false, q: "", head: "", L: null, sayList: []};   // the list above the command line: "sug" while typing, "unk" after an unknown line
+let CMD_SPY = null, CMD_SPY_PASS = false;   // tests: a function handed each command the command line would run, in its place (PASS: and then it runs)
 function cmdHist(){ try { return JSON.parse(pref(CMD_KEY) || "[]"); } catch (e) { return []; } }
-function cmdFind(q){   // the command a typed line runs: a typed command with its number, an exact alias, else the best name match
-  const t = palTyped(q); if (t.length) return t[0];
-  const best = paletteCmds().map(c => ({c, s: palScore(c, q)})).filter(o => o.s > 0).sort((a, b) => b.s - a.s)[0];
-  return best && best.s >= 10 ? best.c : null;
+function cmdHistAdd(q){ try { pref(CMD_KEY, JSON.stringify([q].concat(cmdHist().filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 30))); } catch (e) {} }
+function palHead(t, bare){   // a command's name: its title up to " — " or " (", without "…" — bare: without a "Markup: ", "Settings: " or "Use condition: " in front (never "Units: ", "Background: " …: feet, white alone name nothing)
+  const h = String(t || "").split(/ — | \(/)[0].replace(/…/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  return bare ? h.replace(/^(markup|settings|use condition):\s+/, "") : h;
 }
+function cmdName(q, L){   // exactly a command's name or title — else the one command whose name starts with the 4 or more letters typed (never one of several);
+  q = String(q || "").replace(/\s+/g, " ").trim().toLowerCase(); if (!q) return null;   // a panel's own button (c.gen) is never the one — but a name it has or starts makes the start ambiguous (rooms: Rooms in box, the Rooms agent)
+  const ex = L.find(c => !c.gen && (c.t.toLowerCase() === q || palHead(c.t) === q)) || L.find(c => !c.gen && palHead(c.t, true) === q);
+  if (ex || q.length < 4) return ex || null;
+  const M = L.filter(c => palHead(c.t).startsWith(q) || palHead(c.t, true).startsWith(q));
+  return M.length && !M[0].gen && M.every(c => c === M[0] || (c.id && c.id === M[0].id)) ? M[0] : null;
+}
+function cmdFind(q, L){   // the command a typed line runs, or null: typed with its number / name, an alias (yours first), an exact name, a unique 4+ letter start
+  q = String(q || "").trim(); if (!q) return null;
+  const t = palTyped(q); if (t.length) return t[0];
+  L = L || paletteCmds(); const ql = q.toLowerCase().replace(/\s+/g, " ");
+  return (L.amap && L.amap.get(ql)) || cmdName(ql, L);
+}
+function cmdSuggest(q, L, n){   // what the command line lists for a line: the exact one first, then the best by palScore without the usage weighting
+  q = String(q || "").trim(); if (!q) return {ex: null, list: []};
+  L = L || paletteCmds(); const ex = cmdFind(q, L), out = ex ? [ex] : [];
+  palTyped(q).forEach(c => { if (out.length < n && !out.some(o => o.t === c.t)) out.push(c); });
+  L.map(c => ({c, s: palScore(c, q, true)})).filter(o => o.s > 0).sort((a, b) => b.s - a.s).forEach(o => { if (out.length < n && !out.includes(o.c)) out.push(o.c); });
+  return {ex, list: out};
+}
+function cmdList(){ return CP.L || (CP.L = paletteCmds()); }   // (kept while one line is typed)
+function cmdShort(c){ return String(c && c.t || "").split(" — ")[0]; }
+function cmdAl(c, q){ const A = (c.al || []).slice().sort((a, b) => a.length - b.length), ql = String(q || "").trim().toLowerCase(); return A.includes(ql) ? ql : A[0] || ""; }
+function cmdExec(c){ if (CMD_SPY) { try { CMD_SPY(c); } catch (e) {} if (!CMD_SPY_PASS) return; }
+  Promise.resolve().then(() => { S.cmdEnd = 1; try { return c.run(); } finally { S.cmdEnd = 0; } }).catch(e => toast(String(e && e.message || e), 5000)); }   // S.cmdEnd: a tool it starts finishes the run being drawn first (setTool), never drops it
+function cmdSay(html, err, title){ const s = $("cmdSay"); if (!s) return; s.innerHTML = html; s.className = "cmdsay" + (err ? " err" : ""); s.title = title || s.textContent; }
+const CMD_RUNS = ["draw", "ded", "measure", "fence", "mk_polyline", "mk_polygon"];   // the tools that draw a run of clicks: C (CLOSE) ends it there
+function cmdCloseOk(q, L){ const ql = String(q || "").trim().toLowerCase(); return /^(c|close)$/.test(ql) && S.draft.length > 0 && CMD_RUNS.indexOf(S.tool) >= 0 && !S.arcMid && !(L && L.aUser && L.aUser.has(ql)); }   // (your own alias c runs yours)
+function cmdClose(q){   // C / CLOSE while a run is drawn (AutoCAD's PLINE Close): a length run goes back to its start and ends; an outline just ends (it closes by itself) — never Circle
+  const D = S.draft, n = D.length, lin = ["draw", "measure", "mk_polyline"].indexOf(S.tool) >= 0 && !isAreaDraft() && n >= 3;
+  if (lin && dist(D[0], D[n - 1]) > 1e-9) draftPush([D[0].slice()]);
+  cmdPopClose(); cmdSay(esc(String(q).trim().toUpperCase()) + " → " + (lin ? "the run closed on its start" : "the run finished"));
+  endDraft(); return "Close";
+}
+function cmdAgain(L){   // the command run last — by its title (the 2nd row "ro 45" lists, a copy, is not the 1st), else by its id (a toggle's title changes)
+  const m = S.cmdLastC; if (!m) return null;
+  if (m.g === "Command") return palTyped(m.q).find(c => c.t === m.t) || null;
+  return L.find(c => c.t === m.t) || (m.id && L.find(c => c.id === m.id)) || null;
+}
+function cmdLastSet(q, c){ S.cmdLast = q; S.cmdLastC = {t: c.t, id: c.id || "", g: c.g, q}; }
 function cmdRun(q){
-  q = String(q || "").trim(); const H = cmdHist();
-  if (!q) q = S.cmdLast || ""; if (!q) return null;   // Enter alone: the last command that ran, again
-  try { pref(CMD_KEY, JSON.stringify([q].concat(H.filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 30))); } catch (e) {}   // every line typed, for ↑ (a typo too, to fix it)
-  const c = cmdFind(q), say = $("cmdSay");
-  if (!c) { if (say) { say.textContent = "Unknown command: " + q; say.className = "cmdsay err"; } toast("Unknown command “" + q + "” — Ctrl+K lists every command", 3000); return null; }
-  S.cmdLast = q;
-  if (say) { say.textContent = q.toUpperCase() + " → " + c.t; say.className = "cmdsay"; }
-  Promise.resolve().then(c.run).catch(e => toast(String(e && e.message || e), 5000));
+  q = String(q || "").trim(); let L = null;
+  if (!q) { L = paletteCmds(); const c = cmdAgain(L);   // Enter alone: the last command that ran, again
+    if (c) { cmdPopClose(); cmdSay(esc(String(S.cmdLast || "").toUpperCase()) + " → " + esc(c.t)); cmdExec(c); return c.t; }
+    q = S.cmdLast || ""; if (!q) return null; }
+  cmdHistAdd(q);   // every line typed, for ↑ (a typo too, to fix it)
+  L = L || paletteCmds();
+  if (cmdCloseOk(q, L)) return cmdClose(q);
+  const c = cmdFind(q, L);
+  if (!c) { cmdUnknown(q, L); return null; }
+  cmdLastSet(q, c); cmdPopClose();
+  cmdSay(esc(q.toUpperCase()) + " → " + esc(c.t));
+  cmdExec(c);
   return c.t;
 }
+function cmdPick(c){   // a command chosen from the list (↑ / ↓ and Enter or Space, or a click) — never with a window open over it
+  if (!c || $("dlgBack").classList.contains("on")) return null; const inp = $("cmdLine"), a = c.g === "Command" ? CP.q : cmdAl(c, CP.q) || c.t;
+  cmdHistAdd(a); cmdLastSet(a, c); cmdPopClose();
+  if (inp) { inp.value = ""; if (document.activeElement === inp) inp.blur(); }
+  cmdSay((a !== c.t ? esc(a.toUpperCase()) + " → " : "") + esc(c.t));
+  cmdExec(c);
+  return c.t;
+}
+function cmdUnknown(q, L){   // "Unknown command ‘x’ — did you mean: …": the 5 nearest (palScore) to click; nothing runs
+  const ql = q.toLowerCase().replace(/\s+/g, " "), u = L.aUser && L.aUser.get(ql), b = PAL_ALIAS.some(x => x[0] === ql), N = cmdSuggest(q, L, 5).list;
+  const msg = u != null ? "‘" + q + "’ (your alias for " + u + ") is not available here" : b ? "‘" + q + "’ is not available here" : "Unknown command ‘" + q + "’";
+  CP.sayList = N;
+  cmdSay(esc(msg) + (N.length ? " — did you mean: " + N.map((c, i) => `<a href="#" data-cs="${i}">${esc(cmdShort(c))}</a>`).join(", ") : " — Ctrl+K lists every command"), true, msg + (N.length ? " — did you mean: " + N.map(cmdShort).join(", ") : ""));
+  cmdPopShow("unk", q, N, msg + (N.length ? " — did you mean:" : " — nothing like it; Ctrl+K lists every command"), -1);
+  const inp = $("cmdLine"); if (!inp || !inp.offsetParent) toast(msg + (N.length ? " — did you mean: " + N.slice(0, 3).map(cmdShort).join(", ") : "") + " · Ctrl+K lists every command", 3500);   // (the status bar hidden)
+}
+const CMD_ARG = [[/^(ro|rot|rotate)$/i, "the angle in degrees"], [/^(sc|scale)$/i, "the factor"], [/^(f|fil|fillet)$/i, "the radius in ft"], [/^(cha|chamfer)(\s+-?[\d.]+)?$/i, "the distance(s) in ft"],
+  [/^(o|off|offset)$/i, "the distance in ft"], [/^(pol|polygon)$/i, "the number of sides"], [/^(la|layer|layers)(\s.*)?$/i, "a layer or block name"]];
+function cmdArg(q, L){   // the line waits for a number or a name after a space (ro 37, la A-WALL) — not when it is your own alias
+  q = String(q || "").trim(); if (L && L.aUser && L.aUser.has(q.toLowerCase())) return "";
+  const m = CMD_ARG.find(([rx]) => rx.test(q)); return m ? m[1] : "";
+}
+function cmdSpaceRuns(q){   // Space ends the line, as in AutoCAD: an alias runs at once — but after ro, sc, f, cha, o, pol, la their number or name follows; a name (or a typo) ends there unless a longer name goes on with a space ("auto" → "auto area")
+  const L = cmdList(); if (cmdArg(q, L)) return false;
+  const ql = q.toLowerCase().replace(/\s+/g, " ");
+  if (L.amap && L.amap.has(ql)) return true;
+  return !L.some(c => palHead(c.t).startsWith(ql + " ") || palHead(c.t, true).startsWith(ql + " "));
+}
+function cmdTyping(v){   // the list above the command line while a line is typed (an empty line lists nothing: the drawing keeps the keys)
+  const q = String(v || "").trim(); if (!q) { cmdPopClose(); return; }
+  const L = cmdList(), r = cmdSuggest(q, L, 6), arg = cmdArg(q, L), cl = cmdCloseOk(q, L);
+  cmdPopShow("sug", q, r.list, cl ? q.toUpperCase() + ": Enter or Space closes the run being drawn and ends it — ↓ to choose a command instead" : arg ? q.toUpperCase() + ": Space, then " + arg + (r.ex ? " — or Enter: " + cmdShort(r.ex) : "") : "", cl ? -1 : r.ex ? 0 : -1);
+}
+function cmdPopShow(mode, q, list, head, at){ Object.assign(CP, {mode, q, list, head: head || "", at: at == null ? -1 : at, moved: false}); cmdPopPaint(); }
+function cmdPopPaint(){   // #cmdPop: the head (#cmdPopH), the listbox of commands (#cmdPopL: only the options in it), the foot with Aliases…
+  const pop = $("cmdPop"), inp = $("cmdLine"), H = $("cmdPopH"), LB = $("cmdPopL"); if (!pop || !inp || !H || !LB || !CP.mode) return;
+  const q = CP.q, head = CP.head || (CP.list.length ? "" : "Nothing matches — Enter says so · Ctrl+K lists every command");
+  H.textContent = head; H.hidden = !head; H.className = "cmdpop-h" + (CP.mode === "unk" && CP.head ? " err" : "");
+  LB.innerHTML = CP.list.map((c, i) => { const al = c.g === "Command" ? "" : cmdAl(c, q); return `<div class="cmdopt${i === CP.at ? " on" : ""}" id="cmdOpt${i}" role="option" aria-selected="${i === CP.at}" data-co="${i}"><span class="cmdopt-al">${esc(al.toUpperCase())}</span><span class="cmdopt-t">${palHi(c.t, q)}</span>${c.k ? `<kbd>${esc(c.k)}</kbd>` : ""}<span class="cmdopt-g">${esc(c.g)}</span></div>`; }).join("");
+  pop.hidden = false; inp.setAttribute("aria-expanded", "true");
+  if (CP.at >= 0) inp.setAttribute("aria-activedescendant", "cmdOpt" + CP.at); else inp.removeAttribute("aria-activedescendant");
+  const r = inp.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(4, Math.min(r.left, innerWidth - w - 4)) + "px";
+  if (r.top > h + 8) { pop.style.top = ""; pop.style.bottom = (innerHeight - r.top + 4) + "px"; } else { pop.style.bottom = ""; pop.style.top = (r.bottom + 4) + "px"; }   // above the line — below it when it sits at the top
+}
+function cmdPopClose(){
+  const pop = $("cmdPop"), inp = $("cmdLine"); Object.assign(CP, {mode: "", list: [], at: -1, moved: false, head: "", L: null});
+  if (pop) pop.hidden = true; if (inp) { inp.setAttribute("aria-expanded", "false"); inp.removeAttribute("aria-activedescendant"); }
+}
+/* the keys on the drawing: "pdf" — the single-letter tool keys of Bluebeam / PlanSwift (A Length, E Circle, C Count …); "cad" — a letter typed on
+   the drawing goes into the command line and Space or Enter runs it, as AutoCAD. Settings > Keyboard shortcuts: on in AutoCAD Mode, off in PDF Mode. */
+function keyScheme(){ const o = setPref(); return (S.edMode === "cad" ? o.typeCad !== false : o.typePdf === true) ? "cad" : "pdf"; }
+function keyChip(){   // the "AutoCAD keys" chip beside the command line: one name, pressed (aria-pressed) while letters typed on the drawing go into the command line
+  const b = $("cmdKeys"); if (!b) return; const c = keyScheme() === "cad", md = S.edMode === "cad" ? "AutoCAD Mode" : "PDF Mode";
+  if (b.textContent !== "AutoCAD keys") b.textContent = "AutoCAD keys"; b.classList.toggle("cad", c); b.setAttribute("aria-pressed", String(c));
+  b.title = c ? "AutoCAD keys on (" + md + ") — letters typed on the drawing go into the command line, Space or Enter runs them (e Erase, c Circle, pl Length, tr Trim …). Click: the single-letter tool keys instead"
+    : "AutoCAD keys off (" + md + ") — the single-letter tool keys on the drawing, as Bluebeam / PlanSwift (A Length, E Circle, C Count, M Measure …); type commands after : or here. Click: type commands on the drawing (AutoCAD style)";
+}
+function cmdTypeHere(e){   // AutoCAD keys — a plain letter typed with the pointer on the drawing (no field in use, no window open) goes into the command line
+  if (!P.proj || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !/^[a-z]$/i.test(e.key || "") || keyScheme() !== "cad") return false;
+  const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return false;
+  if ($("dlgBack").classList.contains("on") || ($("pal") && $("pal").classList.contains("on")) || ($("ctx") && $("ctx").classList.contains("on"))) return false;
+  if (!document.querySelector(".stg:hover") || !($("cmdLine") && $("cmdLine").offsetParent)) return false;   // (the status bar hidden: the tool keys, not a line no one sees)
+  if (S.draft.length && ((/^a$/i.test(e.key) && ["draw", "ded", "measure", "fence"].indexOf(S.tool) >= 0) || (S.typed && /^x$/i.test(e.key)))) return false;   // A while drawing a run: an arc (PLINE's A too) — in a rectangle and the rest it is typed; x in a typed L x W
+  return true;
+}
+const CMD_CSS = `.cmdpop{position:fixed;z-index:9;min-width:340px;max-width:min(560px,calc(100vw - 8px));background:#fff;border:1px solid #c9d6e4;border-radius:8px;box-shadow:0 10px 30px rgba(15,41,66,.25);font-size:12.5px;padding:4px 0;color:#1f2937}
+.cmdpop[hidden]{display:none}.cmdpop-h{padding:5px 12px 4px;font-size:11.5px;color:#475569}.cmdpop-h.err{color:#b42318;font-weight:600}
+.cmdopt{display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;white-space:nowrap}.cmdopt:hover{background:#f1f5f9}.cmdopt.on{background:var(--accent-s,#eef1fb);box-shadow:inset 3px 0 0 var(--accent,#2563eb)}
+.cmdopt-al{min-width:34px;font:600 11px ui-monospace,Consolas,monospace;color:var(--navy,#0f2942)}.cmdopt-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.cmdopt-t .pm{color:#1f4fd8;font-weight:700}
+.cmdopt kbd{font-size:10.5px}.cmdopt-g{font-size:10.5px;color:#64748b}.cmdpop-f{border-top:1px solid #e5e7eb;margin-top:3px;padding:4px 12px 2px;font-size:10.5px;color:#64748b}.cmdpop-f a{color:var(--accent,#2563eb)}
+.cmdkeys{font:600 10.5px system-ui,sans-serif;border:1px solid #cbd5e1;border-radius:10px;padding:0 7px;height:18px;line-height:16px;background:#f3f4f6;color:#374151;cursor:pointer;white-space:nowrap;flex:none}
+.cmdkeys.cad{background:#e0f2fe;border-color:#7dd3fc;color:#075985}.cmdkeys:focus-visible{outline:2px solid #e8a33d;outline-offset:1px}.cmdsay a{color:inherit;text-decoration:underline;cursor:pointer}
+#layerList .lyr.lyrhit{outline:2px solid #e8a33d;outline-offset:-2px;background:#fff7e6}.alwarn{color:#b45309}`;
 function cmdWire(){
-  const inp = $("cmdLine"); if (!inp || inp.dataset.w) return; inp.dataset.w = "1"; let at = -1;
+  const inp = $("cmdLine"); if (!inp || inp.dataset.w) return; inp.dataset.w = "1"; let at = -1;   // at: the place in the history walk
+  if (!$("cmdCss")) { const st = document.createElement("style"); st.id = "cmdCss"; st.textContent = CMD_CSS; document.head.appendChild(st); }
+  const pop = document.createElement("div"); pop.id = "cmdPop"; pop.className = "cmdpop"; pop.hidden = true;   // only the commands are in the listbox: the head and the foot (Aliases…) beside it
+  pop.innerHTML = '<div class="cmdpop-h" id="cmdPopH" hidden></div><div id="cmdPopL" role="listbox" aria-label="Commands"></div><div class="cmdpop-f">&#8593; &#8595; choose · Enter or Space runs · Esc closes · <a href="#" data-cal="1">Aliases…</a></div>';
+  document.body.appendChild(pop);
+  const chip = document.createElement("button"); chip.type = "button"; chip.id = "cmdKeys"; chip.className = "cmdkeys"; chip.textContent = "AutoCAD keys"; inp.insertAdjacentElement("afterend", chip);
+  inp.setAttribute("role", "combobox"); inp.setAttribute("aria-autocomplete", "list"); inp.setAttribute("aria-controls", "cmdPopL"); inp.setAttribute("aria-expanded", "false");
+  inp.placeholder = "e, c, pl, tr, ro 37… · redo / Ctrl+Y (re is Regen now) · mo Properties (Move: m)";
+  inp.title = "Type a command or an alias, then Enter or Space — e Erase, c Circle, pl Length, tr Trim, la Layers, ro 37 … It never guesses: anything else lists the nearest. ↑ ↓ choose (on an empty line: the history), Esc leaves. Press : on the drawing to type here — with AutoCAD keys on, any letter. AutoCAD's aliases won: re is Regen (Redo: redo or Ctrl+Y), mo Properties (Move: m), pl a Length run (Plot: plot or Ctrl+P).";
+  const say = $("cmdSay"); if (say) say.setAttribute("aria-live", "polite");   // what ran, or "Unknown command …", is read out
+  keyChip();
+  chip.addEventListener("click", () => { const on = keyScheme() !== "cad", md = S.edMode === "cad" ? "AutoCAD Mode" : "PDF Mode"; setSave(S.edMode === "cad" ? {typeCad: on} : {typePdf: on});
+    toast(on ? "AutoCAD keys on in " + md + " — letters typed on the drawing go into the command line, Space or Enter runs them" : "AutoCAD keys off in " + md + " — the single-letter tool keys on the drawing (Bluebeam / PlanSwift)", 3500); });
+  let fromDraw = false, typedIn = false;   // fromDraw: the line begun by a letter typed on the drawing; typedIn: something typed since the line took the keyboard (emptied again, it repeats nothing)
+  const leave = () => { inp.value = ""; at = -1; fromDraw = false; cmdPopClose(); inp.blur(); };
+  const go = v => { at = -1; const q = String(v || "").trim() || S.cmdLast || "", ran = cmdRun(v);
+    if (ran || !q) { inp.value = ""; inp.blur(); } else { inp.value = q; inp.focus(); inp.select(); } };   // unknown: the line stays, chosen, to fix it or to pick from the list
+  inp.addEventListener("focus", () => { fromDraw = false; typedIn = false; });
   inp.addEventListener("keydown", e => {
     e.stopPropagation();
-    if (e.key === "Enter") { e.preventDefault(); const v = inp.value; inp.value = ""; at = -1; inp.blur(); cmdRun(v); }
-    else if (e.key === "Escape") { e.preventDefault(); inp.value = ""; at = -1; inp.blur(); }
-    else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); const H = cmdHist(); if (!H.length) return; at = Math.max(-1, Math.min(H.length - 1, at + (e.key === "ArrowUp" ? 1 : -1))); inp.value = at < 0 ? "" : H[at]; }
+    const k = e.key, sel = CP.mode && CP.moved && CP.at >= 0 ? CP.list[CP.at] : null;   // (moved: ↑ / ↓ chose it — the mouse over a row only shows it)
+    if (/^F([1-9]|1[0-2])$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {   // the app's F keys work with a line typed, and it stays: F8 Ortho, F10 Polar, F2 rename, your own (F6, the split window's, ran before)
+      if (k === "F8") { e.preventDefault(); setOrtho(!S.ortho); }
+      else if (k === "F10") { e.preventDefault(); setPolar(!S.polar); }
+      else if (k === "F2") { e.preventDefault(); const one = selOne(); if (one) renameItem(one); else if (S.selMark) editMarkText(objById(S.selMark)); }
+      else { const m = (setPref().keys || []).find(x => x.k === k), c = m && keyCmd(m.c); if (c) { e.preventDefault(); Promise.resolve().then(c.run).catch(er => toast(String(er && er.message || er), 5000)); } }
+      return; }
+    if (k === "Enter") { e.preventDefault(); if (sel) { at = -1; cmdPick(sel); } else if (!inp.value.trim() && typedIn) leave(); else go(inp.value); return; }
+    if (k === " ") { const v = inp.value, q = v.trim();
+      if (sel) { e.preventDefault(); at = -1; cmdPick(sel); return; }
+      if (!q) { e.preventDefault(); if (typedIn) leave(); else go(""); return; }   // Space on an empty line: the last command again (as AutoCAD) — not on a line typed and deleted
+      if (/\s$/.test(v) || inp.selectionStart !== v.length || inp.selectionEnd !== v.length) return;   // a space typed inside the line, or a second one
+      if (cmdSpaceRuns(q)) { e.preventDefault(); go(q); }
+      return; }
+    if (k === "Escape") { e.preventDefault(); leave(); return; }
+    if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); const dn = k === "ArrowDown";
+      if (CP.mode && CP.list.length && inp.value.trim()) { const n = CP.list.length; CP.at = CP.at < 0 ? (dn ? 0 : n - 1) : (CP.at + (dn ? 1 : -1) + n) % n; CP.moved = true; cmdPopPaint(); return; }   // the list above
+      const H = cmdHist(); if (!H.length) return; at = Math.max(-1, Math.min(H.length - 1, at + (dn ? -1 : 1))); inp.value = at < 0 ? "" : H[at]; cmdPopClose(); }   // the history
   });
+  inp.addEventListener("input", () => { at = -1;
+    if (inp.value.trim()) typedIn = true; else if (fromDraw) { leave(); return; }   // a line begun on the drawing, typed away: the drawing has the keys again
+    cmdTyping(inp.value); });
+  inp.addEventListener("blur", () => { fromDraw = false; setTimeout(() => { if (document.activeElement !== inp && CP.mode === "sug") cmdPopClose(); }, 0); });
+  pop.addEventListener("mousedown", e => { e.preventDefault();   // (the line keeps the keyboard)
+    const r = e.target.closest("[data-co]"); if (r) { at = -1; cmdPick(CP.list[+r.dataset.co]); return; }
+    if (e.target.closest("[data-cal]")) { cmdPopClose(); inp.value = ""; inp.blur(); aliasDialog(); } });
+  pop.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); });
+  if (say) say.addEventListener("click", e => { const a = e.target.closest("[data-cs]"); if (!a) return; e.preventDefault(); cmdPick((CP.sayList || [])[+a.dataset.cs]); });
+  document.addEventListener("pointerdown", e => { if (CP.mode && !(e.target.closest && e.target.closest("#cmdPop, #cmdLine"))) cmdPopClose(); }, true);
+  addEventListener("resize", () => { if (CP.mode) cmdPopPaint(); });
   document.addEventListener("keydown", e => {
-    if (e.key !== ":" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape" && CP.mode && document.activeElement !== inp) cmdPopClose();   // (and Esc goes on to do what it did)
+    const typed = cmdTypeHere(e);
+    if (!typed && (e.key !== ":" || e.ctrlKey || e.metaKey || e.altKey)) return;
     const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;
     if ($("dlgBack").classList.contains("on") || ($("pal") && $("pal").classList.contains("on"))) return;
     e.preventDefault(); e.stopPropagation(); inp.focus();
+    if (typed) { inp.value = e.key; at = -1; fromDraw = true; typedIn = true; cmdTyping(inp.value); }   // AutoCAD keys — the letter starts a new line
   }, true);
+}
+/* the commands AutoCAD's aliases needed that the app had only as keys or panels */
+function cmdErase(){   // E (AutoCAD's ERASE): in AutoCAD Mode the AutoCAD objects selected; otherwise the measurements and markups selected
+  if (S.edMode === "cad" && cadOn()) { if (cadSelAny()) return cadErase(); if (selIds().size) return delSelected(); if (S.tool !== "cadsel") setTool("cadsel"); return toast("Erase: select the AutoCAD objects (click, or drag a box), then Delete — or E again", 3200); }
+  if (selIds().size) return delSelected();
+  toast("Erase: select what to delete first (V, then click it), then E or Delete", 2600);
+}
+function cmdLayers(){ if (S.lHide) { S.lHide = false; setPanels(); } const t = $("tLay"); if (t) t.click(); }   // LA: the Layers list
+function cmdProps(){   // LI / PR / MO (AutoCAD's LIST and PROPERTIES): the Properties box with the details of what is selected
+  if (S.lHide) { S.lHide = false; setPanels(); }
+  const b = $("propsBox"); if (b) b.classList.remove("min");
+  renderProps(); if (b) b.scrollIntoView({block: "nearest"});
+  if (!selIds().size && !cadSelAny()) toast("Properties: select a measurement, a markup or an AutoCAD object to see its details", 2600);
+}
+function cmdRegen(){ if (!S.page) return toast("Open a drawing page first", 2000); renderAll(); toast("Regen — the drawing is drawn again", 1400); }   // RE / R: REGEN, REDRAW
+function cmdLayer(name){   // la <name>: that layer of the drawing (an AutoCAD drawing's, or a PDF's own) shown in the Layers list — else the blocks so named, selected
+  const q = String(name || "").trim(), ql = q.toLowerCase(); if (!ql) return cmdLayers();
+  const cfg = S.ocgs && S.ocgs[S.fileId], G = cfg ? Object.entries(cfg.getGroups()) : [], nm = g => String(g && g.name || "").toLowerCase();
+  const hit = G.find(([, g]) => nm(g) === ql) || G.find(([, g]) => nm(g).startsWith(ql)) || G.find(([, g]) => nm(g).includes(ql));
+  if (hit) {
+    cmdLayers(); const f = $("lyrQ"); if (f) { f.value = q; f.dispatchEvent(new Event("input", {bubbles: true})); }
+    const row = [...document.querySelectorAll("#layerList .lyr")].find(l => { const i = l.querySelector("[data-lid]"); return i && i.dataset.lid === hit[0]; });
+    document.querySelectorAll("#layerList .lyrhit").forEach(x => x.classList.remove("lyrhit"));
+    if (row) { row.classList.add("lyrhit"); row.scrollIntoView({block: "nearest"}); }
+    const n = G.filter(([, g]) => nm(g).includes(ql)).length;
+    toast("Layer " + hit[1].name + (ocOn(cfg, hit[0]) ? "" : " (off)") + (n > 1 ? " — " + n + " layers have “" + q + "” in their name" : ""), 2600);
+    return hit[1].name;
+  }
+  const pg = cadOn() ? cadPage() : null;
+  if (pg) { const hid = cadHidden(S.fileId, S.cadSc[S.fileId]), I = (pg.ents || []).map((r, ei) => r && r.t === "INSERT" && r.n && r.L >= 0 && !hid[r.L] ? [ei, String(r.n)] : null).filter(Boolean);
+    let B = I.filter(([, n]) => n.toLowerCase() === ql); if (!B.length) B = I.filter(([, n]) => n.toLowerCase().includes(ql));
+    if (B.length) { const names = [...new Set(B.map(x => x[1]))]; if (S.tool !== "cadsel") setTool("cadsel"); cadSelSet(B.map(x => x[0])); cadSelAct("zoom");
+      toast("Block " + names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : "") + ": " + B.length + " selected", 2600); return names[0]; } }
+  toast(cfg || pg ? "No layer" + (pg ? " or block" : "") + " named “" + q + "” on this drawing" : "This page has no layers — la <name> finds the layers (and blocks) of an AutoCAD drawing or a layered PDF", 3200);
+  return null;
+}
+/* your own command aliases (Settings > Keyboard shortcuts, or Aliases… in the command line's list), kept in this browser with the other settings:
+   [{a: "ww", c: "Auto area", id: "tool:auto"}] — c is a command's name or title, a built-in alias, or a command typed with its number ("ro 90"); id, the command's (when it has one) */
+function aliasUser(){ const A = setPref().alias; return (Array.isArray(A) ? A : []).filter(x => x && typeof x.a === "string" && x.a && typeof x.c === "string" && x.c); }
+function aliasRows(){
+  const B = new Set(PAL_ALIAS.map(x => x[0])), U = aliasUser();
+  return U.length ? U.map((x, i) => `<tr><td><kbd>${esc(x.a.toUpperCase())}</kbd></td><td>${esc(x.c)}${B.has(x.a) ? ' <span class="small alwarn">(instead of the built-in ' + esc(x.a) + ")</span>" : ""}</td><td><button class="btn sm dng" data-alrm="${i}" title="Remove this alias" aria-label="Remove ${esc(x.a)}">&#10005;</button></td></tr>`).join("")
+    : '<tr><td class="small">No aliases of your own yet.</td></tr>';
+}
+function aliasHtml(){
+  const L = paletteCmds(), cmds = L.filter(c => c.g !== "Page"), byId = new Map(), G = new Map();
+  L.forEach(c => { if (c.id && !byId.has(c.id)) byId.set(c.id, c); });
+  PAL_ALIAS.forEach(([a, id]) => { if (!G.has(id)) G.set(id, []); G.get(id).push(a); });
+  const built = [...G].map(([id, as]) => { const c = byId.get(id); return c ? `<b>${esc(as.join(", "))}</b> ${esc(cmdShort(c))}` : ""; }).filter(Boolean).join(" · ");
+  return `<p class="small" style="margin:0 0 6px">A short name for a command, typed in the command line as in AutoCAD's acad.pgp — <b>ww</b> for Auto area, <b>r9</b> for <b>ro 90</b>. Yours come before the built-in ones.${P.proj ? "" : " Open a project to list every command."}</p>
+    <div class="skadd"><input type="text" id="alA" maxlength="12" placeholder="Alias" aria-label="Alias" autocomplete="off" spellcheck="false" data-enter="alAdd" style="width:90px"><input type="text" id="alC" maxlength="120" list="alCmds" placeholder="Command — type to search, or ro 90" aria-label="Command it runs" autocomplete="off" data-enter="alAdd"><datalist id="alCmds">${cmds.map(c => `<option value="${esc(c.t)}">`).join("")}</datalist><button class="btn sm pri" id="alAdd">Add</button></div>
+    <div class="small" id="alMsg" role="status" style="min-height:16px;margin-top:4px"></div>
+    <table class="sktbl" id="alTbl">${aliasRows()}</table>
+    ${built ? `<details class="small" style="margin-top:6px"><summary>Built-in aliases</summary><p style="margin:4px 0;line-height:1.6">${built}</p></details>` : ""}`;
+}
+function aliasWire(){   // → the Add (for the Aliases… window's Done)
+  const A = $("alA"), C = $("alC"), add = $("alAdd"), msg = $("alMsg"), tb = $("alTbl"); if (!A || !C || !add || !tb) return null;
+  const addNow = () => { const r = aliasAdd(A.value, C.value); if (msg) { msg.textContent = r.msg; msg.className = "small" + (!r.ok ? " err" : r.warn ? " alwarn" : ""); }
+    if (r.ok) { A.value = ""; C.value = ""; tb.innerHTML = aliasRows(); if (r.warn) toast(r.msg, 4000); } A.focus(); return r.ok; };
+  add.onclick = () => { addNow(); };
+  tb.onclick = e => { const b = e.target.closest("[data-alrm]"); if (!b) return; const x = aliasUser()[+b.dataset.alrm]; aliasRemove(+b.dataset.alrm); tb.innerHTML = aliasRows(); if (msg) { msg.textContent = x ? x.a.toUpperCase() + " removed" : ""; msg.className = "small"; } };
+  return addNow;
+}
+function aliasAdd(a, target){   // → {ok, warn, msg}: a built-in alias, or a command's name, taken over is said so (yours is used instead)
+  a = String(a || "").trim().toLowerCase(); target = String(target || "").trim().slice(0, 120);
+  if (!/^[a-z][a-z0-9]{0,11}$/.test(a)) return {ok: false, msg: "An alias is 1 to 12 letters or digits, starting with a letter — no spaces"};
+  if (!target) return {ok: false, msg: "Pick the command " + a.toUpperCase() + " runs"};
+  const L = paletteCmds(), c = aliasTarget(target, L);
+  if (!c && P.proj && S.page) return {ok: false, msg: "‘" + target + "’ is not a command — pick one from the list, or type an alias or ‘ro 90’"};
+  if (c && c.g !== "Command" && !(L.abuilt && L.abuilt.has(target.toLowerCase()))) target = c.t.length > 120 ? cmdShort(c).slice(0, 120) : c.t;   // kept by the command's full title (a few letters could later fit two) — and its id
+  const bi = PAL_ALIAS.find(x => x[0] === a), b = L.abuilt && L.abuilt.get(a), nm = !bi && cmdName(a, L), nmEx = nm && (nm.t.toLowerCase() === a || palHead(nm.t) === a || palHead(nm.t, true) === a);
+  const warn = bi ? "‘" + a + "’ is a built-in alias" + (b ? " (" + cmdShort(b) + ")" : "") + " — yours is used instead" : nmEx ? "‘" + a + "’ is the name of a command (" + cmdShort(nm) + ") — your alias is used instead" : "";
+  setSave({alias: aliasUser().filter(x => x.a !== a).concat([Object.assign({a, c: target}, c && c.id && c.g !== "Command" ? {id: c.id} : {})])}); CP.L = null;   // id: found again when its title changes (Show / Hide …)
+  return {ok: true, warn: !!warn, msg: (warn ? "Note: " + warn + ". " : "") + a.toUpperCase() + " → " + (c ? cmdShort(c) : target) + (c ? "" : " (checked when a drawing is open)")};
+}
+function aliasRemove(i){ setSave({alias: aliasUser().filter((x, j) => j !== i)}); CP.L = null; }
+async function aliasDialog(){   // the Aliases… window (from the command line's list, or Ctrl+K "Command aliases")
+  let addNow = null;
+  const pr = ask("Command aliases", aliasHtml(), "Done", () => { const a = document.activeElement, A = $("alA"), C = $("alC");
+    if (a && a.dataset && a.dataset.enter === "alAdd") { if (addNow) addNow(); return ""; }   // Enter in a field adds it; the window stays
+    if (A && C && (A.value.trim() || C.value.trim()) && addNow && !addNow()) return "";   // Done with one typed: added first (or the line says why not)
+    return true; }, "alA");
+  addNow = aliasWire(); const cx = $("dlgCancel"); if (cx) cx.textContent = "Close";
+  await pr; CP.L = null;
 }
 function openPalette(){
   if ($("dlgBack").classList.contains("on")) return;
+  cmdPopClose(); { const ci = $("cmdLine"); if (ci && document.activeElement === ci) ci.blur(); }   // (the command line's list: closed under Ctrl+K)
   let el = $("pal");
   if (!el) { el = document.createElement("div"); el.id = "pal"; el.innerHTML = '<div class="pbx" role="dialog" aria-label="Command palette"><input id="palIn" type="text" placeholder="Type a command, tool, page or condition…" autocomplete="off" spellcheck="false"><div id="palL" role="listbox"></div><div class="pf small">&#8593;&#8595; choose · Enter run · Esc close · aliases: <b>tr</b> <b>ex</b> <b>f</b> <b>cha</b> <b>s</b> <b>sc</b> <b>ro</b> <b>o</b> · with a number: <b>ro 37</b> <b>sc 1.5</b> <b>f 0.5</b> · <b>export:</b> limits to a group</div></div>'; document.body.appendChild(el); }
   const cmds = paletteCmds(), inp = $("palIn"), list = $("palL");
@@ -13798,13 +14810,13 @@ function ctxHtml(L){
     if (x.h != null) return `<div class="chd"><b>${esc(x.h)}</b>${x.s ? `<span>${esc(x.s)}</span>` : ""}</div>`;
     const i = CTX_FN.push(x.fn || null) - 1;
     if (x.sub) return `<div class="ci sub${x.dis || !x.sub.length ? " dis" : ""}"><span class="ct">${esc(x.t)}</span><span class="ck">&#9656;</span><div class="cm">${x.sub.length ? ctxHtml(x.sub) : '<div class="ci dis"><span class="ct">(none)</span></div>'}</div></div>`;
-    return `<div class="ci${x.dis ? " dis" : ""}${x.dng ? " dng" : ""}" data-ci="${i}"><span class="ct">${x.on ? "&#10003; " : ""}${esc(x.t)}</span>${x.k ? `<span class="ck">${esc(x.k)}</span>` : ""}</div>`;
+    return `<div class="ci${x.dis ? " dis" : ""}${x.dng ? " dng" : ""}${x.cls ? " " + x.cls : ""}" data-ci="${i}"><span class="ct">${x.on ? "&#10003; " : ""}${esc(x.t)}</span>${x.k ? `<span class="ck">${esc(x.k)}</span>` : ""}</div>`;
   }).join("");
 }
 function ctxShow(L, x, y){
   const m = $("ctx"); CTX_FN = [];
-  const pin = {t: S.ctxPinned ? "Unpin menu" : "📌 Keep menu open for screenshot", fn: () => { S.ctxPinned = !S.ctxPinned; ctxShow(L, x, y); }};
-  m.innerHTML = ctxHtml([pin, {sep: 1}, ...L]); m.classList.add("on");
+  const pin = {t: S.ctxPinned ? "📌 Unpin this menu" : "📌 Keep this menu open", cls: "cpin", fn: () => { S.ctxPinned = !S.ctxPinned; ctxShow(L, x, y); }};   // (for a screenshot: the menu stays until unpinned)
+  m.innerHTML = ctxHtml([...L, {sep: 1}, pin]); m.classList.add("on");
   const r = m.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
   m.style.left = Math.max(4, Math.min(x, W - r.width - 4)) + "px"; m.style.top = Math.max(4, Math.min(y, H - r.height - 4)) + "px";
   m.classList.toggle("flip", x + r.width + 220 > W);   // submenus open to the left near the right edge
@@ -13835,7 +14847,7 @@ function ctxItem(hi, sp, q, e){
   const it = hi.it, c = cond(it.cond), ids = selIds(), many = ids.size > 1, k = itemScale(it), sel = [...ids].map(id => P.proj.items.find(i => i.id === id)).filter(Boolean);
   const runs = sel.filter(isRun), vi = !many && editPts(it) ? vertexAt(it, sp) : -1, sg = !many && (editPts(it) || it.shape === "circle") ? segAt(it, sp) : null;
   const cut = sg || (vi > 0 && vi < it.pts.length - 1 ? {i: vi - 1, p: it.pts[vi]} : null), lk = sel.some(o => o.locked), allLk = sel.length && sel.every(o => o.locked);
-  const qty = k ? fq(rowsOf(it, k).reduce((a, r) => a + r.qty, 0), c.unit) + " " + uL(c.unit) : "scale not set";
+  const qty = k ? fq(rowsOf(it, k).reduce((a, r) => a + r.qty, 0), c.unit) + " " + uL(c.unit) + (repOf(it) > 1 ? " (× " + repOf(it) + " typical floors)" : "") : "scale not set";
   const L = [{h: many ? ids.size + " selected" : (it.label || kindName(it, c)), s: many ? selTotals(ids) : c.name + " · " + qty + (it.locked ? " · locked" : "")}];
   if (!many) L.push({t: "Properties…", k: "Dbl-click", fn: focusProps}, {t: "Set as default", fn: () => setDefaultsFromSelection(it)}, {t: "Add to Tool Chest…", fn: () => toolChestDialog({object: it, name: (c.name || kindName(it, c)) + " profile"})}, {t: "Rename…", k: "F2", fn: () => renameItem(it)});
   L.push({sep: 1});
@@ -13923,7 +14935,7 @@ function keysDialog(){
     ${G("AutoCAD-style editing (Modify tab)", [["Shift+T | Shift+X", "Trim · Extend (Shift+click flips one into the other)"], ["Fillet | Chamfer", "pick two runs, or two legs of one run · Enter changes the radius / distances"], ["Shift+S", "Stretch: crossing window, base point, destination"], ["Rotate… | Scale…", "any angle · any factor (or reference), about the selection's middle, in place or as a copy"], ["Shift+C", "full-screen cross-hair"], ["Shift+G", "magnifier: a 3× glass at the cursor while drawing, measuring or moving a point"]])}
     ${G("Pages (Forma Takeoff sheets)", [["Tick a thumbnail | Shift+tick", "tick pages to export, read sheet info or OCR together · Shift: the pages in between"], ["Ctrl+click | Shift+click a thumbnail", "tick / untick it without opening it"], ["☆ on a thumbnail", "pin the page to the top"], ["Double-click a sheet no. on the drawing", "open that sheet (right-click lists the sheets referenced)"]])}
     ${G("Markups (Bluebeam)", [["T | Q | N", "text box · callout · note"], ["Shift+L | Y | G", "line · polyline · polygon"], ["Shift+R | Shift+E | U", "rectangle · ellipse · cloud"], ["P | Shift+H", "pen · highlighter pen"], ["X | I", "stamp · image"], ["Markup ▾", "every markup tool: hyperlink, file attachment, redaction, erase…"], ["Dbl-click a markup", "edit its text · open a link or an attached file"], ["Drag a handle", "resize a box, move a line's end or a point"], ["Alt+L", "Markups list: every markup — filter, sort, status, replies, layers, CSV / XML / PDF summary"]])}
-    ${G("Command line (status bar)", [[":", "put the cursor in the command line"], ["alias + Enter", "l, rec, ci, pol, tr, ex, f, cha, o, m, co, ro, sc, mi, br, j, x, ar, qs, inv, u, re…"], ["with a number", "pol 8 · ro 37 · sc 1.5 · f 0.5 · cha 0.5 0.75 · o 0.375"], ["Enter on an empty line", "repeat the last command"], ["↑ | ↓", "history"], ["Esc", "leave the command line"]])}
+    ${G("Command line (status bar)", [[":", "put the cursor in the command line — with AutoCAD keys on (the chip beside it; on in AutoCAD Mode) any letter typed on the drawing does"], ["alias + Enter | Space", "AutoCAD's: e erase, c circle, pl / l length run, t text, la layers, ma match, dli dimension, rev cloud, li properties, bo auto area, tr, ex, f, cha, o, m, co, ro, sc, mi, br, j, x, ar, re regen, u … — your own: Aliases… (Settings › Keyboard shortcuts)"], ["with a number | a name", "pol 8 · ro 37 · sc 1.5 · f 0.5 · cha 0.5 0.75 · o 0.375 · la A-WALL (a layer, or a block)"], ["anything else", "never a guess: only an alias, a command's exact name or 4+ letters only one name starts with run — else ‘Unknown command’ with the 5 nearest"], ["↑ | ↓", "while typing: choose from the list above the line, Enter or Space runs it · on an empty line: the history"], ["Enter | Space on an empty line", "repeat the last command (not on a line typed and deleted)"], ["c | close while drawing a run", "close it on its start and end it (not Circle) — another tool typed ends the run first"], ["F8 | F10 | F2 in the line", "Ortho, Polar, rename — the line stays"], ["AutoCAD's aliases won", "redo / Ctrl+Y (re is Regen now) · mo Properties (Move: m) · pl a Length run (Plot: plot / Ctrl+P)"], ["Esc", "leave the command line"]])}
     ${G("Clipboard", [["Ctrl+C | Ctrl+X", "copy / cut the selection"], ["Ctrl+V", "paste at the cursor (same real size)"], ["Ctrl+Shift+V", "paste in place (same spot, any page)"], ["Ctrl+D", "duplicate"], ["Ctrl+arrow", "copy at a distance / array"], ["Ctrl+A", "select all on the page"]])}
     ${G("Fast takeoff", [["J", "the condition list — the recent ones first, a filter, Quick items, New condition (also the condition button beside the ribbon tabs)"], ["`", "back to the condition used before"], ["1 … 9", "the first nine conditions"], ["Alt+↑ | Alt+↓", "move the selected condition up / down the list — or the ▴ ▾ on a row, drag a row, right-click → Move up / down / to the top / to the bottom"], ["*3 | Enter", "while drawing: this shape gets Nos 3 (the ribbon's Nos sets it for every new one)"], ["Enter", "with nothing drawn or selected: the last measuring tool again"]])}
     ${G("Drawing", [["A | R | W | E | C", "draw · rectangle · auto area · circle · count"], ["D | O", "deduction · opening"], ["F8 | F10", "Ortho (0° / 90°) · Polar tracking (every 15°…) — Shift frees one click while Ortho is on"], ["Snap ▾ (toolbar)", "choose the object snaps: endpoint, midpoint, intersection, perpendicular, nearest"], ["A (while drawing)", "next click is on an arc, the one after its end"], ["Ctrl+click", "place a point with no snap"], ["Shift", "0° / 90°"], ["Ctrl+Z | Backspace", "take back the last point (or arc)"], ["Ctrl+Y", "put it back"], ["Enter | double-click | right-click", "finish"], ["Esc", "cancel"], ["B", "break a run (Shift+click: delete a segment)"], ["M | Shift+M", "measure · angle (arm, corner, arm) — not saved, Esc clears"], ["Radius (ribbon / Ctrl+K)", "centre, edge → R, Ø, circumference — not saved"]])}
@@ -14258,10 +15270,10 @@ function wire(){
     if (!((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p")) return;
     e.preventDefault(); e.stopPropagation(); if (P.proj && S.page && !$("dlgBack").classList.contains("on")) plotDialog();
   }, true);
-  $("warnbar").addEventListener("click", e => { if (e.target.closest("[data-reload]")) { clearTimeout(saveT); savePr = null; location.reload(); } });   // this tab's pending change is dropped, not written over the other's
+  $("warnbar").addEventListener("click", e => { if (e.target.closest("[data-reload]")) { clearTimeout(saveT); savePr = null; location.reload(); } else if (e.target.closest("[data-wbver]")) wbVerify(); else { const l = e.target.closest(".wbl"); if (l) l.classList.toggle("open"); } });   // this tab's pending change is dropped, not written over the other's
   window.addEventListener("blur", () => { if (S.space) { S.space = false; stage().classList.toggle("pan", S.tool === "pan"); } });   // Space released in another window must not leave pan on
   $("ctx").addEventListener("click", e => { const sb = e.target.closest(".ci.sub"); if (sb && !e.target.closest("[data-ci]")) { if (!sb.classList.contains("dis")) { $("ctx").querySelectorAll(".ci.sub.open").forEach(x => { if (x !== sb && !x.contains(sb)) x.classList.remove("open"); }); sb.classList.toggle("open"); } return; }   // a tap opens a submenu (touch: no hover)
-    const it = e.target.closest("[data-ci]"); if (!it || it.classList.contains("dis")) return; const fn = CTX_FN[+it.dataset.ci]; if (!(S.ctxPinned && it.dataset.ci === "0")) ctxClose(); if (fn) fn(); });
+    const it = e.target.closest("[data-ci]"); if (!it || it.classList.contains("dis")) return; const fn = CTX_FN[+it.dataset.ci]; if (!(S.ctxPinned && it.classList.contains("cpin"))) ctxClose(); if (fn) fn(); });   // (the pin, now at the bottom: a pinned menu stays while it is unpinned)
   $("ctx").addEventListener("contextmenu", e => e.preventDefault());
   document.addEventListener("pointerdown", e => { if (!S.ctxPinned && !e.target.closest("#ctx")) ctxClose(); }, true);
   window.addEventListener("blur", () => { if (!S.ctxPinned) ctxClose(); });
@@ -14377,7 +15389,8 @@ function wire(){
   $("bFitW").onclick = () => { fitWidth(); vOpen(false); };
   { const hd = document.querySelector("header"), tb = $("tools"), ro = new ResizeObserver(() => { const R = document.documentElement.style; R.setProperty("--hh", hd.offsetHeight + "px");
       R.setProperty("--tb", Math.round(Math.max(hd.getBoundingClientRect().bottom, tb ? tb.getBoundingClientRect().bottom : 0)) + "px"); });   // --tb: the ribbon's lower edge — the Claude panel opens under it, not over its right end (Select, Pan, Snap…)
-    ro.observe(hd); if (tb) ro.observe(tb); }   // the bar's height (one row, or two on a narrower screen)
+    ro.observe(hd); if (tb) ro.observe(tb);
+    const sb = $("sBar"); if (sb) { new ResizeObserver(() => document.documentElement.style.setProperty("--sb", sb.offsetHeight + "px")).observe(sb); } }   // the bar's height (one row, or two on a narrower screen)
   if ($("rbLblDed")) $("rbLblDed").onclick = dedLblToggle;   // View ribbon: Cut-out labels on / off, and ⚙ for the rest
   if ($("rbLblMenu")) $("rbLblMenu").onclick = e => { e.stopPropagation(); lblMenu(e.currentTarget); };
   $("bLbl").onclick = () => setLblOn(!S.lbl.on); $("bLblSet").onclick = () => { vOpen(false); labelDialog(); }; $("bLegend").onclick = () => legendButton();
@@ -14481,7 +15494,7 @@ function wire(){
     const it = P.proj.items.find(i => i.id === tr.dataset.item); if (it) await sheetGo(it);
   });
   $("matv").addEventListener("change", e => { if (e.target.id === "mvBy") { S.matBy = e.target.value; pref("tkMatBy", S.matBy); renderMatView(); } if (e.target.id === "mvPg") { S.matPg = e.target.checked; renderMatView(); } });
-  $("matv").addEventListener("click", e => { const a = e.target.closest("[data-mva]"); if (a) { e.preventDefault(); return a.dataset.mva === "set" ? matSetupDialog() : a.dataset.mva === "def" ? matDefDialog() : exportMatExcel(); }
+  $("matv").addEventListener("click", e => { const a = e.target.closest("[data-mva]"); if (a) { e.preventDefault(); return a.dataset.mva === "set" ? matSetupDialog() : a.dataset.mva === "def" ? matDefDialog() : a.dataset.mva === "steel" ? steelDialog() : exportMatExcel(); }
     const i = e.target.closest("[data-mvit]"), it = i && P.proj.items.find(x => x.id === i.dataset.mvit); if (it) sheetGo(it); });
   $("matv").addEventListener("toggle", e => { const d = e.target, s = S.mvShut || (S.mvShut = new Set()); if (d.dataset && d.dataset.mvg) { if (d.open) s.delete(d.dataset.mvg); else s.add(d.dataset.mvg); } }, true);   // (toggle does not bubble)
   apWire();   // the appearance bar (Bluebeam-style properties)
@@ -14536,6 +15549,8 @@ function wire(){
     const a = e.target.closest("[data-act]"); if (!a) return;
     if (a.dataset.act === "cols") return colsDialog();
     if (a.dataset.act === "editCond") return editCond(cond(S.sel && P.proj.items.find(i => i.id === S.sel) ? P.proj.items.find(i => i.id === S.sel).cond : S.cond));
+    if (a.dataset.act === "rccAdd") return rccApply([a.dataset.cond], a.dataset.tpl);   // (the RCC assembly offered: the user's click)
+    if (a.dataset.act === "asmOpen") return asmDialog(cond(a.dataset.cond));
     if (a.dataset.act === "lock") return lockSel();
     if (a.dataset.act === "blockFix") return blockFix(S.sel, a.dataset.to);
     if (a.dataset.act === "detShow") { S.detShow = !S.detShow; draw(); return renderProps(); }
@@ -15030,7 +16045,7 @@ async function aiRunTool2(b){   // the tools that need no picture and no page sc
     let groups;
     if (inp.group_by && inp.group_by !== "condition") { const G = new Map();
       P.proj.items.filter(i => cs.some(c => c.id === i.cond) && (!pg || (i.file === S.fileId && i.page === S.pageNo))).forEach(it => { const k2 = qScale(it); if (!k2) return; const c = cond(it.cond), L = locOf(it);
-        const key = (inp.group_by === "floor" ? L.floor || "(no floor set)" : inp.group_by === "page" ? pageName(it) : it.label || L.room || "(no name)") + " | " + c.name + " | " + c.unit;
+        const key = (inp.group_by === "floor" ? (L.floor ? L.floor + flRepTag(flPk(it), L.floor) : "(no floor set)") : inp.group_by === "page" ? pageName(it) : it.label || L.room || "(no name)") + " | " + c.name + " | " + c.unit;
         G.set(key, (G.get(key) || 0) + rowsOf(it, k2).reduce((a, r) => a + r.qty, 0)); });
       groups = [...G].map(([kk, q]) => { const [g, cn, u] = kk.split(" | "); return {[inp.group_by]: g, condition: cn, unit: u, net: +q.toFixed(3)}; }).sort((a, b) => String(a[inp.group_by]).localeCompare(String(b[inp.group_by]), undefined, {numeric: true})); }
     return {ok: {scope: pg ? "page " + (S.page ? pageName({file: S.fileId, page: S.pageNo}) : "") : "project", totals: rows, groups}};
@@ -15039,7 +16054,7 @@ async function aiRunTool2(b){   // the tools that need no picture and no page sc
     if (!P.proj) return {err: "No project is open."};
     const it = P.proj.items.find(i => i.id === (inp.id || S.sel)); if (!it) return {err: inp.id ? "No measurement with that id." : "Nothing is selected — give an id."};
     const c = cond(it.cond) || {}, k = qScale(it); if (!k) return {err: "That page has no scale, so the measurement has no quantity yet."};
-    const fmt = v => v == null ? null : +(+v).toFixed(3), R = rowsOf(it, k).map(r => ({desc: rowDesc({r, it, i: 0}), sign: r.sign < 0 ? "deduct" : "add", dims: [r.nos, r.A, r.L, r.W, r.H, r.F].map((v, i) => v == null ? null : ["Nos", "A", "L", "W", "H", "slope"][i] + " " + (i === 5 ? v.toFixed(4) : fmt(v))).filter(Boolean).join(" × "), qty: fmt(r.qty), unit: r.unit}));
+    const fmt = v => v == null ? null : +(+v).toFixed(3), R = rowsOf(it, k).map(r => ({desc: rowDesc({r, it, i: 0}), sign: r.sign < 0 ? "deduct" : "add", dims: [r.nos, r.A, r.L, r.W, r.H, r.F, r.T].map((v, i) => v == null ? null : ["Nos", "A", "L", "W", "H", "slope", "typical floors"][i] + " " + (i === 5 ? v.toFixed(4) : fmt(v))).filter(Boolean).join(" × "), qty: fmt(r.qty), unit: r.unit}));
     const d = it.det;
     return {ok: {id: it.id, name: it.label || "", condition: c.name, page: pageName(it), rows: R, total: fmt(R.reduce((a, r) => a + r.qty, 0)), unit: c.unit,
       made_by: d ? {how: "Auto area", from: d.src, door_gap_ft: d.gap, detected_sft: d.a0, edited_since: detEdited(it), warning: d.flag || null} : it.ai ? "AI / agent (needs checking)" : "drawn by hand",
@@ -15917,8 +16932,13 @@ function sizePair(t){
 const tagLevel = p => Math.abs(Math.sin(p.r || 0)) < 0.05 && Math.cos(p.r || 0) > 0;
 const tagAt = (p, u, v) => { const r = p.r || 0; return [p.x + u * Math.cos(r) + v * Math.sin(r), p.y + u * Math.sin(r) - v * Math.cos(r)]; };   // the page point u along p's baseline, v up from it
 const TAG_HEAD = /\b(SCHEDULES?|SIZES?|MARKS?|QTY|QUANTITY)\b/i;
-function tagsOf(T){   // pdf text pieces of one page -> {plan: {k: [[x, y]…]}, sched: {k: {w, h, qty, how}}, inSched: n}
-  const P2 = T.map(p => Object.assign({}, p, {w: p.w || p.s.length * p.h * 0.55, r: p.r || 0}));
+const TAGS_C = new WeakMap();
+function tagsOf(T){   // pdf text pieces of one page -> {plan: {k: [[x, y]…]}, sched: {k: {w, h, qty, how}}, inSched: n, rows, joined, used: the pieces read as tags}; read once a text list (the zones, the tag count and Count tags… each asked again), each caller with its own lists
+  let e = TAGS_C.get(T); if (!e || e.n !== T.length) TAGS_C.set(T, e = {n: T.length, v: tagsOf0(T)});
+  const v = e.v; return Object.assign({}, v, {plan: Object.fromEntries(Object.entries(v.plan).map(([k, L]) => [k, L.slice()])), sched: Object.assign({}, v.sched), rows: v.rows.slice()});
+}
+function tagsOf0(T){
+  const P2 = T.map((p, i) => Object.assign({}, p, {w: p.w || p.s.length * p.h * 0.55, r: p.r || 0, i0: i}));
   const used = new Set(), extra = [];
   P2.forEach((a, i) => {   // a tag in two pieces: letters, with the number beside them or under them (circled / hexagon tags)
     if (used.has(i) || !TAG_LETTERS.test(a.s.trim())) return;
@@ -15930,13 +16950,14 @@ function tagsOf(T){   // pdf text pieces of one page -> {plan: {k: [[x, y]…]},
       const under = Math.abs(u + b.w / 2 - a.w / 2) < 1.2 * a.h && -v > 0.6 * a.h && -v < 1.8 * a.h;
       if (right || under) { const d = Math.hypot(u, v); if (!best || d < best.d) best = {j, d, under, u, v}; } });
     if (best) { const b = P2[best.j], u0 = Math.min(0, best.u), o = tagAt(a, u0, best.under ? best.v / 2 : 0); used.add(i); used.add(best.j);
-      extra.push({s: a.s.trim() + b.s.trim(), x: o[0], y: o[1], w: best.under ? Math.max(a.w, b.w) : best.u + b.w - u0, h: a.h, r: a.r, joined: true}); }
+      extra.push({s: a.s.trim() + b.s.trim(), x: o[0], y: o[1], w: best.under ? Math.max(a.w, b.w) : best.u + b.w - u0, h: a.h, r: a.r, joined: true, ids: [i, best.j]}); }
   });
   let pieces = P2.filter((_, i) => !used.has(i)).concat(extra);
   pieces = pieces.flatMap(p => { const tk = p.s.trim().split(/\s+/); if (tk.length < 2 || tk.length > 8 || !tk.every(x => tagParse(x))) return [p];   // "D1 D2 W1" in one piece: each its own tag
     const n = tk.length; return tk.map((x, i) => { const o = tagAt(p, p.w * i / n, 0); return Object.assign({}, p, {s: x, x: o[0], y: o[1], w: p.w / n}); }); });
   const lines = textLines(pieces), occ = [];
-  lines.forEach(l => { const g = tagParse(l.s); if (!g) return;
+  const usedT = new Set();   // the text pieces read as tags ("FD 1" with its space, a letter over its number): Count tags… does not read them again as words
+  lines.forEach(l => { const g = tagParse(l.s); if (!g) return; l.parts.forEach(p => (p.ids || [p.i0]).forEach(n => { if (n != null) usedT.add(n); }));
     const p = l.parts[0], c = l.parts.length === 1 ? tagAt(p, p.w / 2, p.h / 2) : [l.x + l.w / 2, l.y - l.h / 2];   // the middle of the tag, turned with it
     if (occ.some(o => o.k === g.k && Math.hypot(o.x - c[0], o.y - c[1]) < 0.5 * Math.max(o.l.h, l.h))) return;   // the same tag written twice over itself (overprinted, or a block and its copy): one door
     occ.push({k: g.k, l, x: c[0], y: c[1], lev: l.parts.every(tagLevel)}); });
@@ -15978,7 +16999,9 @@ function tagsOf(T){   // pdf text pieces of one page -> {plan: {k: [[x, y]…]},
   }
   const plan = {};
   occ.forEach(o => { if (!inSch.has(o)) (plan[o.k] = plan[o.k] || []).push([o.x, o.y]); });
-  return {plan, sched, inSched: inSch.size};
+  const endOf = new Map(rows.map(a => [a.o, a.end]));   // each schedule mark's row as a box (the page's schedule zones)
+  const rowsB = [...inSch].map(o => { const l = o.l; return [l.x, l.y - l.h, Math.max(l.x + l.w, endOf.get(o) || 0), l.y + 0.25 * l.h]; });
+  return {plan, sched, inSched: inSch.size, rows: rowsB, joined: used, used: usedT};
 }
 /* door swings on the page's own lines (for drawings with no door tags): every swing arc with a 1.2–6 ft radius is a door
    leaf; two leaves hinged at either side of one opening are one double door */
@@ -16021,32 +17044,69 @@ function putCounts(res, pick, group){   // count markers from scanned tags; grou
   }));
   return lines;
 }
-async function agentCount(filter, scope, group){   // group: "mark" (one condition per tag, the default) or "type" (Doors / Windows / Ventilators apart)
+/* the tags of each scanned page written in its legend, a schedule, the notes or the title block, taken out of its plan (zon: on /
+   off; none given: the Skip setting) -> [{r, k, p, kind}]. The tag count, the doors / windows agent, the full takeoff and Check
+   takeoff all read the tags through it: one sheet gives one total whichever of them counts it */
+async function tagZoneSplit(res, zon){
+  const left = []; if (zon === undefined ? !zoneSkipOn() : !zon) return left;
+  for (const r of res) { const Z = await pageZones(r.key); if (!Z.length) continue; const plan = {};
+    Object.entries(r.T.plan).forEach(([k2, pts]) => pts.forEach(p => { const z = zoneAt(Z, p); if (z) left.push({r, k: k2, p, kind: z.kind}); else (plan[k2] = plan[k2] || []).push(p); }));
+    r.T = Object.assign({}, r.T, {plan}); }
+  return left;
+}
+/* the tags a count left out, said in its line with "Count them too": that counts them as well — only those inside the takeoff area
+   box when one is drawn, and not once the count itself was undone (live() false) */
+function agzLine(lp){ return lp.length ? `<br><span class="small" style="color:#8a5a00"><b>${lp.length} left out</b> — ${esc(zoneSay(lp))} (${esc([...new Set(lp.map(o => o.k))].sort(natSort).join(", "))}) <button class="btn sm" data-agz="1">Count them too</button></span>` : ""; }
+function agzWire(dLog, lp, grp, live){
+  const b = dLog && dLog.querySelector("[data-agz]"); if (!b) return;
+  b.onclick = () => {
+    if (live && !live()) { b.disabled = true; return toast("That count was undone — count again first", 3500); }
+    const L = lp.filter(o => { const a = areaOf(o.r.key); return !a || inArea(a, o.p); });
+    if (!L.length) return toast("None of them is inside the takeoff area box", 3500);
+    b.disabled = true; let L2 = {};
+    mutate(() => { L2 = putCounts(L.map(o => ({f: o.r.f, i: o.r.i, T: {plan: {[o.k]: [o.p]}}})), [...new Set(L.map(o => o.k))], grp); }, "Count tags in the legend / schedules / notes");
+    refresh(); aiLog("tool", "Counted too: " + Object.entries(L2).map(([k2, x]) => esc(k2) + " +" + x.added).join(" · ") + (L.length < lp.length ? ` <span class="small">(${lp.length - L.length} outside the takeoff area box — left out)</span>` : "")); };
+}
+async function agentCount(filter, scope, group, opt){   // group: "mark" (one condition per tag, the default) or "type" (Doors / Windows / Ventilators apart); opt.zones: false counts tags in legends / schedules / notes / title blocks too (default: the Skip setting, on)
   scope = scope || "page";
-  const fl = String(filter || "").split(/\s*(?:,|;|&|\+|\band\b)\s*/i).map(x => x.replace(/\s+/g, "").toUpperCase()).filter(Boolean), f = fl[0] || "";   // "D2, D2'" or "D2 and D2'": each mark
-  const res = await scanTags(scope), all = new Set(); res.forEach(r => Object.keys(r.T.plan).forEach(k2 => all.add(k2)));
-  const pick = [...all].filter(t2 => !fl.length || fl.some(x => tagWanted(t2, x))).sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
-  if (!pick.length) {
-    if (fl.length === 1 && !/^(DOORS?|WINDOWS?|VENT\w*|ALL|TAGS)$/.test(f) && scope === "page") { const T = await pageTexts(S.fileId, S.pageNo), hits = T.filter(x => x.s.trim().toUpperCase() === f);   // any other exact word
-      if (hits.length) { let it; const c = condByName(f, "count"); if (!c.sym) c.sym = "circle";
-        mutate(() => { const A = aiCountItem(c, S.fileId, S.pageNo); it = A.it;
-          hits.forEach(h => { const p = tagAt(h, (h.w || 0) / 2, (h.h || 6) / 2); if (!A.has(p)) it.pts.push(p); }); A.done(); }, "Count " + f);
-        refresh(); aiLog("tool", `${esc(f)}: <b>${hits.length} Nos</b> counted`); return {counts: {[f]: hits.length}}; } }
+  const fl = String(filter || "").split(/\s*(?:,|;|&|\+|\band\b)\s*/i).map(x => x.replace(/\s+/g, "").toUpperCase()).filter(Boolean), f = fl[0] || "", grp = group === "type" ? "type" : "mark";   // "D2, D2'" or "D2 and D2'": each mark
+  const res = await scanTags(scope), all = new Set(), zon = opt && typeof opt.zones === "boolean" ? opt.zones : zoneSkipOn();
+  const left = await tagZoneSplit(res, zon);   // a tag in the legend, a schedule, the notes or the title block: left out, and said
+  res.forEach(r => Object.keys(r.T.plan).forEach(k2 => all.add(k2)));
+  const want = k2 => !fl.length || fl.some(x => tagWanted(k2, x));
+  const pick = [...all].filter(want).sort(natSort);
+  const lp = left.filter(o => want(o.k)), zero = [...new Set(lp.map(o => o.k))].filter(k2 => !pick.includes(k2)).sort(natSort);   // a mark asked for that is written only off the plan: 0 counted, and said — never dropped without a word
+  if (!pick.length && !zero.length) {
+    if (fl.length === 1 && !/^(DOORS?|WINDOWS?|VENT\w*|ALL|TAGS)$/.test(f) && scope === "page") {   // any other exact word
+      const fid = S.fileId, pn = S.pageNo, key = S.key, T = await pageTexts(fid, pn), Z = zon ? await pageZones(key) : [], hits = [], zh = [], r0 = {f: P.proj.files.find(x => x.id === fid), i: pn, key};
+      T.forEach(x => { if (x.s.trim().toUpperCase() !== f) return; const p = tagAt(x, (x.w || 0) / 2, (x.h || 6) / 2), z = zoneAt(Z, p); if (z) zh.push({r: r0, k: f, p, kind: z.kind}); else hits.push(p); });
+      if (hits.length || zh.length) {
+        if (hits.length) { const c = condByName(f, "count"); if (!c.sym) c.sym = "circle";
+          mutate(() => { const A = aiCountItem(c, fid, pn); hits.forEach(p => { if (!A.has(p)) A.it.pts.push(p); }); A.done(); }, "Count " + f); refresh(); }
+        const live = () => { const c = P.proj.conds.find(x => x.type === "count" && x.name.toLowerCase() === f.toLowerCase()); return !!c && hits.some(p => P.proj.items.some(i => i.cond === c.id && i.file === fid && i.page === pn && i.pts.some(q => dist(q, p) < 2))); };
+        agzWire(aiLog("tool", `${esc(f)}: <b>${hits.length} Nos</b> counted${hits.length ? "" : " — none on the plan"}` + agzLine(zh)), zh, "mark", hits.length ? live : null);
+        const skip = {}; zh.forEach(o => { skip[o.kind] = (skip[o.kind] || 0) + 1; });
+        return Object.assign({counts: {[f]: hits.length}}, zh.length ? {skipped: skip} : {}); } }
     aiLog("err", "No matching tags " + (scope === "page" ? "on this page" : "in these pages") + (all.size ? " — tags found: " + [...all].map(esc).join(", ") : "") + ".");
     return {error: "no matching tags; tags found: " + ([...all].join(", ") || "none")};
   }
-  let lines; mutate(() => { lines = putCounts(res, pick, group === "type" ? "type" : "mark"); }, "Count tags");
-  refresh();
+  let lines = {}; if (pick.length) { mutate(() => { lines = putCounts(res, pick, grp); }, "Count tags"); refresh(); }
   const sched = {}; res.forEach(r => Object.assign(sched, r.T.sched));
   /* the marks named and the other marks of the same number on the drawing (D2' and D2'' beside D2): each is its own type in the
      schedule, so not counted with it — but said, as they are easy to take for it on the sheet */
   const base = k2 => k2.replace(/[A-Z]?'*$/, ""), named = fl.map(x => tagParse(x)).filter(Boolean).map(g => base(g.k));
-  const sib = [...all].filter(k2 => !pick.includes(k2) && named.includes(base(k2))).sort((a, b) => a.localeCompare(b, undefined, {numeric: true})), nOf = k2 => res.reduce((a, r) => a + (r.T.plan[k2] || []).length, 0);
-  aiLog("tool", pick.map(t2 => { const L = lines[t2] || {n: 0, added: 0, pages: []}, sc = sched[t2];
-    return `${esc(t2)} <span class="small">${esc(tagKind(t2).replace(/s$/, ""))}</span>: <b>${L.n} Nos</b>${L.added < L.n ? ` <span class="small">(${L.n - L.added} already marked)</span>` : ""}${scope !== "page" && L.pages.length > 1 ? ` <span class="small">— ${esc(L.pages.join(", "))}</span>` : ""}${sc ? ` <span class="small">· schedule ${uLen(sc.w)} × ${uLenT(sc.h)}${sc.qty ? ", qty " + sc.qty + (sc.qty !== L.n ? " <b style='color:#b3261e'>≠ " + L.n + " counted</b>" : " ✓") : ""}</span>` : ""}`; }).join("<br>")
+  const sib = [...all].filter(k2 => !pick.includes(k2) && named.includes(base(k2))).sort(natSort), nOf = k2 => res.reduce((a, r) => a + (r.T.plan[k2] || []).length, 0);
+  const nm = k2 => (grp === "type" ? tagKind(k2) : k2).toLowerCase(), nSch = res.reduce((a, r) => a + r.T.inSched, 0);
+  const live = () => res.some(r => pick.some(k2 => { const c = P.proj.conds.find(x => x.type === "count" && x.name.toLowerCase() === nm(k2)); return !!c && (r.T.plan[k2] || []).some(p => P.proj.items.some(i => i.cond === c.id && i.file === r.f.id && i.page === r.i && i.pts.some(q => dist(q, p) < 2))); }));
+  const dLog = aiLog("tool", pick.map(t2 => { const L = lines[t2] || {n: 0, added: 0, pages: []}, sc = sched[t2];
+    return `${esc(t2)} <span class="small">${esc(tagKind(t2).replace(/s$/, ""))}</span>: <b>${L.n} Nos</b>${L.added < L.n ? ` <span class="small">(${L.n - L.added} already marked)</span>` : ""}${scope !== "page" && L.pages.length > 1 ? ` <span class="small">— ${esc(L.pages.join(", "))}</span>` : ""}${sc ? ` <span class="small">· schedule ${uLen(sc.w)} × ${uLenT(sc.h)}${sc.qty ? ", qty " + sc.qty + (sc.qty !== L.n ? " <b style='color:#b3261e'>≠ " + L.n + " counted</b>" : " ✓") : ""}</span>` : ""}`; })
+      .concat(zero.map(k2 => `${esc(k2)} <span class="small">${esc(tagKind(k2).replace(/s$/, ""))}</span>: <b>0 on the plan</b> <span class="small">— ${esc(zoneSay(lp.filter(o => o.k === k2)))}</span>`)).join("<br>")
     + (sib.length ? `<br><span class="small">Not in this count: ${sib.map(k2 => `<b>${esc(k2)}</b> ${nOf(k2)} Nos`).join(" · ")} — other marks, each with its own size in the schedule. Type <i>count ${esc(sib[0])}</i>, or <i>count ${esc(pick.concat(sib).join(", "))}</i> for all of them.</span>` : "")
-    + `<br><span class="small">One count condition per tag — markers sit on the tags. ${res.reduce((a, r) => a + r.T.inSched, 0) ? res.reduce((a, r) => a + r.T.inSched, 0) + " tags in schedule tables were left out. " : ""}A tag written once for several doors needs its Nos edited.</span>`);
-  return Object.assign({counts: Object.fromEntries(pick.map(t2 => [t2, (lines[t2] || {n: 0}).n]))}, sib.length ? {others: Object.fromEntries(sib.map(k2 => [k2, nOf(k2)]))} : {});
+    + (pick.length ? `<br><span class="small">One count condition per tag — markers sit on the tags. ${nSch ? nSch + " tags in schedule tables were left out. " : ""}A tag written once for several doors needs its Nos edited.</span>` : "")
+    + agzLine(lp));
+  agzWire(dLog, lp, grp, pick.length ? live : null);
+  const skip = {}; lp.forEach(o => { skip[o.kind] = (skip[o.kind] || 0) + 1; });
+  return Object.assign({counts: Object.fromEntries(pick.map(t2 => [t2, (lines[t2] || {n: 0}).n]).concat(zero.map(k2 => [k2, 0])))}, sib.length ? {others: Object.fromEntries(sib.map(k2 => [k2, nOf(k2)]))} : {}, lp.length ? {skipped: skip} : {});
 }
 /* 🚪 Doors / windows agent: scan, review (tick what to count), count — this page, this PDF or the whole project */
 async function doorWinDialog(){
@@ -16059,24 +17119,25 @@ async function doorWinDialog(){
     <p class="small" style="margin-top:8px">Tags inside a schedule table are not counted as doors on the plan; the table's sizes and quantities are used to check the count. You tick what to count next.</p>`, "Scan",
     () => { const fam = []; if ($("dwD").checked) fam.push("Doors"); if ($("dwW").checked) fam.push("Windows"); if ($("dwV").checked) fam.push("Ventilators"); if (!fam.length && !$("dwSw").checked) return "Tick what to find"; return {scope: $("dwScope").value, group: $("dwGrp").value, fam, sw: $("dwSw").checked}; });
   if (!o) return;
-  const res = await scanTags(o.scope), sched = {}, tot = {}, pg = {};
+  const res = await scanTags(o.scope), zl = (await tagZoneSplit(res)).filter(z => o.fam.includes(tagKind(z.k))), sched = {}, tot = {}, pg = {};   // (the tags in legends, schedules, notes and title blocks: left out, as the tag count leaves them)
   res.forEach(r => { Object.assign(sched, r.T.sched); Object.entries(r.T.plan).forEach(([k2, pts]) => { if (!o.fam.includes(tagKind(k2))) return; tot[k2] = (tot[k2] || 0) + pts.length; (pg[k2] = pg[k2] || []).push(pageName({file: r.f.id, page: r.i}) + ": " + pts.length); }); });
   const fo = k2 => ["Doors", "Windows", "Ventilators"].indexOf(tagKind(k2)), keys = Object.keys(tot).sort((a, b) => fo(a) - fo(b) || a.localeCompare(b, undefined, {numeric: true}));
   let sw = null; if (o.sw) { await indexPage(); sw = doorSwings(); }
-  if (!keys.length && !(sw && sw.length)) { aiLog("err", "No door / window tags found" + (o.scope === "page" ? " on this page" : "") + (o.sw ? (sw ? " and no door swings" : " — door swings need the page scale set (K) and a vector PDF") : "") + ". Scanned drawings have no text: use 🔍 Find similar on one tag instead."); return; }
+  if (!keys.length && !(sw && sw.length)) { aiLog("err", "No door / window tags found" + (o.scope === "page" ? " on this page" : "") + (o.sw ? (sw ? " and no door swings" : " — door swings need the page scale set (K) and a vector PDF") : "") + (zl.length ? " on the plan — " + zl.length + " in legends, schedules, notes or title blocks (" + esc(zoneSay(zl)) + "), left out: untick Skip in Count tags… to count them" : "") + ". Scanned drawings have no text: use 🔍 Find similar on one tag instead."); return; }
   const newSch = keys.filter(k2 => sched[k2] && !(P.proj.openings || []).some(x => x.mark.toUpperCase() === k2));
   const rowsH = keys.map((k2, n) => { const sc = sched[k2], diff = sc && sc.qty && sc.qty !== tot[k2];
     return `<tr><td><input type="checkbox" data-dw="${n}" checked></td><td><b>${esc(k2)}</b></td><td>${esc(tagKind(k2).replace(/s$/, ""))}</td><td class="n">${tot[k2]}</td><td>${sc ? uLen(sc.w) + " × " + uLen(sc.h) + (sc.how !== "ft-in" ? ` <span class="small">(${esc(sc.how)})</span>` : "") : "—"}</td><td class="n">${sc && sc.qty ? sc.qty + (diff ? ' <b style="color:var(--red)">≠</b>' : " ✓") : "—"}</td><td class="small">${esc(pg[k2].join(" · "))}</td></tr>`; }).join("");
   const pr = ask("Doors / windows found", `${keys.length ? `<table class="sh" style="font-size:11.5px"><thead><tr><th><input type="checkbox" id="dwAll" checked></th><th>Mark</th><th>Type</th><th class="n">Count</th><th>Schedule size (ft)</th><th class="n">Sch. qty</th><th>Pages</th></tr></thead><tbody>${rowsH}</tbody></table>` : ""}
     ${sw ? `<p style="margin-top:8px"><label class="pk"><input type="checkbox" id="dwSwOk" checked> Door swing symbols on this page: <b>${sw.length}</b> door${sw.length === 1 ? "" : "s"} (${sw.filter(x => x.leaves === 2).length} double) → condition “Doors (swings)”</label></p>` : ""}
     ${newSch.length ? `<p style="margin-top:6px"><label class="pk"><input type="checkbox" id="dwSch" checked> Add the ${newSch.length} size${newSch.length > 1 ? "s" : ""} read from the schedule (${newSch.map(esc).join(", ")}) to the opening schedule</label></p>` : ""}
+    ${zl.length ? `<p class="small" id="dwZn" style="margin-top:6px;color:#8a5a00"><b>${zl.length} left out</b> — ${esc(zoneSay(zl))} (${esc([...new Set(zl.map(z => z.k))].sort(natSort).join(", "))}) <label class="pk" style="display:inline-flex;gap:4px"><input type="checkbox" id="dwZin"> count them too</label></p>` : ""}
     <p class="small" style="margin-top:6px">Untick anything that is not a door / window (e.g. a sheet reference). Counted markers are flagged <b>AI</b> until checked. ${res.reduce((a, r) => a + r.T.inSched, 0)} tag${res.reduce((a, r) => a + r.T.inSched, 0) === 1 ? "" : "s"} in schedule tables left out.</p>`, "Count ticked",
-    () => ({pick: keys.filter((_, n) => { const x = document.querySelector(`[data-dw="${n}"]`); return x && x.checked; }), sw: !!(sw && $("dwSwOk") && $("dwSwOk").checked), sch: !!($("dwSch") && $("dwSch").checked)}));
+    () => ({pick: keys.filter((_, n) => { const x = document.querySelector(`[data-dw="${n}"]`); return x && x.checked; }), sw: !!(sw && $("dwSwOk") && $("dwSwOk").checked), sch: !!($("dwSch") && $("dwSch").checked), zin: !!($("dwZin") && $("dwZin").checked)}));
   { const a = $("dwAll"); if (a) a.onchange = () => document.querySelectorAll("[data-dw]").forEach(x => { x.checked = a.checked; }); }
   const v = await pr; if (!v) return;
   let lines = {};
   mutate(() => {
-    lines = putCounts(res, v.pick, o.group);
+    lines = putCounts(v.zin ? res.concat(zl.filter(z => v.pick.includes(z.k)).map(z => ({f: z.r.f, i: z.r.i, T: {plan: {[z.k]: [z.p]}}}))) : res, v.pick, o.group);
     if (v.sw && sw.length) { const c = condByName("Doors (swings)", "count"); if (!c.sym) { c.sym = "square"; c.cap = "seq"; }
       const A = aiCountItem(c, S.fileId, S.pageNo); sw.forEach(d => { if (!A.has(d.p)) A.it.pts.push(d.p); }); A.done(); }
     if (v.sch) newSch.forEach(k2 => { const sc = sched[k2]; P.proj.openings.push({id: uid("O"), mark: k2, type: tagKind(k2) === "Doors" ? "door" : tagKind(k2) === "Windows" ? "window" : "other", w: sc.w, h: sc.h, src: "read from the drawing's schedule (" + sc.how + ")"}); });
@@ -16085,7 +17146,8 @@ async function doorWinDialog(){
   const byT = {}; v.pick.forEach(k2 => { byT[tagKind(k2)] = (byT[tagKind(k2)] || 0) + (lines[k2] ? lines[k2].n : 0); });
   aiLog("tool", `<b>Doors / windows counted</b> (${o.scope === "page" ? "this page" : o.scope === "pdf" ? "this PDF" : "whole project"}): ${Object.entries(byT).map(([t2, n]) => esc(t2) + " <b>" + n + " Nos</b>").join(" · ") || "—"}${v.sw ? ` · door swings <b>${sw.length} Nos</b>` : ""}<br>`
     + v.pick.map(k2 => `${esc(k2)}: ${lines[k2] ? lines[k2].n : 0}${sched[k2] && sched[k2].qty && sched[k2].qty !== (lines[k2] || {}).n ? ` <b style="color:#b3261e">(schedule says ${sched[k2].qty})</b>` : ""}`).join(" · ")
-    + (v.sch && newSch.length ? `<br><span class="small">${newSch.length} size${newSch.length > 1 ? "s" : ""} added to the opening schedule (Bill → Opening schedule).</span>` : ""));
+    + (v.sch && newSch.length ? `<br><span class="small">${newSch.length} size${newSch.length > 1 ? "s" : ""} added to the opening schedule (Bill → Opening schedule).</span>` : "")
+    + (zl.length && !v.zin ? `<br><span class="small" style="color:#8a5a00">${zl.length} left out — ${esc(zoneSay(zl))}</span>` : ""));
   toast("Counted " + v.pick.reduce((a, k2) => a + (lines[k2] ? lines[k2].n : 0), 0) + " tags" + (v.sw ? " + " + sw.length + " door swings" : ""), 3000);
 }
 /* a page's lines are worked out once for its text: as a big DWG opened, the sheet's name, the drawing's facts and its tags each
@@ -16251,7 +17313,7 @@ async function qsChecks(key){
     // the sheet against the drawing: a quantity in Sft / ft is its outline's area / length × Nos × slope (the sheet rounds each
     // dimension to 3 dp, so it may differ by that much)
     if ((c.unit === "Sft" && c.type === "area") || (c.unit === "ft" && c.type === "linear")) {
-      const rows = rowsOf(it, s.k), q = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), nos = +it.nos || 1, Fs = rows[0] && rows[0].F || 1, poly = itemPoly(it), sg = it.kind === "shape" ? 1 : -1;
+      const rows = rowsOf(it, s.k, true), q = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), nos = +it.nos || 1, Fs = rows[0] && rows[0].F || 1, poly = itemPoly(it), sg = it.kind === "shape" ? 1 : -1;   // (one floor: a typical folder's × N is not geometry)
       const geo = sg * nos * Fs * (c.type === "area" ? polyArea(poly) / s.k / s.k : (it.shape === "circle" ? polyLen(poly, true) : polyLen(it.pts)) / s.k) + (c.type === "linear" ? rows.filter(r => r.rise).reduce((a, r) => a + r.qty, 0) : 0);
       const tol = 0.002 * nos * Fs * Math.max(1, it.pts.length) + 0.01;
       if (!rows.some(r => r.below || r.bad) && Math.abs(q - geo) > tol) F("err", "sheet", `${pn} — <b>${nm}</b>: the sheet says ${fq(q, c.unit)} ${uL(c.unit)}, its outline on the drawing measures ${fq(geo)} ${c.unit} — the quantity does not match the geometry`, [it.id]);
@@ -16401,7 +17463,7 @@ const QS_COMMANDS = {
       const it0 = P.proj.items.find(i => i.id === (a.id || S.sel)), c = a.condition ? P.proj.conds.find(x => x.name.toLowerCase() === String(a.condition).toLowerCase()) : it0 ? cond(it0.cond) : S.cond ? cond(S.cond) : null;
       if (!c) return {ok: false, error: "select a measurement (or name its condition) to see what makes up its quantity"};
       const its = P.proj.items.filter(i => i.cond === c.id && onPage(i)); if (!its.length) return {ok: false, error: "nothing of " + c.name + " is measured on this page"};
-      const lines = its.map(it => { const k = qScale(it), rows = k ? rowsOf(it, k) : []; return `<b>${esc(it.label || it.id)}</b>${it.ai ? " (agent)" : ""}: ` + rows.map(r => (r.sign < 0 ? "− " : "") + [r.nos, r.A, r.L, r.W, r.H, r.F].filter(v => v != null).map(v => f3(v)).join(" × ") + (r.runs && r.runs.length > 1 ? " [legs " + r.runs.map(f3).join(" + ") + "]" : "") + " = " + fq(r.qty, c.unit) + (r.below ? " (not deducted — at or under the threshold)" : "")).join("; "); });
+      const lines = its.map(it => { const k = qScale(it), rows = k ? rowsOf(it, k) : []; return `<b>${esc(it.label || it.id)}</b>${it.ai ? " (agent)" : ""}: ` + rows.map(r => (r.sign < 0 ? "− " : "") + [r.nos, r.A, r.L, r.W, r.H, r.F, r.T].filter(v => v != null).map(v => f3(v)).join(" × ") + (r.runs && r.runs.length > 1 ? " [legs " + r.runs.map(f3).join(" + ") + "]" : "") + " = " + fq(r.qty, c.unit) + (r.below ? " (not deducted — at or under the threshold)" : "")).join("; "); });
       const tot = condTotals(c), pgTot = its.reduce((s, i) => s + (qtyOf(i) || 0), 0);
       return {ok: true, changed: [], select: its.map(i => i.id), measured: its.map(i => ({id: i.id, name: i.label, qty: +(qtyOf(i) || 0).toFixed(3)})),
         message: `<b>${esc(c.name)}</b> on this page = <b>${fq(pgTot, c.unit)} ${esc(uL(c.unit))}</b> from ${its.length} measurement${its.length > 1 ? "s" : ""} (selected on the drawing)${Math.abs(tot.net - pgTot) > 1e-6 ? ` — ${fq(tot.net, c.unit)} ${esc(uL(c.unit))} in the whole project` : ""}:<br>` + lines.join("<br>")};
@@ -17652,6 +18714,7 @@ function beamReport(r){
     : r.how === "picture" ? "The plan on this page is a picture (Revit prints a whole sheet as one when a view on it is shaded; or a scan) — the beams were read off its pixels: straight lines across and down the sheet only (a beam at a slant is missed), the columns and walls from its filled shapes"
     : r.how === "lines" ? "Every line on the page read as a possible beam edge" : r.how === "chosen" ? "Edges read from layer <b>" + esc((r.layers || []).join(", ")) + "</b>, as picked" : "";
   aiLog("bot", "Centre lines marked AI — check them on the drawing" + (src ? ", <b>closely</b>: " + src : "") + "." + (notes.length ? "<br>" + notes.join("<br>") : ""));
+  rccOfferLog(r.conditions.map(x => x.id), "rcc-beam");   // (offered: added only when the user clicks)
 }
 async function agentBeamsCmd(t){
   const r = await beamsAgent({page: !/\b(view|screen|here)\b/.test(t), group: /\bper\s+mark|\bby\s+mark|each\s+mark/.test(t) ? "mark" : /\bprefix|floor|level/.test(t) ? "prefix" : "width"});
@@ -17828,6 +18891,7 @@ function slabReport(r){
   aiLog("tool", `▦ <b>${r.slabs} slab${r.slabs === 1 ? "" : "s"}</b>: gross <b>${f2(uV(r.gross_sft, "Sft"))} ${uL("Sft")}</b> − ${r.openings} opening${r.openings === 1 ? "" : "s"} ${f2(uV(r.deducted_sft, "Sft"))} = net <b>${f2(uV(r.net_sft, "Sft"))} ${uL("Sft")}</b>${r.scope === "view" ? " (the part on screen)" : ""}<table style="width:100%;border-collapse:collapse;font-size:11px;margin-top:6px"><tr><th align="left">Slab</th><th align="right">Gross</th><th align="right">Openings</th><th align="right">Net</th></tr>${r.conditions.map(c => `<tr><td>${esc(c.cond)}<div class="small" style="color:var(--muted)">${esc(Object.entries(c.by).map(([w, n]) => n + " " + w.toLowerCase()).join(", "))}</div></td><td align="right">${f2(uV(c.gross_sft, "Sft"))}</td><td align="right">${c.openings} · ${f2(uV(c.deducted_sft, "Sft"))}</td><td align="right">${f2(uV(c.net_sft, "Sft"))}</td></tr>`).join("")}</table>`);
   if (r.skipped && r.skipped.length) aiLog("bot", "Left out: " + r.skipped.length + " " + esc(r.skipped[0]) + (r.skipped.length > 1 ? " (and " + (r.skipped.length - 1) + " more)" : "") + ".");
   aiLog("bot", "Outlines and openings are marked AI — check them on the drawing. " + (r.conditions.some(c => !c.t_in) ? "Give a slab its thickness T (✎) to get its cft." : "The slab thickness came from the drawing's note: the cft is on the sheet."));
+  rccOfferLog(r.conditions.map(x => x.id), "rcc-slab");   // (offered: added only when the user clicks)
 }
 async function agentSlabsCmd(t){ const r = slabsAgent({page: !/\b(view|screen|here)\b/.test(t), one: /\bone\b|\bsingle\b/.test(t)}); if (r.error) return aiLog("err", esc(r.error)); slabReport(r); }
 /* ------------------------------------------------------------------ 🧱 block masonry, the QS way (learned from a marked-up
@@ -18092,9 +19156,9 @@ async function fullTakeoff(o){   // o: {scope, rooms, walls, doors, fin, H, DH, 
       }
       if (agStopped()) { R.stop = true; continue; }
       if (o.doors) {
-        const res = await scanTags("page"), T = res[0].T, keys = Object.keys(T.plan).filter(k2 => tagKind(k2) !== "Tags").sort(natSort);
+        const res = await scanTags("page"), zl = await tagZoneSplit(res), T = res[0].T, keys = Object.keys(T.plan).filter(k2 => tagKind(k2) !== "Tags").sort(natSort);   // (those in the legend, schedules, notes, title block: left out, as the tag count leaves them)
         const newSch = Object.keys(T.sched).filter(k2 => !(P.proj.openings || []).some(x => String(x.mark).toUpperCase() === k2));
-        R.tags = {}; R.newSch = newSch; R.sch = {}; keys.forEach(k2 => { R.tags[k2] = T.plan[k2].length; }); Object.entries(T.sched).forEach(([k2, sc]) => { if (sc.qty) R.sch[k2] = sc.qty; });
+        R.tags = {}; R.newSch = newSch; R.sch = {}; R.tagsLeft = zl.map(z => ({k: z.k, kind: z.kind})); keys.forEach(k2 => { R.tags[k2] = T.plan[k2].length; }); Object.entries(T.sched).forEach(([k2, sc]) => { if (sc.qty) R.sch[k2] = sc.qty; });
         if (keys.length || newSch.length) mutate(() => { if (keys.length) putCounts(res, keys, "mark");
           newSch.forEach(k2 => { const sc = T.sched[k2]; P.proj.openings.push({id: uid("O"), mark: k2, type: tagKind(k2) === "Doors" ? "door" : tagKind(k2) === "Windows" ? "window" : "other", w: sc.w, h: sc.h, src: "read from the drawing's schedule (" + sc.how + ")"}); }); }, "Count doors / windows");
       }
@@ -18113,7 +19177,7 @@ function fullReport(o, rep, ms){
     : `<b>${R.rooms.ok + R.rooms.chk.length}</b> of ${R.rooms.named} rooms measured${R.rooms.had ? ` (${R.rooms.had} were already)` : ""}${R.rooms.sft ? ` · <b>${uArea(R.rooms.sft)}</b>` : ""}${R.rooms.chk.length ? ` · <b style="color:var(--amber)">check</b> ${R.rooms.chk.map(esc).join(", ")}` : ""}${R.rooms.bad.length ? `<br><span class="small" style="color:var(--red)">not closed: ${R.rooms.bad.map(esc).join("; ")} — a Fence across the opening, then run again</span>` : ""}`;
   const wallsL = R => (R.walls.length ? R.walls.map(w => w.err ? `${inchOf(w.t)}: <span style="color:var(--red)">${esc(w.err)}</span>` : `${inchOf(w.t)} <b>${uLenT(w.ft)}</b> <span class="small">(${w.runs} run${w.runs > 1 ? "s" : ""}${w.drawn ? `; drawn ${w.drawn}" with its plaster — measured as ${inchOf(w.t)} masonry` : ""})</span>`).join(" · ") : "no wall faces found (scanned page?)")
     + (R.wallOther.length ? `<br><span class="small">Not taken: ${R.wallOther.map(w => inchOf(w.t) + " (" + Math.round(uV(w.len, "ft")) + " " + uL("ft") + ")").join(", ")} — window glass, counters and the like; 🧱 Walls takes one if it is a wall.</span>` : "");
-  const tagsL = R => (Object.keys(R.tags).length ? Object.entries(R.tags).map(([m, n]) => esc(m) + " <b>×" + n + "</b>").join(" · ") : "no door / window tags") + (R.newSch.length ? `<br><span class="small">Sizes of ${R.newSch.map(esc).join(", ")} read from the schedule into the opening schedule.</span>` : "");
+  const tagsL = R => (Object.keys(R.tags).length ? Object.entries(R.tags).map(([m, n]) => esc(m) + " <b>×" + n + "</b>").join(" · ") : "no door / window tags") + (R.newSch.length ? `<br><span class="small">Sizes of ${R.newSch.map(esc).join(", ")} read from the schedule into the opening schedule.</span>` : "") + ((R.tagsLeft || []).length ? `<br><span class="small" style="color:#8a5a00">${R.tagsLeft.length} tag${R.tagsLeft.length > 1 ? "s" : ""} left out — ${esc(zoneSay(R.tagsLeft))}</span>` : "");
   const finL = R => R.fin.none ? "no rooms measured on this page" : R.fin.error ? `<span style="color:var(--red)">${esc(R.fin.error)}</span>` : `${R.fin.rooms.length} rooms${R.fin.rooms.some(x => x.bath) ? ` (${R.fin.rooms.filter(x => x.bath).length} tiled: no plaster / skirting)` : ""} · wall finish <b>${uArea(sum(R.fin.rooms, x => x.wallNet))}</b> net · skirting <b>${uQL(sum(R.fin.rooms, x => x.skirt))}</b>${sum(R.fin.rooms, x => x.notes.length) ? ` · <b style="color:var(--amber)">${sum(R.fin.rooms, x => x.notes.length)} opening${sum(R.fin.rooms, x => x.notes.length) > 1 ? "s" : ""} not deducted</b> <span class="small">(no size — see 🎨 Finishes)</span>` : ""}`;
   const blk = R => `<div style="margin-top:7px"><b>${esc(R.page)}</b>${R.rooms ? "<br>🏠 " + roomsL(R) : ""}${R.walls ? "<br>🧱 " + wallsL(R) : ""}${R.tags ? "<br>🚪 " + tagsL(R) : ""}${R.fin ? "<br>🎨 " + finL(R) : ""}${R.stop ? `<br><span class="small">■ Stopped by you part-way through this page</span>` : ""}</div>`;
   let tot = "";
@@ -18359,9 +19423,10 @@ function pickPoint(msg){   // one click on the drawing -> [x, y] in page points,
     ov.addEventListener("pointerdown", e => { if (e.button !== 0 || S.space) return; e.preventDefault(); e.stopPropagation(); const a = evPos(e); done(toBase(a[0], a[1])); });
   });
 }
-function levelsMenu(){
+function levelsMenu(anchor){
   if (!P.proj || !S.page) return toast("Open a drawing first", 2000);
-  const r = ribAnchor("rbAuto").getBoundingClientRect(), n = lvHere().length;
+  const vis = anchor && ([anchor].concat([...document.querySelectorAll("#mineBox [data-mine]")].filter(c => c.__src === anchor))).find(x => x.offsetParent);
+  const r = (vis || ribAnchor("rbAuto")).getBoundingClientRect(), n = lvHere().length;
   ctxShow([{h: "Spot levels", s: n + " on this page · levels in " + lvUnit()}, {t: "Click to add spot levels…", fn: levelsPlace}, {t: "Read the levels written on this page…", fn: levelsRead},
     {t: "Spot levels on this page — edit, delete, unit…", fn: levelsList}, {sep: 1}, {t: "Cut / fill from these levels…", fn: () => cutFillDialog(), dis: n < 3}], r.left, r.bottom + 4);
 }
@@ -18821,7 +19886,8 @@ async function agentCheck(scope){
         const k = scaleAt(f, p, L[0].pt), tl = k ? 0.5 * k : 4, ids = new Set(); let dup = 0; L.sort((a, b) => a.pt[0] - b.pt[0]);
         for (let a = 0; a < L.length; a++) for (let b = a + 1; b < L.length && L[b].pt[0] - L[a].pt[0] <= tl; b++) if (dist(L[a].pt, L[b].pt) <= tl) { dup++; ids.add(L[a].id); ids.add(L[b].id); }
         if (dup) F("err", `${pn} — <b>${esc(cond(cid).name)}</b>: ${dup} marker${dup > 1 ? "s" : ""} on top of another (within 6") — counted twice?`, show(key, [...ids])); });
-      const tags = Object.entries(Fa.tags);
+      const tz = [{key, T: {plan: Fa.tags}}], tzl = await tagZoneSplit(tz), tags = Object.entries(tz[0].T.plan);   // the tags in the page's legend, schedules, notes and title block left out, as the tag count leaves them
+      if (tzl.length && (its.length || key === S.key)) F("info", `${pn}: ${tzl.length} door / window tag${tzl.length > 1 ? "s" : ""} written off the plan — ${esc(zoneSay(tzl))} (${esc([...new Set(tzl.map(z => z.k))].sort(natSort).join(", "))}): not counted, as the tag count leaves them`);
       if (tags.length && (its.length || key === S.key)) {   // door / window tags on the drawing against what is counted
         const cntOf = nm => its.filter(i => isCnt(i) && cond(i.cond).name.toUpperCase() === nm.toUpperCase()).reduce((a, i) => a + i.pts.length, 0), fam = {}, notC = [], diff = [];
         tags.forEach(([m, pts]) => { fam[tagKind(m)] = (fam[tagKind(m)] || 0) + pts.length; const c1 = cntOf(m); if (c1) { if (c1 !== pts.length) diff.push(`${esc(m)}: ${c1} counted, ${pts.length} on the drawing`); } else if (!cntOf(tagKind(m))) notC.push(`${esc(m)} ×${pts.length}`); });
@@ -18891,28 +19957,59 @@ function agentAnswer(t){
   return {answer: [], on_drawing: onDwg};
 }
 
-/* side panels: drag the inner edge to resize, ⟨ ⟩ to hide; sizes kept per browser */
+/* side panels: drag the inner edge to resize, ⟨ ⟩ to hide; sizes kept per browser. Until they are sized by hand their widths follow the
+   window (200 / 260 px at 1366 px, 260 / 360 px from 1600 px), so a laptop keeps half its screen for the drawing. Below 1280 px they are
+   drawers over the drawing, closed until opened (the edge buttons, or anything that shows a panel); the drawing, the ribbon or a bar
+   clicked closes them */
+const PANEL_DRAWER = 1280;
+function panAuto(){ const f = Math.max(0, Math.min(1, (window.innerWidth - 1366) / 234)); return {lw: Math.round(200 + 60 * f), rw: Math.round(260 + 100 * f)}; }
+function panDock(){ return S.drw && S.dock ? S.dock : {l: !!S.lHide, r: !!S.rHide}; }   // the panels as docked: below 1280 px, as they will be on a wider window
+/* a layout's choice of panels (a ready-made layout, the workspace menu, the panel settings, Settings → Panels): below 1280 px it is kept
+   for the docked layout and the drawers stay closed (they open by their edge buttons) */
+function panHide(l, r){
+  if (!S.drw) { S.lHide = !!l; S.rHide = !!r; return; }
+  S.dock = {l: !!l, r: !!r}; S.lHide = S.rHide = true;
+  setTimeout(() => toast("Panels kept for a wider window — here (below 1280 px) they are drawers: ⟩ and ⟨ at the drawing's edges open them", 3200), 0);
+}
 function setPanels(){
-  const app = $("app"), sw = document.querySelector(".app > .stagewrap"), rp = document.querySelector(".app > aside.panel.right"), wide = window.innerWidth > 860;
-  sw.style.gridColumn = wide ? "2" : ""; rp.style.gridColumn = wide ? "3" : "";   // a hidden panel must not pull the drawing into its column
-  document.querySelector(".app > aside.panel:not(.right)").style.display = S.lHide ? "none" : "";
-  rp.style.display = S.rHide ? "none" : "";
+  const app = $("app"), sw = document.querySelector(".app > .stagewrap"), lp = document.querySelector(".app > aside.panel:not(.right)"), rp = document.querySelector(".app > aside.panel.right");
+  const W = window.innerWidth, wide = W > 860, drw = wide && W < PANEL_DRAWER;
+  if (drw !== !!S.drw) {   // into drawers: both closed, the docked state kept for a wider window; out of them: that state back
+    if (drw) { S.dock = {l: !!S.lHide, r: !!S.rHide}; S.lHide = S.rHide = true; } else if (S.dock) { S.lHide = S.dock.l; S.rHide = S.dock.r; S.dock = null; }
+    S.drw = drw;
+  }
+  if (S.pAuto) Object.assign(S, panAuto());
+  document.body.classList.toggle("pdrw", drw);
+  sw.style.gridColumn = drw ? "1" : wide ? "2" : ""; rp.style.gridColumn = wide && !drw ? "3" : "";   // a hidden panel must not pull the drawing into its column
+  lp.style.display = S.lHide ? "none" : ""; rp.style.display = S.rHide ? "none" : "";
   $("openL").style.display = S.lHide ? "" : "none"; $("openR").style.display = S.rHide ? "" : "none";
-  const lw = S.lHide ? 0 : S.lw, rw = S.rHide ? 0 : S.rw, k = S.pk = Math.min(uiZoomNow(), Math.max(lw + rw, window.innerWidth * .6) / Math.max(1, lw + rw));   // the software's zoom widens the panels with their text, as far as the drawing keeps 40 % of the width
-  app.style.gridTemplateColumns = wide ? `${Math.round(lw * k)}px minmax(0,1fr) ${Math.round(rw * k)}px` : "";
-  pref("zdTakeoffPanels3", JSON.stringify({lw: S.lw, rw: S.rw, lHide: !!S.lHide, rHide: !!S.rHide}));
+  const lw = S.lHide ? 0 : S.lw, rw = S.rHide ? 0 : S.rw, k = S.pk = drw ? uiZoomNow() : Math.min(uiZoomNow(), Math.max(lw + rw, W * .6) / Math.max(1, lw + rw));   // the software's zoom widens the panels with their text, as far as the drawing keeps 40 % of the width
+  app.style.gridTemplateColumns = drw ? "minmax(0,1fr)" : wide ? `${Math.round(lw * k)}px minmax(0,1fr) ${Math.round(rw * k)}px` : "";
+  lp.style.width = drw ? Math.round(Math.min(S.lw, W * .8 / k)) + "px" : ""; rp.style.width = drw ? Math.round(Math.min(S.rw, W * .8 / k)) + "px" : "";   // (a drawer's width is before the software's zoom, which its CSS zoom adds)
+  document.body.classList.toggle("lpn", wide && S.lw * k < 280); document.body.classList.toggle("lpn2", wide && S.lw * k < 230); document.body.classList.toggle("rpn", wide && S.rw * k < 330);   // narrow panels: their headers in short words
+  const dk = panDock();
+  pref("zdTakeoffPanels3", JSON.stringify({lw: Math.round(S.lw), rw: Math.round(S.rw), lHide: dk.l, rHide: dk.r, auto: !!S.pAuto}));
   if (S.page) { applyView(); renderHi(); }
 }
 function wirePanels(){
-  try { Object.assign(S, {lw: 260, rw: 360}, JSON.parse(pref("zdTakeoffPanels3") || "{}")); } catch (e) { S.lw = 260; S.rw = 360; }
+  let o = null; try { o = JSON.parse(pref("zdTakeoffPanels3") || "null"); } catch (e) { o = null; } o = o && typeof o === "object" ? o : {};
+  S.lw = +o.lw || 260; S.rw = +o.rw || 360; S.lHide = !!o.lHide; S.rHide = !!o.rHide;
+  S.pAuto = "auto" in o ? !!o.auto : !o.lw || (+o.lw === 260 && +o.rw === 360);   // never sized by hand (the old default saved): the widths follow the window
   const drag = (el, side) => el.addEventListener("pointerdown", e => {
     e.preventDefault(); el.setPointerCapture(e.pointerId); const x0 = e.clientX, w0 = side === "l" ? S.lw : S.rw;
-    const mv = ev => { const d = (ev.clientX - x0) / (S.pk || 1); if (side === "l") S.lw = Math.max(160, Math.min(520, w0 + d)); else S.rw = Math.max(260, Math.min(820, w0 - d)); setPanels(); };
+    const mv = ev => { const d = (ev.clientX - x0) / (S.pk || 1); S.pAuto = false; if (side === "l") S.lw = Math.max(160, Math.min(520, w0 + d)); else S.rw = Math.max(260, Math.min(820, w0 - d)); setPanels(); };
     const up = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); };
     el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); });
   drag($("rzL"), "l"); drag($("rzR"), "r");
   $("hideL").onclick = () => { S.lHide = true; setPanels(); }; $("hideR").onclick = () => { S.rHide = true; setPanels(); };
-  $("openL").onclick = () => { S.lHide = false; setPanels(); }; $("openR").onclick = () => { S.rHide = false; setPanels(); };
+  $("openL").onclick = () => { S.lHide = false; if (S.drw) S.rHide = true; setPanels(); }; $("openR").onclick = () => { S.rHide = false; if (S.drw) S.lHide = true; setPanels(); };   // one drawer at a time
+  document.addEventListener("pointerdown", e => {   // a drawer open: the drawing, the ribbon, the top bar or the status bar clicked closes it (a click on the drawing does only that)
+    if (!S.drw || (S.lHide && S.rHide)) return; const t = e.target;
+    if (!(t instanceof Element) || t.closest(".app > aside.panel, .openp, #dlgBack, #ctx, #pop, #aiPanel") || !t.closest(".app, #tools, header, #sBar")) return;
+    S.lHide = S.rHide = true; setPanels();
+    if (t.closest("#panes")) { e.preventDefault(); e.stopPropagation(); S.drwEat = Date.now(); }
+  }, true);
+  document.addEventListener("click", e => { if (S.drwEat && Date.now() - S.drwEat < 900 && e.target instanceof Element && e.target.closest("#panes")) { e.preventDefault(); e.stopPropagation(); } S.drwEat = 0; }, true);
   window.addEventListener("resize", () => setPanels());
   setPanels();
 }
@@ -19070,7 +20167,8 @@ function setDim(on){   // on = true/false, or a dimming level 0-90 %
   S.dim = typeof on === "number" ? on > 0 : on;
   const d = S.dim ? S.dimPct / 100 : 0, c = 1 - d, b = 1 / (0.5 + 0.5 * c);
   PANES.forEach(pn => pn.el.stage.style.setProperty("--dimf", d ? `contrast(${c.toFixed(3)}) brightness(${b.toFixed(3)})` : "none"));
-  $("bDim").classList.toggle("on", S.dim); $("dimPct").value = S.dimPct || 50; $("dimLbl").textContent = (S.dim ? S.dimPct : 0) + "%"; const _rp = $("ribDimPct"); if (_rp) _rp.value = S.dimPct || 50; const _rl = $("ribDimLbl"); if (_rl) _rl.textContent = (S.dim ? S.dimPct : 0) + "%";
+  const dv = S.dim ? S.dimPct || 0 : 0;   // the slider sits where its label says: at 0 while the dimmer is off (the level is kept for the next time it is on)
+  $("bDim").classList.toggle("on", S.dim); $("dimPct").value = dv; $("dimLbl").textContent = dv + "%"; const _rp = $("ribDimPct"); if (_rp) _rp.value = dv; const _rl = $("ribDimLbl"); if (_rl) _rl.textContent = dv + "%";
   pref("zdTakeoffDim", S.dim ? String(S.dimPct) : "0"); viewMark();
 }
 function setThin(on){ S.thin = on; pref("zdTakeoffThin", on ? "1" : "0"); lwMark(); viewMark(); renderAll(); }
@@ -19670,7 +20768,7 @@ function setEdMode(m, quiet){
   if (!quiet) toast(S.edMode === "pdf" ? "PDF mode — dimmer 60 %, white, monochrome, line weights · Offset, Trim, Extend, Fillet, Break, Join and Explode edit the takeoff's markups"
     : "AutoCAD mode — no dimming, black, colours · Offset, Trim, Extend, Fillet, Break, Join and Explode edit the AutoCAD drawing's own lines, polylines, arcs and circles" + (cadOn() ? "" : " (open a DWG / DXF page)"), 5000);
 }
-function edModeMark(){ const a = $("bModePdf"), b = $("bModeCad"); if (a) a.classList.toggle("on", !cedOn()); if (b) b.classList.toggle("on", cedOn()); }
+function edModeMark(){ const a = $("bModePdf"), b = $("bModeCad"); if (a) a.classList.toggle("on", !cedOn()); if (b) b.classList.toggle("on", cedOn()); keyChip(); }
 
 /* the drawing's edits, kept in the project by file: {v (changes with every edit), ver, n, tn (the scene they were made on), hp (primitives taken
    out), ht (texts taken out), add: [{id, li (layer), si (style), pts, cl (closed), cv (per segment: 0 straight, else the arc it is part of)}]} */
@@ -20778,15 +21876,19 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   try { DB = await openDB(); } catch (e) { $("drop").innerHTML = '<div class="box">This browser blocks local storage (private window?) — projects cannot be saved here.</div>'; return; }
   trashPurge().catch(() => {});   // drawings of projects deleted more than 30 days ago
   if (location.protocol !== "file:") learnSeedLoad().finally(() => learnTeamLoad());   // the reference method, then the team's learned method, added to this browser's
-  window.zdTakeoff = {boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
+  window.zdTakeoff = {ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
     mkStyle, mkClean, mkSanitize, mkFit, mkWrap, stampSub, assetRec, mkAssetsFor, mkMenu, exportPdf, exportBundle, importBundle, exportAll, exportAllDialog, importAll, bundleHead, bundleStore, migrate, mlToggle, mlRows, mkLayers, mkSpaceOf, mlSummary, recoverDialog, orphanBackups, backupPids, squareToWalls, squareUpSel, autoAreaWindow, rasterRooms, parsePitch, pitchOf, slopeF, pitchIn, pitchText, dimText, rowDesc, measText, cornerDeg, exportExcel, exportCsv, itemTotalsList, condTotalsList, backupsDialog, showStart, dmyHm, mergeFile, mergeBuf, mergeProject, bundleUnpack, verCheck, verReload, autoUpd, APP_V, trashProject, trashBack, trashPurge, liveKeys, TRASH_DAYS, unmeasured, unmToggle, unmHit, roomKind, kindNamer, nameRooms, colVals, colsDialog, colXl, colKey, colsOf, copyToPagesDialog, dupOnPage, polyBool, boolArea, floorFin, overlapCheck, overlapFix, overlapDialog, combineAreas, unmergeAreas, zoomTo, pdfPreview, prevAlways, pdfMerge, expSave, plotTkOpts, plotShow, plotInfo, PLOT_LBL, plotPref, reportBuild, reportHtml, reportDialog, reportExcel, reportCsv, repPref, xlCol, setMag, magDraw, MAG, rotSync, rotOf, vpOf, ovPlan, unmAuto, unmAt, unmGeo, pvSig,
-    settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow,
+    settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow, ribFollow, AUTO_RUN, TB_MOVED, tbMigrate, tbAll, uiZoom, levelsMenu,
+    cmdSpy: (f, pass) => { CMD_SPY = typeof f === "function" ? f : null; CMD_SPY_PASS = !!pass; }, cmdSuggest, cmdName, cmdPick, cmdTypeHere, keyScheme, keyChip, palHead, PAL_ALIAS, aliasDialog, aliasAdd, aliasUser, aliasRemove, cmdLayer, cmdLayers, cmdErase, cmdProps, cmdRegen,
     floorsOf, floorAt, floorOf, floorTotals, floorAdd, floorMove, floorRename, floorDelete, floorSetBox, floorOrder, floorSplitCounts, floorSplitConds, floorShareSet, condShort, floorTitleName, floorDetect, floorRank, keyOf, mutate, renderConds,
     floorsDialog, floorAddMany, floorNext, floorTitleIn, floorZoom, floorMenu, floorBoxStart, floorNewAsk, floorLegends, floorLegendSplit, legendFloorSet, legendFit, legendTitle, floorTitleOf,
+    flRep, repOf, repFloor, floorRepSet, floorRepAsk, flRepOwn, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
+    STEEL_EL, steelF, steelOf, steelRows, steelHas, steelDialog, ASM_BUILTIN, asmDialog, rccMatch, rccApply, rccOfferLog, rccRows, rccOwnV, rccV, rccWhy, colNameOk, matOf, beamReport, slabReport, matUse, condDetailHtml,
     contactPop, CONTACT_NO, quickItemsDialog, quickItemsAdd, qkCat, qkNeed, qkFind, PRESETS, QK_CATS, symList, symKeep, symCount, symCountDialog, sheetLinksMake, textPartBox, hatchSig, hatchIds, hatchSplitDialog, lvParse, lvTexts, lvHere, levelsRead, levelsPlace, levelsList, cutFillDialog, validate, followLink, itemPoly, cadCompareDialog, cadCompare, cadCompareClouds, cadCompareReport, cadQtyDialog, cadTakeoff, learnStore, learnFacts, learnSkills, learnProject, learnApply, learnDialog, learnTeamLoad, learnSend, learnSkip, learnWord, learnTake, learnPrompt, roomType, rulesPrompt, isRoomArea, condPop, condUse, condBack, condMru, renderCondPick, nosSet, nosNow, nosNew, nosMenu, nosTyped, nosSelDialog, autoMenu, autoWindowUI, mineSet, tbGroups, tbPref, MINE_START, applyChestProfile,
+    pageZones, pageZonesAuto, zonesOf, zoneAt, zoneSay, zoneSkipOn, tagZoneSplit, symVariants, flipH, sameInk, findVariants, VAR_NAME, reviewMatches, countTextHits, labelsScan, labelsCount, labelsDialog, lblWord, tagPfxUser, condByName, aiCountItem,
     get SNAP_PX(){ return SNAP_PX; }, get HIT_PX(){ return HIT_PX; }};   // for tests and the console
   const last = localStorage.getItem("zdTakeoffLast");
   const all = await dbAll("projects");
