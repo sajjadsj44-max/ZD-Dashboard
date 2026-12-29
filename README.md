@@ -1224,7 +1224,9 @@ takeoff/index.html, takeoff.js      PDF Takeoff (pdf.js viewer, scale, snapping,
 estimate/                           Estimate & Control: estimating, programme, cash flow and site control (docs/estimate-control-status.md)
 estimate/demo.*                     its demo: the window, the video, its first picture, its chapters and captions (demo-data.js)
 tools/test_estimate_engine.js       its calculations against answers worked out by hand (plain Node)
+tools/test_estimate_more.js         bars, levelling, feasibility, buying to accounts, programme and model files, merging (plain Node)
 tools/test_estimate_ui.js           its screens in a browser (playwright)
+tools/test_estimate_links.js        what comes in from PDF Takeoff, models, programmes, the rate library and other people's copies (playwright)
 tools/estimate-app/build.ps1        its offline Windows app
 tools/grn_register.py               merge GRN receiving exports into the GRN Price Register
 tools/grn_items_data.py             new rate analyses from the October-2026 GRNs (raGrnItems)

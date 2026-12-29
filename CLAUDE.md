@@ -69,10 +69,18 @@
 
 - Our own estimating, programme and site-control app (what programs like RIB Candy do, in our own code, look and words: never copy
   their name, screens or text). What it does and does not do yet: `docs/estimate-control-status.md`; keep it true.
-- `engine.js` is all the arithmetic and has no screen code; `ui.js` the grid, dialogs, Excel; `app.js` the estimate screens; `control.js`
-  the programme, money, site and report screens; `sample.js` the made-up practice job (its rates say ASSUMPTION).
+- No screen code, only arithmetic: `engine.js` (price, programme, money, site), `books.js` (levelling, feasibility, buying, stores, plant, wages,
+  accounts), `files.js` (MS Project, Primavera, IFC, comparing two copies of a job). Screens: `ui.js` the grid, dialogs, Excel; `app.js` the
+  estimate; `control.js` programme, money, site and reports; `more.js` buying to accounts, jobs together, feasibility, report designer;
+  `link.js` what comes from PDF Takeoff, models, programmes, the rate library and other copies. `sample.js` is the made-up practice job (its
+  rates say ASSUMPTION). A new script goes into `estimate/index.html` and into `$need` of `tools/estimate-app/build.ps1`.
 - Whenever any of its scripts changes, raise the `?v=` on all of them in `estimate/index.html`.
-- Tests: `node tools/test_estimate_engine.js` (plain Node) and `node tools/test_estimate_ui.js` (Playwright; serves the repo itself).
+- Tests: `node tools/test_estimate_engine.js` and `tools/test_estimate_more.js` (plain Node); `tools/test_estimate_ui.js` and
+  `tools/test_estimate_links.js` (Playwright; they serve the repo themselves; name parts to run only those).
+- PDF Takeoff leaves each project's totals by condition and floor in the IndexedDB `zd-takeoff-sums` (`sumsWrite` in takeoff.js, a few seconds after a
+  save or on opening); `link.js` reads them. Change the two together.
+- Its Rate library button asks the dashboards' password each time, as every page does (never kept; not asked on a trusted computer, read from
+  the `TRUSTED` list in `dashboards/index.html`).
 - A job is changed only through `ZA.change(label, f)`: that is what undo, the change log and saving hang on.
 - The demo: `demo.js` is the window (opens at the start until "Show this at the start" is unticked, once per tab; Demo in the top bar opens
   it again), `demo.mp4` the video, `demo.jpg` its first picture, `demo-data.js` its chapters and captions. The four are made together:
