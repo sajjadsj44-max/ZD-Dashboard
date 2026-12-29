@@ -31,6 +31,7 @@ const until = async (f, ms = 20000) => { const t = Date.now(); while (Date.now()
 
   const browser = await chromium.launch();
   const ctx = await browser.newContext({viewport: {width: 1280, height: 860}}); await require("./zd_unlock")(ctx);
+  await ctx.addInitScript(() => { try { localStorage.setItem("zd-est-demo", "0"); } catch (e) {} });   // Estimate & Control without its demo window, which would lie over the bar
   let pub = {};   // what version.json says is published
   await ctx.route(/\/version\.json\?/, r => r.fulfill({contentType: "application/json", body: JSON.stringify(pub)}));
   const stampAs = (re, build) => ctx.route(re, async r => { const res = await r.fetch(); r.fulfill({response: res, body: (await res.text()).replace('data-zd-build="__ZD_BUILD__"', 'data-zd-build="' + build + '"')}); });
