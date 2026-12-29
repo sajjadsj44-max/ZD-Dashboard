@@ -80,7 +80,7 @@ It is not a copy of Candy and cannot open Candy files. The Candy column below is
 | Reports on screen, print and Excel | Yes | Set reports. There is no report designer |
 | Column layouts, filter | Part | Columns can be hidden and sized, with one Find box. No saved filters |
 | Undo, change log | Yes | |
-| User names and permissions | No | One password, as on every ZD page |
+| User names and permissions | No | No password either: whoever opens the page sees only the jobs kept in their own browser |
 
 ## Things to know
 
@@ -97,6 +97,6 @@ It is not a copy of Candy and cannot open Candy files. The Candy column below is
 |---|---|
 | `node tools/test_estimate_engine.js` | the calculations against answers worked out by hand |
 | `node tools/test_estimate_ui.js` | every screen and report, every button and menu entry pressed once and undone, a job from nothing, Excel in and out, saving, phone width |
-| `tools/test_lock.js`, `tools/test_autoupdate.js` | the password and the auto-update, on this page with the others |
+| `tools/test_lock.js`, `tools/test_autoupdate.js` | that this page asks for no password, and its auto-update, with the other pages |
 
 The screen test shows that each button works without an error and can be undone. Whether the figures are right is what the first test checks.

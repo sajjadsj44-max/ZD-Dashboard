@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* ZD Estimate & Control in a browser: the lock, every screen with the sample job, a job made from nothing, saving, undo, Excel out and in.
+/* ZD Estimate & Control in a browser: every screen with the sample job, a job made from nothing, saving, undo, Excel out and in.
 
      node tools/test_estimate_ui.js [part ...]
 
@@ -64,14 +64,14 @@ const presses = V => [1, async ({page, S, ok, errs, tick}) => {
 }];
 const SWEEP = [["home", "setup", "dims", "bars", "bill"], ["prelim", "res", "mark", "quotes", "alts", "checks"], ["prog", "link", "info", "line", "fore", "cash"], ["vals", "vos", "subs"], ["costs", "stock", "ctrl", "evm"]]; SWEEP.forEach((V, i) => { PARTS["press" + (i + 1)] = presses(V); });
 async function part(browser, name) {
-  const lines = [], ok = (c, m) => { if (c) pass++; else fail++; lines.push((c ? "  ok   " : "  FAIL ") + m); }, t = Date.now(), ctx = await browser.newContext({viewport: {width: 1440, height: 900}, acceptDownloads: true}); await require("./zd_unlock")(ctx);
+  const lines = [], ok = (c, m) => { if (c) pass++; else fail++; lines.push((c ? "  ok   " : "  FAIL ") + m); }, t = Date.now(), ctx = await browser.newContext({viewport: {width: 1440, height: 900}, acceptDownloads: true});
   if (LIBS) await ctx.route(/cdn\.jsdelivr\.net\/npm\/exceljs/, r => r.fulfill({path: path.join(LIBS, "exceljs/dist/exceljs.min.js"), contentType: "text/javascript"}));
   const page = await ctx.newPage(), errs = []; page.on("pageerror", e => errs.push(String(e.stack || e).slice(0, 400))); page.on("console", m => { if (m.type() === "error" && !/favicon|version\.json/.test(m.text() + m.location().url)) errs.push(m.text()); });
   const shot = async n => { if (SHOTS) await page.screenshot({path: path.join(SHOTS, n + ".png")}); }, clean = m => { ok(!errs.length, m + (errs.length ? ": " + errs.join(" | ") : "")); errs.length = 0; }, S = (f, a) => page.evaluate(f, a), wait = ms => page.waitForTimeout(ms), tick = () => S(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   const btn = t => page.locator("#main button, dialog button, .menu button").filter({hasText: t}).first(), cellAt = async (sel, r, k) => page.evaluate(([s, r, k]) => { const g = document.querySelector(s)._g, c = (typeof g.o.cols === "function" ? g.o.cols() : g.o.cols).find(x => x.k === k), row = g.rows[r]; return String(g.text(row, c)); }, [sel, r, k]);
 
   try {
-    await page.goto(BASE + "estimate/", {waitUntil: "load"}); await page.waitForSelector(".empty"); if (PARTS[name][0]) { await btn("Open the sample job").click(); await page.waitForSelector(".tiles"); clean("the sample opens with no errors"); }
+    await page.goto(BASE + "estimate/", {waitUntil: "load"}); await page.waitForSelector(".empty"); ok(!(await page.$("#zd-lock")), "opens without a password"); if (PARTS[name][0]) { await btn("Open the sample job").click(); await page.waitForSelector(".tiles"); clean("the sample opens with no errors"); }
     await PARTS[name][1]({page, btn, S, ok, clean, shot, wait, tick, errs});
   } catch (e) { ok(false, "stopped: " + String(e.stack || e).slice(0, 700)); if (SHOTS) await page.screenshot({path: path.join(SHOTS, "stopped-" + name + ".png")}).catch(() => {}); }
   await ctx.close(); console.log(name + " (" + ((Date.now() - t) / 1000).toFixed(1) + " s)\n" + lines.join("\n"));

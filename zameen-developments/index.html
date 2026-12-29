@@ -9837,7 +9837,7 @@ window.zdProd={open:showProd,data:D,rowCalc:rowCalc,schedule:schedule,liftFactor
     else input.focus();
   }
 
-  var FT = 'The password is asked after you choose, every time &mdash; never saved in this browser.';
+  var FT = 'The password is asked after you choose, every time &mdash; never saved in this browser. Estimate &amp; Control opens without one.';
   function trustNote(ft) {   // the start screen's footer: says whether this computer is trusted, and lets it be asked again
     if (!trusted) { ft.innerHTML = FT; return; }
     trusted.then(function (t) {

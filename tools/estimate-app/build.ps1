@@ -89,7 +89,7 @@ $how = @"
 ${Name}: price a job, plan it, and follow it on site
 ==================================================
 
-Open:   $Name.exe (a shortcut is put on the Desktop the first time). Password: as the ZD dashboards, asked each time.
+Open:   $Name.exe (a shortcut is put on the Desktop the first time). No password.
         It runs with no internet. Jobs are kept in the data folder here; they are not the same store as the web page's.
         To move a job between the two, or to back it up: Save file, then Open job file on the other side.
 
