@@ -10,7 +10,7 @@
 const {chromium} = require("playwright");
 const fs = require("fs"), os = require("os"), path = require("path"), crypto = require("crypto"), {execFileSync} = require("child_process");
 const BASE = process.env.ZD_URL || "http://127.0.0.1:8765/", ROOT = path.join(__dirname, "..");
-const PAGES = [["dashboards/", "dashboards/index.html"], ["drawing-tracker/", "drawing-tracker/index.html"], ["zameen-developments/?app=all", "zameen-developments/index.html"]];
+const PAGES = [["dashboards/", "dashboards/index.html"], ["drawing-tracker/", "drawing-tracker/index.html"], ["estimate/", "estimate/index.html"], ["zameen-developments/?app=all", "zameen-developments/index.html"]];
 const OLD = "aaaaaaaaaaaa", NEW = "bbbbbbbbbbbb", NEWER = "cccccccccccc";
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else fail++; console.log((c ? "  ok   " : "  FAIL ") + m); };

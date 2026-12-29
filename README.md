@@ -9,6 +9,7 @@ Static, self-contained HTML dashboards published live on GitHub Pages.
 | Zameen Developments | https://sajjadsj44-max.github.io/ZD-Dashboard/zameen-developments/ |
 | Drawing Tracker | https://sajjadsj44-max.github.io/ZD-Dashboard/drawing-tracker/ |
 | PDF Takeoff | https://sajjadsj44-max.github.io/ZD-Dashboard/takeoff/ |
+| Estimate & Control | https://sajjadsj44-max.github.io/ZD-Dashboard/estimate/ |
 | Dashboard index | https://sajjadsj44-max.github.io/ZD-Dashboard/dashboards/ |
 | Site address (opens PDF Takeoff) | https://sajjadsj44-max.github.io/ZD-Dashboard/ |
 
@@ -1219,6 +1220,10 @@ dashboards/index.html               landing page listing all dashboards
 zameen-developments/index.html      Zameen Developments dashboard
 drawing-tracker/index.html          Drawing Tracker dashboard
 takeoff/index.html, takeoff.js      PDF Takeoff (pdf.js viewer, scale, snapping, measurement sheet)
+estimate/                           Estimate & Control: estimating, programme, cash flow and site control (docs/estimate-control-status.md)
+tools/test_estimate_engine.js       its calculations against answers worked out by hand (plain Node)
+tools/test_estimate_ui.js           its screens in a browser (playwright)
+tools/estimate-app/build.ps1        its offline Windows app
 tools/grn_register.py               merge GRN receiving exports into the GRN Price Register
 tools/grn_items_data.py             new rate analyses from the October-2026 GRNs (raGrnItems)
 tools/po_register.js                merge Sage POPOR01 purchase order PDFs into the GRN Price Register (raPoData)

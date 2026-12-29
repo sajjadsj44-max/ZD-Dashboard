@@ -9,7 +9,7 @@
 */
 const {chromium} = require("playwright");
 const fs = require("fs"), os = require("os"), path = require("path");
-const BASE = process.env.ZD_URL || "http://127.0.0.1:8765/", LIBS = process.env.TK_LIBS || "", PAGES = [["dashboards/", "sa"], ["takeoff/", "sa"], ["drawing-tracker/", "sa"], ["zameen-developments/?app=all", "sa"],
+const BASE = process.env.ZD_URL || "http://127.0.0.1:8765/", LIBS = process.env.TK_LIBS || "", PAGES = [["dashboards/", "sa"], ["takeoff/", "sa"], ["drawing-tracker/", "sa"], ["estimate/", "sa"], ["zameen-developments/?app=all", "sa"],
   ["zameen-developments/?app=pay", "123"], ["zameen-developments/?app=cm", "sa"], ["zameen-developments/?app=ra", "sa"], ["zameen-developments/?app=calc", "sa"], ["zameen-developments/?app=prod", "sa"]];
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else fail++; console.log((c ? "  ok   " : "  FAIL ") + m); };
@@ -80,7 +80,7 @@ const LOCKISH = /lock|pass|pw|unlock|secret/i;
   const APPS = ["appEXEC", "appADMIN", "appCM", "appPAY", "appRA", "appFEAS", "appCALC", "appPROD"];
   ok(await startUp(), "the page opens on the start screen");
   const picks = await sp.$$eval("#zd-start [data-zd-pick]", b => b.map(x => x.dataset.zdPick + ":" + x.querySelector("b").textContent));
-  ok(picks.join() === "all:Dashboard,takeoff:PDF Takeoff,pay:Payments,cm:Change Management,ra:QS Cost Control,calc:Calculator,prod:Productivity", "seven choices: " + picks.join(", "));
+  ok(picks.join() === "all:Dashboard,takeoff:PDF Takeoff,est:Estimate & Control,pay:Payments,cm:Change Management,ra:QS Cost Control,calc:Calculator,prod:Productivity", "eight choices: " + picks.join(", "));
   ok(!(await sp.$("#zd-lock")) && await sp.evaluate(() => [...document.body.children].filter(e => e.id !== "zd-start" && e.tagName !== "SCRIPT" && e.tagName !== "STYLE").every(e => e.inert)), "nothing behind it can be reached yet, and no password is asked before choosing");
   const solo = async (pick, pw, btn, app, title) => {
     ok(await startUp(), pick + ": back on the start screen");
@@ -119,6 +119,8 @@ const LOCKISH = /lock|pass|pw|unlock|secret/i;
   await startUp();
   await Promise.all([sp.waitForURL(/\/takeoff\/$/, {timeout: 10000}), sp.click('#zd-start [data-zd-pick="takeoff"]')]);
   ok(/\/takeoff\/$/.test(sp.url()), "PDF Takeoff opens the takeoff page");
+  await startUp(); await Promise.all([sp.waitForURL(/\/estimate\/$/, {timeout: 10000}), sp.click('#zd-start [data-zd-pick="est"]')]);
+  ok(await sp.isVisible("#zd-lock"), "Estimate & Control opens its page, which asks for the password");
   ok(serrs.length === 0, "no page errors" + (serrs.length ? ": " + serrs[0] : ""));
   await sctx.close();
 
@@ -127,7 +129,7 @@ const LOCKISH = /lock|pass|pw|unlock|secret/i;
   console.log("a trusted computer");
   const cr = require("crypto"), KEY = cr.randomBytes(16).toString("hex"), KEYH = cr.createHash("sha256").update(KEY).digest("hex"), lists = {};
   const tctx = await browser.newContext({viewport: {width: 1280, height: 860}, serviceWorkers: "block"}), tq = await tctx.newPage(), qerrs = [];
-  await tctx.route(/\/(zameen-developments|takeoff|dashboards|drawing-tracker)\/(\?[^#]*)?$/, async r => {
+  await tctx.route(/\/(zameen-developments|takeoff|dashboards|drawing-tracker|estimate)\/(\?[^#]*)?$/, async r => {
     const res = await r.fetch(), body = await res.text(), dir = /\/([a-z-]+)\/(\?|$)/.exec(r.request().url())[1];
     lists[dir] = (body.match(/var TRUSTED = \['[0-9a-f]{64}'/g) || []).length;
     r.fulfill({response: res, body: body.replace(/var TRUSTED = \['[0-9a-f]{64}'/, "var TRUSTED = ['" + KEYH + "'")});
@@ -161,9 +163,9 @@ const LOCKISH = /lock|pass|pw|unlock|secret/i;
     await openFree(pick);
     if (pick !== "all") ok(await tq.evaluate(() => document.body.getAttribute("data-zd-app")) === pick, pick + ": still opens on its own (other modules hidden)");
   }
-  for (const u of ["zameen-developments/?app=pay", "takeoff/", "dashboards/", "drawing-tracker/"]) { await fresh(u); await openFree(u); }
+  for (const u of ["zameen-developments/?app=pay", "takeoff/", "dashboards/", "drawing-tracker/", "estimate/"]) { await fresh(u); await openFree(u); }
   await tq.reload({waitUntil: "load"}); await openFree("after a reload");
-  ok(["zameen-developments", "takeoff", "dashboards", "drawing-tracker"].every(d => lists[d] === 1), "every page lists the trusted computers: " + JSON.stringify(lists));
+  ok(["zameen-developments", "takeoff", "dashboards", "drawing-tracker", "estimate"].every(d => lists[d] === 1), "every page lists the trusted computers: " + JSON.stringify(lists));
   await tq.evaluate(k => localStorage.setItem("zd-trusted-computer", k.slice(0, -1) + (k.slice(-1) === "0" ? "1" : "0")), KEY);
   await fresh("takeoff/"); await tq.waitForTimeout(250);
   ok(await tq.isVisible("#zd-lock-input") && await tq.evaluate(() => document.activeElement && document.activeElement.id === "zd-lock-input"), "a key that is not on the list: the password is asked (and the field has the focus)");

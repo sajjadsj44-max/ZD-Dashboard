@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en" data-zd-build="__ZD_BUILD__">
+<head>
+<meta charset="utf-8">
+<script>
+/* ZD auto-update (the same on every ZD page; PDF Takeoff has its own in takeoff.js). The deploy (tools/stamp_build.py) writes
+   a hash of this file into <html data-zd-build> and every page's hash into version.json. A copy older than the one published
+   (a tab the browser restored, its 10-minute copy, a tab left open) then loads the new one by itself, with no Ctrl + F5: when
+   the page is opened and when you come back to its tab, never while you are on it (then a bar offers Reload). Off ("Load new
+   versions by itself" unticked: local storage zd-auto-update = 0, one setting for every ZD page): the bar only. Not deployed
+   (no hash): nothing. */
+(function () {
+  var PAGE = 'estimate/index.html', own = document.documentElement.getAttribute('data-zd-build') || '', H = /^[0-9a-f]{12}$/, last = 0, no = '';
+  if (!H.test(own) || location.protocol === 'file:' || !window.fetch) return;
+  function auto() { try { return localStorage.getItem('zd-auto-update') !== '0'; } catch (e) { return true; } }
+  function tried(v) { try { if (v === undefined) return sessionStorage.getItem('zd-upd-' + PAGE); sessionStorage.setItem('zd-upd-' + PAGE, v); } catch (e) { return null; } }   // one reload per version: a copy still old after it gets the bar, not a loop
+  function bar(v) {
+    if (v === no) return;
+    if (!document.body) { document.addEventListener('DOMContentLoaded', function () { bar(v); }); return; }   // the answer came before the page was read
+    var b = document.getElementById('zd-upd'); if (b) { b.setAttribute('data-v', v); return; }
+    b = document.createElement('div'); b.id = 'zd-upd'; b.setAttribute('role', 'status'); b.setAttribute('data-v', v);
+    b.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;flex-wrap:wrap;gap:10px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:8px 8px 8px 14px;border-radius:8px;background:#0f2942;color:#fff;font:13px Segoe UI,Arial,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.3)';
+    var bs = 'border:0;border-radius:6px;padding:5px 12px;font:inherit;font-weight:600;cursor:pointer';
+    b.innerHTML = '<span>A new version of this page is ready</span><button type="button" data-a="go" style="' + bs + ';background:#2b7de9;color:#fff">Reload</button>'
+      + '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;color:#c9d8ea"><input type="checkbox"' + (auto() ? ' checked' : '') + ' style="margin:0"> Load new versions by itself</label>'
+      + '<button type="button" data-a="no" title="Not now (asked again when another version is out)" aria-label="Not now" style="' + bs + ';background:transparent;color:#fff;padding:5px 8px">&times;</button>';
+    b.querySelector('[data-a="go"]').onclick = function () { location.reload(); };
+    b.querySelector('[data-a="no"]').onclick = function () { no = b.getAttribute('data-v'); b.remove(); };
+    b.querySelector('input').onchange = function () { try { if (this.checked) localStorage.removeItem('zd-auto-update'); else localStorage.setItem('zd-auto-update', '0'); } catch (e) {} };
+    document.body.appendChild(b);
+  }
+  function check(now) {   // now: the page was just opened or shown again, the moment a new version may load by itself
+    if (!now && Date.now() - last < 60000) return; last = Date.now();
+    fetch('../version.json?t=' + Date.now(), {cache: 'no-store'}).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var v = j && j[PAGE]; if (!H.test(v || '') || v === own) return;
+      if (auto() && (now || document.visibilityState === 'hidden') && tried() !== v) { tried(v); location.reload(); return; }
+      bar(v);
+    }).catch(function () {});   // offline: nothing to say
+  }
+  check(true);
+  setInterval(function () { check(false); }, 1800000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(true); });
+  addEventListener('pageshow', function (e) { if (e.persisted) check(true); });   // Back / Forward to a page kept in memory
+})();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZD Estimate &amp; Control</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f2942'/%3E%3Cpath d='M7 23h4V13H7zM14 23h4V8h-4zM21 23h4v-6h-4z' fill='%23fff'/%3E%3Cpath d='M6 26h20' stroke='%23ffc531' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+:root{--navy:#0f2942;--navy2:#16375a;--blue:#2370cd;--sky:#e6f0fc;--bg:#eef2f7;--card:#fff;--line:#d6dfe9;--soft:#f5f8fb;--txt:#1e2b3a;--muted:#5c6e82;--gold:#ffc531;--neg:#b3261e;--pos:#006c10;--warn:#8a5a00}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:13px/1.45 "Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;color:var(--txt);background:var(--bg);display:grid;grid-template:48px 1fr/200px 1fr;grid-template-areas:"t t" "n m"}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:2px solid var(--blue);outline-offset:1px}[hidden]{display:none!important}
+.r{text-align:right}.grow{flex:1}.mut,.fld small{color:var(--muted)}.neg{color:var(--neg)}.pos{color:var(--pos)}
+#bar{grid-area:t;background:var(--navy);color:#fff;display:flex;align-items:center;gap:10px;padding:0 12px;min-width:0}
+#bar .mark{width:28px;height:28px;border:2px solid #fff;border-radius:6px;display:grid;place-items:center;font-weight:800;font-size:12px;color:#fff;text-decoration:none;flex:none}#bar strong{white-space:nowrap}
+#bar button{background:transparent;border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:6px;padding:4px 10px;white-space:nowrap}#bar button:hover:not(:disabled){background:rgba(255,255,255,.12)}#burger{display:none}
+#jobbtn{min-width:56px;flex:0 1 auto;max-width:340px;overflow:hidden;text-overflow:ellipsis;font-weight:600}#stage{background:var(--gold);color:var(--navy);border-radius:10px;padding:1px 9px;font-size:11px;font-weight:700}#saved{color:#9dbcdc;font-size:12px;white-space:nowrap}#saved.bad{color:#ffb4ab;font-weight:600}
+#total{margin-left:auto;font-weight:700;font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}#total small{color:#9dbcdc;font-weight:400;font-size:11px}
+#nav{grid-area:n;background:var(--card);border-right:1px solid var(--line);overflow:auto;padding:6px 8px 20px}.ng h2,.rl h2{font-size:11px;font-weight:600;color:var(--muted);margin:12px 8px 3px}
+#nav button,.side button{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:5px 8px}#nav button:hover:not(:disabled),.side button:hover:not(:disabled){background:var(--soft)}#nav button[aria-current],.side button[aria-current]{background:var(--sky);color:#0e3d7e;font-weight:600}.nb{background:var(--neg);color:#fff;border-radius:9px;font-size:11px;padding:0 6px}
+#main{grid-area:m;overflow:auto;padding:14px 18px 18px;display:flex;flex-direction:column;min-width:0;min-height:0}
+.vh{display:flex;gap:12px 20px;align-items:flex-start;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap}.vh h1{font-size:19px;margin:0;color:var(--navy)}.vh p{margin:2px 0 0;color:var(--muted);max-width:75ch}.tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.btn{background:var(--card);border:1px solid #b9c7d6;border-radius:6px;padding:5px 11px;white-space:nowrap}.btn:hover{border-color:var(--blue);color:var(--blue)}.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}.btn.pri:hover{background:#1757ac}.btn.lt{background:none;border-color:transparent;color:var(--blue)}.btn.lt:hover{background:var(--sky)}
+input,select,textarea{background:#fff;border:1px solid #b9c7d6;border-radius:5px;padding:4px 7px;max-width:100%}input[type=checkbox]{accent-color:var(--blue);margin:0}.find{width:150px}.full{width:100%}
+.row{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.ck{display:inline-flex;gap:6px;align-items:center}
+.seg{display:inline-flex;border:1px solid #b9c7d6;border-radius:6px;overflow:hidden;background:#fff;align-self:flex-start;margin-bottom:6px}.row .seg,.ws-h .seg{margin:0}.seg button{border:0;border-right:1px solid var(--line);background:none;padding:4px 11px}.seg button:last-child{border:0}.seg button[aria-pressed=true]{background:var(--sky);color:#0e3d7e;font-weight:600}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px;min-width:0}.panel h2{font-size:14px;margin:0 0 8px;color:var(--navy)}.panel h3,.dlg h3{font-size:13px;margin:14px 0 5px}.panel h3:first-child{margin-top:0}.scroll{overflow-x:auto}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px}.boxes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:12px;align-items:start}.note{background:#fff7df;border:1px solid #ecd58c;border-radius:6px;padding:8px 12px;margin:0 0 10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(142px,1fr));overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:12px}.tile{padding:9px 14px;box-shadow:1px 1px 0 var(--line);min-width:0}.tile span,.tile small{display:block;color:var(--muted);font-size:12px}.tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums;color:var(--navy)}.tile b.neg{color:var(--neg)}.tile b.pos{color:var(--pos)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0;padding:0;list-style:none}.steps button{width:100%;text-align:left;border:1px solid var(--line);background:var(--soft);border-radius:6px;padding:7px 10px}.steps button:hover{border-color:var(--blue)}.steps b,.steps span{display:block}.steps span{color:var(--muted);font-size:12px}.steps .ok b::after{content:" ✓";color:var(--pos)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;align-items:start}.card{background:var(--card);border:1px solid var(--line);border-radius:8px;position:relative}.card:hover{border-color:var(--blue)}.card-m{display:block;width:100%;text-align:left;background:none;border:0;padding:13px 15px;border-radius:8px}.card-m b{display:block;font-size:15px;color:var(--navy);padding-right:52px}.card-m span,.card-m small{display:block;color:var(--muted)}.card-m strong{display:block;font-size:17px;margin:7px 0 2px;font-variant-numeric:tabular-nums}.card-x{position:absolute;right:6px;top:8px}
+.empty{background:var(--card);border:1px dashed #b9c7d6;border-radius:8px;padding:30px;text-align:center;grid-column:1/-1}.empty h2{margin:0;font-size:16px;color:var(--navy)}.empty p{margin:5px auto 14px;color:var(--muted);max-width:60ch}.empty .btn{margin:0 4px}
+.split{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;flex:1;min-height:0}.side{overflow:auto}.side button{display:block;margin-bottom:2px}.side b,.side span{display:block;overflow:hidden;text-overflow:ellipsis}.side b{font-weight:600}.side span{font-size:12px;color:var(--muted)}.body{overflow:auto;min-width:0;display:flex;flex-direction:column}.body>*{flex-shrink:0}.body>.g:not(.md){flex:1 0 300px}.body [data-g] .g,.body>.g{min-height:300px}.body [data-g]>.g{height:380px}
+.updown{display:flex;flex-direction:column;flex:1;min-height:0;gap:8px}.updown>.g{flex:3 1 220px;min-height:180px}.panel.ws{flex:2 1 200px;min-height:150px;overflow:auto;margin:0;padding:8px 12px;display:flex;flex-direction:column}.ws-h,.ws-f{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap}.ws-h{margin-bottom:6px}.ws-h b{color:var(--navy)}.ws-b{flex:1;min-height:80px;display:flex;flex-direction:column;gap:6px}.ws-b>.g{flex:1 0 110px}.ws-f{padding-top:7px;font-variant-numeric:tabular-nums}.ws-f i,.lg i,.tip i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}.dimbox{flex:1 0 130px;display:flex;flex-direction:column}.dimbox h3{margin:2px 0 4px}.dimbox .g{flex:1 0 100px}.parts{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}.parts label{display:grid;gap:3px;color:var(--muted)}.parts input{width:120px;color:var(--txt)}.parts p{max-width:60ch;margin:0}
+.g{position:relative;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:6px;font-variant-numeric:tabular-nums;user-select:none;outline-offset:-1px;flex:1 1 320px;min-height:140px}.g.sm{height:190px;flex:none}.g.md{height:280px;flex:none}.gh{position:sticky;top:0;z-index:2;display:flex;height:28px;background:#dfe8f2;font-weight:600;color:var(--navy);min-width:100%}.gh .gc{line-height:28px;position:relative;cursor:pointer}.gh i{position:absolute;right:0;top:0;width:7px;height:100%;cursor:col-resize}.gb{position:relative;min-width:100%}.gr{position:absolute;left:0;height:26px;display:flex;min-width:100%;background:#fff}.gc{flex:none;padding:0 7px;line-height:25px;height:26px;border-right:1px solid #e8edf3;border-bottom:1px solid #e8edf3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gr.cur{background:#f4f8fd}.gr.h{background:#e9eff6;font-weight:600;color:var(--navy)}.gr.h2{background:#f1f5f9}.gr.h3,.gr.h4{background:#f8fafc}.gr.note{color:var(--muted);font-style:italic;background:none;border:0;border-radius:0;padding:0;margin:0}.gc:has(>.x){text-overflow:clip;padding:0 3px}.gr.fig{background:#fbf8ee}.gr.err .gc:first-child{box-shadow:inset 3px 0 var(--neg)}.gr.crit .gc:first-child{box-shadow:inset 3px 0 #dc3c3d}.gc.s{background:#dcebfc}.g:focus .gc.a,.gc.a{box-shadow:inset 0 0 0 2px var(--blue)}.gc.mut{color:var(--muted)}.gc.warn{background:#fff3cf;color:var(--warn)}.gc.own{color:#0e3d7e;font-weight:700}.gc.best{background:#e2f5e6;color:var(--pos);font-weight:600}.gc.neg{color:var(--neg)}.ged{position:absolute;z-index:3;border:2px solid var(--blue);border-radius:0;padding:0 5px;box-shadow:0 2px 8px rgba(15,41,66,.25);max-width:none}.tw{display:inline-block;width:16px;cursor:pointer}.x{border:0;background:none;color:var(--muted);padding:0 6px;border-radius:4px}.x:hover{background:#fde8e6;color:var(--neg)}.cb{display:inline-block;width:14px;height:14px;border:1px solid #8fa1b5;border-radius:3px;vertical-align:-2px;cursor:pointer}.cb.on{background:var(--blue);border-color:var(--blue);box-shadow:inset 0 0 0 2px #fff}
+table.plain{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.plain th{color:var(--muted);font-weight:600;text-align:left;font-size:12px}.plain th,.plain td{padding:4px 9px;border-bottom:1px solid #e8edf3;white-space:nowrap}.plain .r{text-align:right}.plain td:first-child{white-space:normal}.plain .t td{font-weight:700;color:var(--navy);border-top:1px solid #8fa1b5}.plain td.neg{color:var(--neg)}.plain td.pos{color:var(--pos)}.plain td.warn{color:var(--warn)}.chip{background:#e2f5e6;color:var(--pos);border-radius:9px;padding:0 7px;font-size:11px}.qsum{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-top:8px}
+.chk{list-style:none;margin:0;padding:0}.chk li{display:flex;gap:12px;align-items:center;padding:4px 0;border-bottom:1px solid #eef2f6}.chk li span{flex:1;min-width:0}.chk b{font-weight:600}.chk.bad b,.chk li.bad b{color:var(--neg)}.chk.warn b,.chk li.warn b{color:var(--warn)}
+.form{display:grid;gap:10px}.form.in{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-top:8px}.fld{display:grid;gap:3px}.fld label{color:var(--muted)}.form.in input:not([type=checkbox]){width:110px}
+.dlg{border:0;border-radius:10px;padding:0;width:min(480px,calc(100vw - 24px));max-height:calc(100vh - 40px);box-shadow:0 18px 60px rgba(15,41,66,.4);color:var(--txt)}.dlg.wide{width:min(1000px,calc(100vw - 24px))}.dlg[open]{display:flex;flex-direction:column}.dlg::backdrop{background:rgba(15,41,66,.45)}.dlg-h{display:flex;justify-content:space-between;align-items:center;padding:12px 16px 4px}.dlg-h h2{margin:0;font-size:16px;color:var(--navy)}.ib{border:0;background:none;font-size:20px;line-height:1;border-radius:5px;padding:3px 9px}.ib:hover{background:var(--soft)}.dlg-b{padding:8px 16px;overflow:auto}.dlg-f{display:flex;gap:8px;align-items:center;padding:10px 16px 14px}.err{color:var(--neg)}.colpick,.picklist{display:grid;gap:4px}.colpick{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.picklist{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px}.picklist .hd{font-weight:600;color:var(--navy)}.picklist em{color:var(--muted);font-style:normal}.cal{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}.cal .row{margin-top:8px}
+.imp{overflow:auto;max-height:46vh;border:1px solid var(--line);border-radius:6px}.imp:empty{display:none}.imp table{border-collapse:collapse;font-size:12px}.imp td,.imp th{border:1px solid #e8edf3;padding:3px 6px;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}.imp .off{color:#94a3b3;background:var(--soft)}
+.menu{position:fixed;z-index:50;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 34px rgba(15,41,66,.25);padding:5px;min-width:210px;max-height:80vh;overflow:auto}.menu button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:5px;padding:6px 10px}.menu button:hover,.menu button:focus{background:var(--sky);outline:0}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+#toasts{position:fixed;right:16px;bottom:16px;z-index:100;display:grid;gap:8px;max-width:min(420px,calc(100vw - 32px))}.toast{background:var(--navy);color:#fff;border-radius:7px;padding:9px 14px;box-shadow:0 6px 24px rgba(15,41,66,.35)}.toast.bad{background:#8c1d18}
+.chart{position:relative}.chart svg,.tl svg{display:block;width:100%}.chart text,.tl text{paint-order:stroke;stroke:#fff;stroke-width:3px;font-size:11px;fill:#5c6e82;font-variant-numeric:tabular-nums}.gl{stroke:#e8edf3}.ax{stroke:#8fa1b5}.cx{stroke:#8fa1b5;stroke-dasharray:3 3}.mk{stroke:#0f2942;stroke-width:1.5;stroke-dasharray:4 3}.lg{display:flex;gap:16px;margin-bottom:4px;color:var(--muted)}.tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px rgba(15,41,66,.2);padding:6px 10px;font-size:12px;z-index:3;white-space:nowrap}.tip em{font-style:normal;font-weight:600;margin-left:14px;float:right}
+.gantt{display:flex;flex:1;min-height:320px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}.gantt .gl{flex:none;display:flex;min-width:0}.gantt .gl .g{border:0;border-radius:0;flex:1;min-height:0}.gz{width:6px;cursor:col-resize;background:#dfe8f2;flex:none}.gr0{flex:1;overflow-x:auto;overflow-y:hidden;position:relative;min-width:0}.gh2{height:28px;background:#dfe8f2;position:relative;z-index:1;font-size:11px;color:var(--navy)}.gh2 div{position:absolute;overflow:hidden;white-space:nowrap;padding-left:3px;border-left:1px solid #b9c7d6}.gh2 .mo{top:0;height:14px;line-height:14px;font-weight:600}.gh2 .wk{top:14px;height:14px;line-height:14px;font-size:10px;color:var(--muted)}.gb2{position:relative}.gb2 text{font-size:11px;fill:#33475c}
+.cash{display:grid;grid-template-columns:290px minmax(0,1fr);gap:14px;align-items:start}.terms label{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:4px}.terms input{width:92px;flex:none}
+.paper{background:#fff;border:1px solid var(--line);border-radius:6px;padding:20px 24px;overflow:auto}.paper h1,#print h1{font-size:18px;color:var(--navy);margin:0}.paper .sub,#print .sub{color:var(--muted);margin:2px 0 12px}.paper table,#print table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}.paper th,#print th{background:#dfe8f2;color:var(--navy);text-align:left;font-size:12px}.paper th,.paper td,#print th,#print td{border:1px solid #d6dfe9;padding:3px 7px;vertical-align:top}.paper .r,#print .r{text-align:right;white-space:nowrap}.paper tr.h td,#print tr.h td{font-weight:600;background:#f1f5f9}.paper tr.t td,#print tr.t td{font-weight:700;background:#e3ecf7}
+#print{display:none}
+@media print{html,body{height:auto;background:#fff;display:block}body>*:not(#print){display:none!important}#print{display:block;font-size:10.5px;color:#000}#print *{-webkit-print-color-adjust:exact;print-color-adjust:exact}#print thead{display:table-header-group}#print tr{break-inside:avoid}#print .pb{break-after:page}#print .kv{width:auto;margin:8px 0 12px}#print .kv th{background:none}#print .kv th,#print .kv td{border:0;padding:1px 12px 1px 0}#print .sign{display:flex;gap:40px;margin-top:70px}#print .sign div{flex:1;border-top:1px solid #000;padding-top:4px;text-align:center}}
+@media(max-width:900px){body{grid-template-columns:1fr;grid-template-areas:"t" "m"}#burger{display:block}#nav{position:fixed;top:48px;bottom:0;left:0;width:220px;z-index:40;transform:translateX(-101%);visibility:hidden}.navopen #nav{transform:none;visibility:visible;box-shadow:8px 0 30px rgba(15,41,66,.3)}#bar{gap:6px;padding:0 8px}#bar button{padding:4px 8px}#bar strong,#saved,#savefile,#stage,#total small{display:none!important}#total{font-size:13px}#main{padding:10px}.split,.cash{grid-template-columns:minmax(0,1fr);flex:none}.split .side{display:flex;overflow-x:auto}.side button{width:auto;flex:none}.rl h2{display:none}.updown,.gantt{min-height:560px}.gantt .gl{max-width:55vw}}
+</style>
+</head>
+<body>
+<header id="bar"><button type="button" id="burger" aria-label="Menu">&#9776;</button><a class="mark" href="../dashboards/" title="All ZD pages">ZD</a><strong>Estimate &amp; Control</strong><button type="button" id="jobbtn" title="All jobs"><span id="jobname"></span></button><span id="stage" hidden></span><span id="saved" role="status"></span><span id="total"></span><button type="button" id="undo" disabled>Undo</button><button type="button" id="redo" disabled>Redo</button><button type="button" id="savefile" data-job title="Save the job to a file (Ctrl + S)">Save file</button></header>
+<nav id="nav" aria-label="Screens"></nav>
+<main id="main"></main>
+<div id="toasts"></div>
+<div id="print"></div>
+<script src="engine.js?v=2026-12-29a"></script>
+<script src="ui.js?v=2026-12-29a"></script>
+<script src="app.js?v=2026-12-29a"></script>
+<script src="control.js?v=2026-12-29a"></script>
+<script src="sample.js?v=2026-12-29a"></script>
+<script>ZA.start();</script>
+<script>
+/* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
+   Back / Forward. Nothing is remembered (no unlock flag in this tab or in the browser), and the field is not a browser password
+   field, so no browser or password manager offers to save or fill it. While locked, the page behind can't be reached by mouse,
+   keyboard or screen reader.
+   A trusted computer is not asked: its browser keeps a key (local storage zd-trusted-computer, set once with the Zameen
+   Developments start screen's #trust= link) whose SHA-256 is listed in TRUSTED. Only the hashes are written in the page, and the
+   password itself is still never kept anywhere. */
+(function () {
+  try { sessionStorage.removeItem('zd-dashboard-unlocked'); } catch (e) {}   // an unlock remembered by an earlier version: forgotten
+  var TRUSTED = ['d3c1ca597a243ba81f1e2f79539fb1aeadf9929f87d90ab4736905cd6e49e83c'];   // the owner's laptop; the same list on every page
+  function sha(s) {   // hex SHA-256 of s, as a promise (rejected where the browser has no Web Crypto, e.g. a file:// page)
+    return Promise.resolve().then(function () { return crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); })
+      .then(function (b) { return Array.prototype.map.call(new Uint8Array(b), function (x) { return (x | 256).toString(16).slice(1); }).join(''); });
+  }
+  var trusted = (function () {   // null: no key kept here (asked as usual); else a promise of whether it is a trusted computer's key
+    var k = ''; try { k = localStorage.getItem('zd-trusted-computer') || ''; } catch (e) {}
+    return k ? sha(k).then(function (h) { return TRUSTED.indexOf(h) >= 0; }, function () { return false; }) : null;
+  }());
+  var dots = !!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc'));
+  var style = document.createElement('style');
+  style.textContent = '.zd-locked > :not(#zd-lock){filter:blur(5px);pointer-events:none;user-select:none}.zd-lock{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;padding:20px;background:rgba(15,41,66,.72)}.zd-lock-card{width:min(100%,360px);padding:28px;background:#fff;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.25);font:14px Segoe UI,Arial,sans-serif;color:#1e2b3a}.zd-lock-card .mark{width:40px;height:40px;border:2px solid #0f2942;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;margin-bottom:16px;color:#0f2942}.zd-lock-card h2{color:#0f2942;font-size:21px;margin:0 0 6px}.zd-lock-card p{color:#6b7d92;margin:0 0 18px}.zd-lock-card label{display:block;color:#0f2942;font-size:12px;font-weight:600;margin-bottom:6px}.zd-lock-card input{width:100%;padding:11px 12px;border:1px solid #dde5ee;border-radius:7px;font:inherit;margin-bottom:12px;box-sizing:border-box;-webkit-text-security:disc}.zd-lock-card button{width:100%;border:0;border-radius:7px;padding:11px;background:#2b7de9;color:#fff;font:inherit;font-weight:700;cursor:pointer}.zd-lock-error{margin-top:10px;color:#b42318;font-size:12px}.zd-lock-note{margin-top:12px;color:#6b7d92;font-size:11.5px}.zd-lock-wait{background:none}.zd-lock-wait .zd-lock-card{visibility:hidden}';
+  document.head.appendChild(style);
+  function lockNow() {
+    if (document.getElementById('zd-lock')) return;
+    var lock = document.createElement('div'), secret = '', inert = [];
+    lock.id = 'zd-lock';
+    lock.className = trusted ? 'zd-lock zd-lock-wait' : 'zd-lock';   // while a kept key is checked, no password card is shown
+    lock.innerHTML = '<div class="zd-lock-card" role="dialog" aria-modal="true" aria-labelledby="zd-lock-title"><div class="mark">ZD</div><h2 id="zd-lock-title">ZD Estimate &amp; Control</h2><p>Enter the password to continue.</p><label for="zd-lock-input">Password</label><input id="zd-lock-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"><button type="button">Unlock</button><div class="zd-lock-error" role="alert" hidden>Incorrect password.</div><div class="zd-lock-note">Never saved in this browser &mdash; asked each time a page is opened.</div></div>';
+    Array.prototype.forEach.call(document.body.children, function (el) { if (!el.inert && el.tagName !== 'SCRIPT') { el.inert = true; inert.push(el); } });
+    document.body.appendChild(lock);
+    document.body.classList.add('zd-locked');
+    var input = lock.querySelector('input'), button = lock.querySelector('button'), error = lock.querySelector('.zd-lock-error');
+    ['copy', 'cut', 'dragstart'].forEach(function (t) { input.addEventListener(t, function (e) { e.preventDefault(); }); });
+    function keep(e) {   // a browser that cannot draw the field as dots: dots are typed and the characters kept aside
+      if (dots || (e && e.isComposing)) return;
+      var v = input.value, at = v.search(/[^•]/), add = at < 0 ? '' : v.slice(at).replace(/•[\s\S]*$/, '');
+      if (at < 0) at = input.selectionStart == null ? v.length : input.selectionStart;
+      secret = secret.slice(0, at) + add + secret.slice(Math.max(at, secret.length - (v.length - at - add.length)));
+      input.value = new Array(secret.length + 1).join('•');
+      try { input.setSelectionRange(at + add.length, at + add.length); } catch (er) {}
+    }
+    input.addEventListener('input', keep);
+    input.addEventListener('compositionend', keep);
+    function open() {
+      lock.remove(); document.body.classList.remove('zd-locked');
+      inert.forEach(function (el) { el.inert = false; }); inert = [];
+    }
+    function unlock() {
+      var ok = (dots ? input.value : secret) === 'sa';
+      input.value = ''; secret = '';
+      if (ok) open(); else { error.hidden = false; input.focus(); }
+    }
+    button.addEventListener('click', unlock);
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); unlock(); } });
+    if (trusted) trusted.then(function (t) { if (t) open(); else { lock.classList.remove('zd-lock-wait'); input.focus(); } });
+    else input.focus();
+  }
+  lockNow();
+  window.addEventListener('load', function () { var i = document.getElementById('zd-lock-input'); if (i) i.focus(); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) lockNow(); });   // back from the browser's page cache: asked again
+}());
+</script>
+</body>
+</html>
