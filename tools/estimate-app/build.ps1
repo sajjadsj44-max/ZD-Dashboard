@@ -24,7 +24,7 @@ function Swap($t, $pairs, $what) {   # each change is counted: a source that has
 }
 if (Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Out, [StringComparison]::OrdinalIgnoreCase) }) { throw "$Name is open: close it, then run this again." }
 
-$need = @("estimate/index.html", "estimate/engine.js", "estimate/ui.js", "estimate/app.js", "estimate/control.js", "estimate/sample.js", "estimate/demo.js", "estimate/demo-data.js", "estimate/demo.jpg", "estimate/demo.mp4", "tools/autoboq/AutoBOQ.cs", "tools/estimate-app/build.ps1")
+$need = @("estimate/index.html", "estimate/engine.js", "estimate/books.js", "estimate/files.js", "estimate/ui.js", "estimate/app.js", "estimate/control.js", "estimate/more.js", "estimate/link.js", "estimate/sample.js", "estimate/demo.js", "estimate/demo-data.js", "estimate/demo.jpg", "estimate/demo.mp4", "tools/autoboq/AutoBOQ.cs", "tools/estimate-app/build.ps1")
 if ($FromGitHub) {
   $sha = (Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Repo/commits/$Branch" -Headers @{"User-Agent" = "ZD-Estimate-build"}).sha
   $src = Join-Path $cache "src"; if (Test-Path $src) { Remove-Item -Recurse -Force $src }

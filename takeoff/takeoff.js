@@ -531,7 +531,7 @@ function flushOne(pr, fast){
   const write = () => { const fl = SAVE_FLIGHT.get(pr.id); if (fl && fl.pr === pr) SAVE_FLIGHT.delete(pr.id);
     return dbPut("projects", pr)
       .then(() => { SAVED_AT.set(pr.id, pr.updated); SAVE_ERR.delete(pr.id); if (SAVE_PEND.get(pr.id) === pr) SAVE_PEND.delete(pr.id);
-        tabSay({t: "saved", id: pr.id, at: pr.updated}); if (P.proj) saveShow(P.proj); return true; })
+        tabSay({t: "saved", id: pr.id, at: pr.updated}); if (P.proj) saveShow(P.proj); if (fast !== true) sumsSoon(); return true; })
       .catch(e => { SAVE_ERR.set(pr.id, e.message); SAVE_PEND.set(pr.id, pr);   // kept per project, so Ctrl+S, the 10-minute timer and closing the page try again
         toast("Could not save: " + e.message, 5000); if (P.proj) saveShow(P.proj); return false; });
   };
@@ -690,6 +690,7 @@ async function openProject(id){
   refresh();
   backupNow("opened").catch(() => {});
   learnSoon();   // the agent learns from this project as it is
+  sumsSoon();
 }
 async function showStart(){
   await flushSave();
@@ -14444,7 +14445,7 @@ function wire(){
     if (o.dataset.bak) return backupsDialog(o.dataset.bak);
     if (o.dataset.dup) { const pr = await dbGet("projects", o.dataset.dup); const cp = Object.assign(JSON.parse(JSON.stringify(pr)), {id: uid("P"), name: pr.name + " (copy)", updated: new Date().toISOString()}); await dbPut("projects", cp); return showStart(); }
     if (o.dataset.del) { const pr = await dbGet("projects", o.dataset.del); const ok = await ask("Delete project", `<p>Delete <b>${esc(pr.name)}</b> with its ${pr.items.length} measurements? Its drawings are kept for ${TRASH_DAYS} days so Recover can bring it back whole (Start → Recover a deleted project…, from its last backups); after that they are removed from this browser.</p>`, "Delete");
-      if (!ok) return; try { await trashProject(pr); } catch (e) { return toast("Could not delete the project: " + (e.message || e), 5000); } await dbDel("projects", pr.id);
+      if (!ok) return; try { await trashProject(pr); } catch (e) { return toast("Could not delete the project: " + (e.message || e), 5000); } await dbDel("projects", pr.id); sumsDrop(pr.id);
       if (savePr && savePr.id === pr.id) savePr = null; SAVE_PEND.delete(pr.id); SAVE_ERR.delete(pr.id); SAVE_FLIGHT.delete(pr.id); SAVED_AT.delete(pr.id);   // a retry kept from a failed save must not re-create the deleted project
       { const g = SPLIT.on && PANES.find(p => p.sess.proj && p.sess.proj.id === pr.id); if (g) splitClose(g); if (P.proj && P.proj.id === pr.id) P.proj = null; PANES.forEach(pn => { if (pn.sess && pn.sess.proj && pn.sess.proj.id === pr.id) pn.sess.proj = null; }); } showStart(); }
   });
@@ -18560,6 +18561,28 @@ function learnProject(quiet){   // this project read again: its facts replace th
   learnSave(st); return learnNote(st, before, quiet);
 }
 let learnT = 0;
+/* each condition's totals, floor by floor and in feet, left in a small store of their own for ZD Estimate & Control on the same website
+   (its dimension sheets read them; nothing is sent anywhere). Written a few seconds after a save, or after opening, one condition at a time */
+let sumsT = null, sumsRun = 0;
+const sumsAt = new Map(), sumsIdle = f => (window.requestIdleCallback || (g => setTimeout(g, 30)))(f, {timeout: 2000});
+const sumsTx = f => new Promise((ok, no) => { const q = indexedDB.open("zd-takeoff-sums", 1); q.onupgradeneeded = () => q.result.createObjectStore("s", {keyPath: "id"}); q.onerror = () => no(q.error);
+  q.onsuccess = () => { const d = q.result; if (!d.objectStoreNames.contains("s")) { d.close(); return no(new Error("no store")); } const t = d.transaction("s", "readwrite"); f(t.objectStore("s")); t.oncomplete = () => { d.close(); ok(); }; t.onerror = t.onabort = () => { d.close(); no(t.error); }; }; });
+const sumsSoon = () => { clearTimeout(sumsT); sumsRun++; sumsT = setTimeout(sumsWrite, 4000); };
+const sumsDrop = id => { sumsAt.delete(id); sumsTx(s => s.delete(id)).catch(() => {}); };
+function sumsWrite(){
+  const pr = P.proj, run = ++sumsRun; if (!pr || sumsAt.get(pr.id) === pr.updated) return; const at = pr.updated, by = new Map(), out = [], todo = pr.conds.slice(), r4 = v => Math.round(v * 1e4) / 1e4;
+  const val = (c, qt, only, v) => { const x = condQ(c, qt, only, v); return x ? r4(x.v) : 0; };
+  pr.items.forEach(i => { let m = by.get(i.cond); if (!m) by.set(i.cond, m = new Map()); const f = String(floorOf(i) || ""); if (!m.has(f)) m.set(f, new Set()); m.get(f).add(i); });
+  const step = () => {
+    if (run !== sumsRun || P.proj !== pr) return;   // changed meanwhile, or another project: the next save begins again
+    const c = todo.shift(); if (!c) { sumsAt.set(pr.id, at); return void sumsTx(s => s.put({id: pr.id, name: pr.name, at: at || new Date().toISOString(), conds: out})).catch(() => sumsAt.delete(pr.id)); }
+    try { const o = {id: c.id, name: c.name, type: c.type, noScale: 0, rows: []};
+      (by.get(c.id) || new Map()).forEach((set, f) => { set.forEach(i => { if (!qScale(i)) o.noScale++; }); const only = i => set.has(i), v = condVars(c, only), lin = c.type === "linear", ar = c.type === "area";
+        const r = {f, n: val(c, "n", only, v), l: lin ? val(c, "len", only, v) : ar ? val(c, "per", only, v) : 0, a: lin ? val(c, "area", only, v) : ar ? val(c, "sarea", only, v) : 0, v: lin || ar ? val(c, "vol", only, v) : 0}; if (r.n || r.l || r.a || r.v) o.rows.push(r); });
+      out.push(o); } catch (e) {}
+    sumsIdle(step); };
+  sumsIdle(step);
+}
 const learnSoon = () => { clearTimeout(learnT); learnT = setTimeout(() => { try { learnProject(); } catch (e) {} }, 2500); };
 /* as it happens (every change): an agent's room a person deletes, an agent's room made, a room a person measures on a page the agent did */
 const learnArea = i => i.kind === "shape" && String(i.label || "").trim() && (cond(i.cond) || {}).type === "area";

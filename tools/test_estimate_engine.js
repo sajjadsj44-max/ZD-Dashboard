@@ -34,7 +34,7 @@ near(P.I.i1.gross, 245.3, "trade mark-up 10 %"); near(P.I.i2.gross, 84, "general
 const gd = 245.3 * 101 + 84 * 1000 + 15 * 10 + 120 * 5;
 near(P.spread, 1200 / gd, "preliminaries shared: 1,200 over " + gd, 1e-9); near(P.I.i2.sell, E.round(84 * (1 + 1200 / gd), 2), "selling rate with its share"); ok(P.I.p1.sellAmt === 0, "shared preliminaries are not billed again");
 near(P.net, 223 * 101 + 70000 + 100 + 500 + 1000, "net total"); near(P.sell, gd + 1200, "tender = marked-up work + preliminaries (to rate rounding)", 6);
-near(P.H.h1.net, 223 * 101 + 70000, "heading 1 carries both sections under it"); near(P.H.h2.net, 22523, "section total"); near(P.H.h4.net, 1600, "the next heading starts again");
+near(P.H.h1.net, 223 * 101 + 70000, "heading 1 carries both sections under it"); near(P.H.h2.net, 22523, "section total"); near(P.H.h4.net, 600, "the next heading starts again, and the preliminaries are not under it");
 near(P.use.r3.q, 0.21 * 101, "cement needed with waste"); near(P.use.r3.w, 0.01 * 101, "of it waste"); near(P.use.r2.q, 16 / 40 * 101, "labourer hours through the gang"); near(P.types.L + P.types.M + P.types.P + P.types.S + P.types.O, P.net, "types add up to the net");
 job.mk.spread = false; P = E.price(job); near(P.sell, gd + 1200, "preliminaries on their own lines: same tender"); near(P.I.p1.sellAmt, 1200, "billed as their own item");
 job.mk = {mode: "type", all: 20, type: {L: 10, M: 5}, spread: false, round: 2}; P = E.price(job); near(P.I.i1.gross, 13 * 1.1 + 210 * 1.05, "mark-up by resource type"); near(P.I.i3.gross, 15, "an item's own mark-up still comes first");
