@@ -62,7 +62,7 @@ const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 0.005 : t);
   ok(await tab() === "mine", "the ribbon opens on the My tools tab by default");
   await page.click('[data-rtab="takeoff"]');
   ok(await tab() === "takeoff" && await vis('[data-tool="draw"]') && !(await vis('[data-mod="cw"]')), "the Takeoff tab shows its tools, Modify's do not");
-  ok((await page.locator("#tools .rtab").count()) === 9 && await vis('[data-tool="select"]') && await vis('[data-tool="pan"]'), "nine tabs (Takeoff, Modify, Markup, Review, Costing, Material, Export, My tools, View); Select, Match, Lasso and Pan are always on show");
+  ok((await page.locator("#tools .rtab").count()) === 10 && await vis('[data-tool="select"]') && await vis('[data-tool="pan"]'), "ten tabs (File, My tools, Takeoff, Auto, Modify, Markup, Review, Costing, Material, View); Select, Match, Lasso and Pan are always on show");
   ok((await page.locator("#tools svg.ic").count()) > 40 && !(await T(() => [...document.querySelectorAll("#tools .tool")].some(b => /[\u2190-\u2BFF\u{1F300}-\u{1FAFF}]/u.test(b.textContent)))), "tool icons are SVG (no Unicode symbols on the toolbar)");
   await page.click('[data-rtab="modify"]');
   ok(await tab() === "modify" && await vis('[data-mod="cw"]') && !(await vis('[data-tool="draw"]')), "Modify tab shows rotate / mirror / join… and hides the Takeoff tools");
@@ -267,9 +267,9 @@ const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 0.005 : t);
   ok(tb < 130, `the toolbar is two short rows (${Math.round(tb)} px high) at 1366 × 768`);
   // the Claude panel opens under the ribbon, not over its right end: Select, Pan, Snap… stay clickable while it is open
   await page.click("#bClaude"); await wait(300);
-  const ai = await T(() => { const p = document.getElementById("aiPanel"), r = p.getBoundingClientRect(), t = document.getElementById("tools").getBoundingClientRect(), on = [...document.querySelectorAll("#topTools .tool")].filter(b => b.offsetParent);
+  const ai = await T(() => { const p = document.getElementById("aiPanel"), r = p.getBoundingClientRect(), t = document.getElementById("tools").getBoundingClientRect(), on = [...document.querySelectorAll("#topTools .tool, #stTools .tool, #stTools .tg")].filter(b => b.offsetParent);   // (Ortho, Polar, Cross-hair and Snap sit at the status bar's right end: the panel ends above it)
     return {on: p.classList.contains("on"), top: r.top, tb: t.bottom, n: on.length, hit: on.filter(b => { const q = b.getBoundingClientRect(), e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return e && b.contains(e); }).length}; });
-  ok(ai.on && Math.abs(ai.top - ai.tb) <= 1 && ai.n > 0 && ai.hit === ai.n, `the Claude panel opens under the ribbon (top ${Math.round(ai.top)} px, ribbon to ${Math.round(ai.tb)} px): all ${ai.n} tools at its right end can still be clicked (${ai.hit})`);
+  ok(ai.on && Math.abs(ai.top - ai.tb) <= 1 && ai.n > 0 && ai.hit === ai.n, `the Claude panel opens under the ribbon (top ${Math.round(ai.top)} px, ribbon to ${Math.round(ai.tb)} px): all ${ai.n} tools at its right end and the drawing aids in the status bar can still be clicked (${ai.hit})`);
   await page.click("#bClaude"); await wait(200);
   if (SHOTS) { await page.screenshot({path: path.join(SHOTS, "ribbon-takeoff.png")}); await page.click('[data-rtab="modify"]'); await page.screenshot({path: path.join(SHOTS, "ribbon-modify.png")}); }
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));

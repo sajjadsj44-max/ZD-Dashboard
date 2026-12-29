@@ -885,7 +885,7 @@ html[data-look="colour"]{--muted:#56657a;--purple:var(--accent);accent-color:var
 .rtab[data-rtab="markup"],.rpanel[data-rp="markup"],#mineBox [data-mine^="markup/"]{--cat:var(--c-markup);--tile:var(--t-markup);--soft:var(--s-markup)}
 .rtab[data-rtab="review"],.rpanel[data-rp="review"],#mineBox [data-mine^="review/"]{--cat:var(--c-review);--tile:var(--t-review);--soft:var(--s-review)}
 .rtab[data-rtab="costing"],.rpanel[data-rp="costing"],#mineBox [data-mine^="costing/"],.rtab[data-rtab="material"],.rpanel[data-rp="material"],#mineBox [data-mine^="material/"]{--cat:var(--c-costing);--tile:var(--t-costing);--soft:var(--s-costing)}
-.rtab[data-rtab="export"],.rpanel[data-rp="export"],#mineBox [data-mine^="export/"]{--cat:var(--c-export);--tile:var(--t-export);--soft:var(--s-export)}
+.rtab[data-rtab="file"],.rpanel[data-rp="file"],#mineBox [data-mine^="file/"]{--cat:var(--c-export);--tile:var(--t-export);--soft:var(--s-export)}
 .rtab[data-rtab="mine"],.rpanel[data-rp="mine"]{--cat:var(--c-mine);--tile:var(--t-mine);--soft:var(--s-mine)}
 .rtab[data-rtab="view"],.rpanel[data-rp="view"],#mineBox :is([data-mine^="view/"],[data-mine^="top/"]){--cat:var(--c-view);--tile:var(--t-view);--soft:var(--s-view)}
 /* within the Takeoff tab, a colour per way of measuring */
@@ -893,8 +893,10 @@ html[data-look="colour"]{--muted:#56657a;--purple:var(--accent);accent-color:var
 .rpanel[data-rp="takeoff"] :is([data-tool="auto"],[data-fn="autowin"],[data-tool="fence"],#bAutoSet){--cat:#047857;--tile:#d1fae5;--soft:#ecfdf5}
 .rpanel[data-rp="takeoff"] :is([data-tool="count"],[data-tool="vsearch"]){--cat:#c2410c;--tile:#ffedd5;--soft:#fff7ed}
 .rpanel[data-rp="takeoff"] :is([data-tool="dedrect"],[data-tool="ded"],[data-tool="open"]){--cat:#b91c1c;--tile:#fee2e2;--soft:#fef2f2}
-.rpanel[data-rp="takeoff"] :is([data-tool="measure"],[data-tool="angle"],[data-tool="radius"],[data-tool="cal"]){--cat:#0e7490;--tile:#cffafe;--soft:#ecfeff}
-.rpanel[data-rp="takeoff"] :is([data-fn="floors"],[data-tool="floorbox"]){--cat:#4338ca;--tile:#e0e7ff;--soft:#eef2ff}
+.rpanel[data-rp="takeoff"] :is([data-tool="measure"],[data-tool="angle"],[data-tool="radius"]){--cat:#0e7490;--tile:#cffafe;--soft:#ecfeff}
+.rpanel[data-rp="takeoff"] :is([data-fn="floors"],[data-tool="floorbox"],[data-tool="cal"],[data-rv="typical"]){--cat:#4338ca;--tile:#e0e7ff;--soft:#eef2ff}
+.rpanel[data-rp="takeoff"] :is([data-fn="levels"],[data-fn="cutfill"]){--cat:#a16207;--tile:#fef3c7;--soft:#fffbeb}
+.rpanel[data-rp="takeoff"] [data-fn="hatchsplit"]{--cat:#047857;--tile:#d1fae5;--soft:#ecfdf5}
 
 /* header: brand navy to indigo (same height; no filter or transform — #findRes is fixed inside it) */
 html[data-look="colour"] header{background:linear-gradient(100deg,#0f2942 0%,#1e3a8a 55%,#3730a3 100%);border-bottom-color:#0b1f33;color:#fff}
@@ -1187,106 +1189,473 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 @media (forced-colors:active){html[data-look="pro"] :is(.rrow .tool.on,.rtabs .tool.on,.rtab.on){outline:2px solid Highlight;outline-offset:-2px}}
 @media (prefers-reduced-motion:reduce){html[data-look="pro"] *{transition:none!important}}
 </style>
+<style id="zdUi1">
+/* the ribbon in workflow order (File, My tools, Takeoff, Auto, Modify, Markup, Review, Costing, Material, View): one name, one icon and
+   one home per command. Layout and the File tab only — the looks' colours stay as they are */
+/* the File tab: filled with the look's accent, white text, as Office's File tab */
+html[data-look] .rtab[data-rtab="file"]{--file-tab:var(--accent,var(--blue));background:var(--file-tab);background-image:none;color:#fff;border-radius:6px 6px 0 0;margin-right:4px;box-shadow:none}
+html[data-look="classic"] .rtab[data-rtab="file"]{--file-tab:var(--blue)}   /* (Classic's ribbon accent is its blue: the active tab's line, the tiles that are on) */
+html[data-look] .rtab[data-rtab="file"]:hover{background:color-mix(in srgb,var(--file-tab) 84%,#000);color:#fff;box-shadow:none}
+html[data-look] .rtab[data-rtab="file"].on{color:#fff;box-shadow:inset 0 -3px 0 rgba(255,255,255,.7)}
+html[data-look] .rtab[data-rtab="file"]:focus-visible{outline:2px solid #fde68a;outline-offset:-3px}
+.rtab[data-rtab="auto"],.rpanel[data-rp="auto"],#mineBox [data-mine^="auto/"]{--cat:var(--c-auto);--tile:var(--t-auto);--soft:var(--s-auto)}
+:root{--c-auto:#6d28d9;--t-auto:#ede9fe;--s-auto:#f5f3ff}
+/* the tab row on one line: the top strip's small tools show their icon alone below 1600 px (Professional) or 1900 px (Colourful,
+   Classic: their tabs are wider) — the name is in the tooltip */
+.rtab{white-space:nowrap;flex:none}
+@media (max-width:1600px){#topTools > .tool .tl,#topTools .uizw .tl,#topTools .rsel .tool:is([data-tool="lasso"],[data-tool="pan"]) .tl,#snapLbl .tl{display:none}#topTools .tool.tsm{padding-left:5px;padding-right:5px}}
+@media (max-width:1900px){html:not([data-look="pro"]) :is(#topTools > .tool,#topTools .uizw,#topTools .rsel .tool,#snapLbl) .tl{display:none}html:not([data-look="pro"]) #topTools .tool.tsm{padding-left:5px;padding-right:5px}}
+@media (max-width:1340px){#topTools .rsel .tool .tl{display:none}#topTools .tool.tsm{padding-left:4px;padding-right:4px}.rtabs .rsel{margin-left:2px;padding-left:4px}}
+/* the software's own size beside Pan: A− · the % · A+ */
+.uizw{display:inline-flex;align-items:center;gap:1px;margin:0 2px 3px}
+.uizw .tool{margin-bottom:0!important}
+#bTZr{min-width:0;padding:3px 3px;font-variant-numeric:tabular-nums}
+#bTZr .uizp{font-size:10.5px;font-weight:600;white-space:nowrap}
+/* show / hide switches: an eye, or the thing's icon struck through, when it is hidden */
+.ic .voff{display:none}
+.vis:not(.on) .ic .voff{display:inline}
+.vis:not(.on) .ic .von{display:none}
+/* the Excel mark on every Excel export keeps its own green */
+.ic use[href="#i-xls"]{stroke:none}
+/* ribbon labels: at most two short lines; the ribbon keeps one height whatever the tab, so the drawing never jumps */
+.rrow .tool .tl{overflow-wrap:normal;hyphens:none}
+body.pc-compact .rrow{min-height:62px}
+body.pc-compact .rpanel{align-items:stretch}
+body:not(.pc-compact) .rrow{min-height:84px}
+body.tbicons .rrow{min-height:0}
+/* the Takeoff, Modify, View and My tools tabs carry many tools: their buttons sit closer, so each stays on one row at 1366 px;
+   a button is never narrower than its longest word (no name runs into the next one) */
+html[data-look] body .rpanel:is([data-rp="takeoff"],[data-rp="mine"],[data-rp="modify"]) .tool{min-width:min-content;max-width:56px;padding-left:2px;padding-right:2px}
+html[data-look] body .rpanel[data-rp="view"] .tool{min-width:min-content;max-width:70px;padding-left:2px;padding-right:2px}
+html[data-look] body .rpanel:is([data-rp="takeoff"],[data-rp="mine"],[data-rp="modify"],[data-rp="view"]) .tool .tl{min-width:30px}
+html[data-look] body.pc-compact .rpanel:is([data-rp="takeoff"],[data-rp="mine"],[data-rp="modify"],[data-rp="view"]) .tool{font-size:10.5px}
+html[data-look] body .rpanel:is([data-rp="takeoff"],[data-rp="mine"],[data-rp="modify"],[data-rp="view"]) .rg{padding:0 4px}
+html[data-look] body .rpanel:is([data-rp="takeoff"],[data-rp="mine"],[data-rp="modify"]) .rgb,html[data-look] body #mineBox{gap:1px}
+html[data-look] body .rpanel[data-rp="takeoff"] .tool.tsm{min-width:24px}
+html[data-look] body .rpanel[data-rp="view"] .rtdim input[type=range]{width:64px}
+html[data-look] body.pc-compact .rrow{padding-left:8px;padding-right:8px}
+@container stg (max-width:1400px){html[data-look] body .rpanel:is([data-rp="takeoff"],[data-rp="mine"],[data-rp="modify"]) .tool{max-width:52px;padding-left:1px;padding-right:1px}html[data-look] body .rpanel[data-rp="view"] .tool{max-width:66px;padding-left:1px;padding-right:1px}html[data-look] body .rpanel:is([data-rp="takeoff"],[data-rp="mine"],[data-rp="modify"],[data-rp="view"]) .rg{padding:0 3px}}
+/* a long name (Check before export) gets the width for two lines, not three; the menu chevrons keep clear of the name */
+html[data-look] .rrow .tool[data-rv="validate"]{max-width:84px}
+html[data-look] .rrow .tool:is(#rbAuto,#rbNos,#bMk){padding-right:9px}
+.rrow .tool:is(#bMk,[data-mine$="/bMk"]) > .ic.ch{position:absolute;right:3px;bottom:3px;width:9px;height:9px;margin:0}
+/* the drawing bar's View ▾: the same switches as the View tab, with its icons and the look's "on" tile */
+#viewPop{min-width:262px;gap:4px}
+#viewPop .vbt{display:flex;align-items:center;gap:7px;width:100%}
+#viewPop .vbt .ic{width:16px;height:16px;flex:none}
+#viewPop .seg .vbt{width:auto;flex:1}
+#viewPop .dimw .vbt{width:auto}
+#viewPop .vbt kbd{margin-left:auto;font-size:9.5px;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:0 3px;font-family:inherit}
+#viewPop .vbt kbd + kbd{margin-left:0}
+#viewPop .btn.tg2.on{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.3)}
+html[data-look="pro"] #viewPop .btn.tg2.on{background:#fff;border-color:#60a5fa;color:#1d4ed8;box-shadow:0 1px 4px rgba(37,99,235,.2)}
+html[data-look="pro"] #viewPop .btn.tg2.on .ic{color:var(--accent)}
+html[data-look="colour"] #viewPop{--cat:var(--c-view)}
+html[data-look="colour"] #viewPop .btn.tg2.on{background:var(--cat);border-color:var(--cat);color:#fff;box-shadow:0 2px 8px color-mix(in srgb,var(--cat) 35%,transparent)}
+#bView{display:inline-flex;align-items:center;gap:4px}#bView .ic{width:15px;height:15px}#bView .ic.ch{width:11px;height:11px}
+/* top bar: SVG icons from the ribbon's sprite, the ribbon's size and stroke */
+header .btn > svg.ic,#bChat > svg.ic{width:18px;height:18px;stroke-width:1.6;flex:none}
+header .btn > svg.ic.ch{width:12px;height:12px}
+header > .btn,header .projpill > .btn,#bChat{display:inline-flex;align-items:center;gap:4px}
+header .edmode .btn{display:inline-flex;align-items:center;gap:3px}
+header .edmode .btn > svg.ic{width:14px;height:14px}
+#bAddM{padding-left:5px;padding-right:5px}
+@media (max-width:1700px){header .edmode .btn > svg.ic{display:none}}   /* a narrower screen: the mode switch by its words */
+@media (max-width:1100px){#bChat .tl{display:none}}   /* Inbox / Feedback keep their name on a laptop (the friends' way to the owner); a narrow window: the icon, the name in the tooltip */
+#teamWho > svg.ic{width:16px;height:16px;vertical-align:-3px;margin-right:2px}
+@media (max-width:1600px){header #bClaude .tl{display:none}}   /* (the top bar stays one row in Professional: the icons are a little wider than the old symbols) */
+@media (max-width:860px){header :is(#bNewTop,#bAdd) .tl{display:none}}   /* a phone: New and PDF / CAD by their icons, so the top bar keeps its four rows */
+html[data-look="pro"] header .findw #findIn{min-width:0}   /* the search box shrinks with its place, never under the PDF / AutoCAD switch */
+html[data-look="pro"] header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:19px;height:19px}
+#aiPanel .aih b{display:inline-flex;align-items:center;gap:6px}#aiPanel .aih b .ic{width:18px;height:18px;stroke-width:1.6;color:#6d28d9}
+.agentbar .abi{display:inline-flex}.agentbar .abi .ic{width:18px;height:18px;stroke-width:1.6}
+/* menus: the screenshot pin sits at the bottom */
+#ctx .ci.cpin .ct{color:var(--muted)}
+/* contrast on the ribbon's tint (4.5 : 1 or more in every look): the shortcut letters, the group names, muted words */
+html[data-look] .rrow .tool kbd{color:#4a5d73}
+html[data-look="pro"] .rrow .tool kbd{color:#3f5e80}
+html[data-look="colour"] .rrow .tool kbd{color:#334155}
+html[data-look] .rrow .tool.on kbd{color:inherit}
+.rgl{color:#4a5d73}
+html[data-look="pro"] .rgl{color:#3f5e80}
+html[data-look="classic"]{--muted:#5b6b80}
+html[data-look="pro"]{--muted:#5f6672}
+#ribDimLbl,.cbar #dimLbl,#viewPop #dimLbl{color:#4a5d73}
+html[data-look="pro"] #ribDimLbl{color:#3f5e80}
+.empty,.propsEmpty{color:#56657a}
+html[data-look="pro"] header a.back{color:#c4c9d1}
+html[data-look="classic"] header .savest:not(.bad){color:#177048}
+</style>
+<style id="zdUi2">
+/* UI-2: more room for the drawing — one row a bar. The ribbon fits itself (ribFit folds its groups to small buttons, then icons), the
+   drawing bar folds its words away when narrow, the status bar is one line under the whole window with the drawing aids and the
+   agent's Ask box, the side panels follow the window's width and are drawers below 1280 px. The looks' colours stay as they are */
+.srh{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#toast{bottom:calc(var(--sb,0px) + 12px)}
+#aiPanel{bottom:var(--sb,0px)}
+html.uiz #sBar{zoom:var(--uiz,1)}
+html.uiz #sBar #status,html.uiz #sBar #agentBar{zoom:1}
+@media (min-width:861px){
+/* the top bar: one row, a little lower (30 px controls) */
+html[data-look] body header{min-height:0;padding-top:3px;padding-bottom:3px}
+html[data-look] body header .homebtn{width:30px;height:30px}
+html[data-look] body header .homebtn svg{width:19px;height:19px}
+html[data-look] body header :is(select,input){height:26px;padding-top:2px;padding-bottom:2px}
+html[data-look] body header .projpill{padding-top:0;padding-bottom:0}
+html[data-look] body header .btn.sm{padding-top:3px;padding-bottom:3px}
+html[data-look] body header .edmode .btn{padding-top:2px;padding-bottom:2px}
+html[data-look="pro"] body header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){height:32px}
+html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){gap:1px}
+html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:18px;height:18px}
+/* Colourful and Classic: their top bar keeps one row — up to 2000 px the project's Rename / Save, Tool Chest, Workspace and the
+   mode switch by their icons and short words; on a laptop Undo, Redo, Commands and Settings too, the search box takes what is left */
+@media (max-width:2000px){
+  html:not([data-look="pro"]) body header{gap:6px}
+  html:not([data-look="pro"]) header :is(#bToolChest,#bWs,.projpill .btn) .tl,html:not([data-look="pro"]) header .edmode .hl{display:none}
+}
+@media (max-width:1900px){
+  html:not([data-look="pro"]) header :is(#bUndo,#bRedo) .tl{display:none}
+  html:not([data-look="pro"]) header .findw{flex:1 1 160px;max-width:280px;min-width:120px}
+  html:not([data-look="pro"]) header .findw #findIn{width:100%;max-width:none}
+  html:not([data-look="pro"]) body header .projpill #projName{width:150px}
+}
+@media (max-width:1600px){
+  html:not([data-look="pro"]) body header{gap:5px;padding-left:8px;padding-right:8px}
+  html:not([data-look="pro"]) header :is(#bCmd,#bSettings) .hl{display:none}
+  html:not([data-look="pro"]) header .findw{flex:1 1 140px;max-width:220px;min-width:100px}   /* (a small basis: the bar wraps by the basis, so the box shrinks before anything goes to a second row) */
+  html:not([data-look="pro"]) header .findw #findIn{width:100%;max-width:none}
+  html:not([data-look="pro"]) body header .projpill #projName{width:130px}
+  html:not([data-look="pro"]) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs,#bClaude,#bContact){padding-left:6px;padding-right:6px}
+}
+@media (max-width:1400px){
+  html:not([data-look="pro"]) header #bExport .tl,html:not([data-look="pro"]) header a.back{font-size:11.5px}
+  html[data-look="pro"] body header .projpill #projName{width:120px}
+  html:not([data-look="pro"]) body header .projpill #projName{width:112px}
+}
+/* Professional: the small tools' names under their icons above 1400 px (PR #253); narrower, the bigger icons alone (the names in their tooltips).
+   Up to 1600 px the names' room comes from the project name and the search box (it grows into what is left) */
+@media (min-width:1401px) and (max-width:1600px){
+  html[data-look="pro"] body header{gap:3px}
+  html[data-look="pro"] body header .projpill #projName{width:110px}
+  html[data-look="pro"] body header .findw{flex-basis:90px;min-width:90px}
+}
+@media (max-width:1400px){html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) :is(.tl,.hl){display:none}html[data-look="pro"] body header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs){min-width:30px}html[data-look="pro"] body:not(.tbicons) header :is(#bUndo,#bRedo,#bCmd,#bToolChest,#bSettings,#bWs) > svg.ic{width:19px;height:19px}}
+@media (max-width:1300px){
+  html[data-look] body header .projpill #projName{width:104px}
+  html[data-look] body header .findw{min-width:80px}
+  html[data-look] body header #bNewTop .tl{display:none}
+  html:not([data-look="pro"]) body header{gap:4px}
+  html:not([data-look="pro"]) body header .projpill #projName{width:96px}
+  html:not([data-look="pro"]) body header .findw{flex-basis:100px;min-width:70px}
+}
+/* a small window (below 1280 px, the side panels are drawers): the top bar by its icons, still one row */
+@media (max-width:1279px){
+  html[data-look] body header{gap:3px;padding-left:6px;padding-right:6px}
+  html[data-look] body header .projpill #projName{width:88px}
+  html[data-look] body header .findw{flex:1 1 70px;min-width:56px}
+  html[data-look] body header :is(#bNewTop,#bAdd,#bExport) .tl{display:none}
+  html[data-look] body header .savest{min-width:0;white-space:nowrap}
+  html[data-look] body header .savest .svw{display:none}
+  html[data-look] body header .savest.wait::before{content:"…"}
+  html[data-look] body header .edmode .btn{font-size:0;gap:0}
+  html[data-look] body header .edmode .btn > svg.ic{display:inline;width:16px;height:16px}
+  html[data-look] body #tools .rtabs .rtab{padding-left:7px;padding-right:7px}
+}
+
+/* the tab row: one line, one height */
+html[data-look] body #tools .rtabs{flex-wrap:nowrap;overflow-x:clip;height:30px;box-sizing:border-box;padding-top:2px;padding-bottom:0;align-items:center}
+html[data-look] body:not(.pc-compact) #tools .rtabs{height:36px}
+html[data-look] body #tools .rtabs > :not(.sp),html[data-look] body #tools .rtabs .rtop > *{flex:none}
+html[data-look] body #tools .rtabs .rtab{align-self:flex-end}
+html[data-look] body.pc-compact #tools .rtabs .rtab{padding-top:5px;padding-bottom:5px}
+html[data-look] body #tools .rtabs .tool,html[data-look] body #tools .rtabs .rsel,html[data-look] body #tools .rtabs .uizw{margin-top:0;margin-bottom:0}
+html[data-look] body #tools .rtabs .tool.tsm{height:24px;padding-top:0;padding-bottom:0}
+
+/* the ribbon row: one height whatever the tab (60 px compact, 88 px with the group names); it never wraps — ribFit folds the groups */
+html[data-look] body #tools .rrow{flex-wrap:nowrap;overflow:hidden;height:60px;min-height:0;box-sizing:border-box;padding-top:2px;padding-bottom:1px}
+html[data-look] body:not(.pc-compact) #tools .rrow{height:88px}
+html[data-look] body.tbicons #tools .rrow{height:auto}
+html[data-look] body #tools .rrow.rscroll{overflow-x:auto}
+html[data-look] body #tools .rpanel{flex-wrap:nowrap}
+html[data-look] body #tools .rpanel > .rg{flex:none}
+html[data-look] body #tools #mineBox{flex-wrap:nowrap}
+/* a folded group: its tools three to a column */
+html[data-look] body #tools .rrow .rgb.rfold{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,minmax(0,1fr));grid-auto-columns:max-content;justify-items:start;align-items:center;column-gap:1px;row-gap:0}
+html[data-look] body #tools .rrow .tool.rsm{flex-direction:row;justify-content:flex-start;align-items:center;gap:4px;min-width:0;max-width:none;width:auto;height:19px;min-height:0;padding:0 6px 0 3px;font-size:11px;line-height:1;text-align:left;border-radius:5px;white-space:nowrap}
+html[data-look] body:not(.pc-compact) #tools .rrow .tool.rsm{height:22px}
+html[data-look] body #tools .rrow .tool.rsm .tl{display:inline;white-space:nowrap;min-width:0}
+html[data-look] body #tools .rrow .tool.rsm .ic{width:15px;height:15px}
+html[data-look] body #tools .rrow .tool.rsm kbd{display:none}
+html[data-look] body #tools .rrow .tool.rsm > .ic.ch{position:static;width:9px;height:9px;margin:0 0 0 -2px}
+html[data-look] body #tools .rrow .tool.rsm.rio{padding:0 3px}
+html[data-look] body #tools .rrow .tool.rsm.rio .tl{display:none}
+html[data-look] body #tools .rrow .rgb.rfold .rtdim{height:19px;display:inline-flex;align-items:center;gap:3px}
+/* (the old narrow-window rules hid every name: ribFit decides now) */
+@container stg (max-width:1020px){html[data-look] body:not(.tbicons) #tools .rrow .tool:not(.rio) .tl{display:inline}}
+
+/* the drawing bar: one row; its words fold away as it narrows (the icons and tooltips stay), the units move to the scale window */
+#cbar{container:cbar/inline-size}
+html[data-look] body #cbar{flex-wrap:nowrap;overflow-x:clip;gap:6px 10px;padding-top:2px;padding-bottom:2px;min-height:0}
+html[data-look] body #cbar .btn.sm{height:24px;padding-top:0;padding-bottom:0;display:inline-flex;align-items:center;gap:4px}
+#cbar .btn .ic{width:15px;height:15px}
+#cbar .btn .ic.ch{width:10px;height:10px}
+#cbar #pageSel{height:24px;min-width:80px;flex:0 1 auto;padding-top:0;padding-bottom:0}
+#cbar .cgrp:first-child{flex:0 1 auto;min-width:0}
+#cbar .chip{height:24px;box-sizing:border-box;padding-top:0;padding-bottom:0}
+#cbar #scaleChip{flex:0 1 auto;min-width:60px;overflow:hidden}
+#cbar #scaleChip > span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#cbar #bSplit{gap:1px}
+@container cbar (max-width:1120px){#cbar .cbi .cbl{display:none}#cbar .cbi{padding-left:6px;padding-right:6px}}
+@container cbar (max-width:960px){#cbar #unitChip{display:none!important}}
+@container cbar (max-width:800px){#cbar #pageSel{max-width:150px}#cbar #scaleChip{max-width:200px}#cbar #bView .cbl{display:none}}
+@container cbar (max-width:640px){#cbar #pageSel{max-width:110px}#cbar #zoomPct{width:36px}#cbar #bZw{display:none}}
+
+/* the side panels' headers: one line */
+html[data-look] body .panel.right .ph{flex-wrap:nowrap;padding:5px 8px;gap:6px}
+html[data-look] body .panel.right .ph .seg{flex:none}
+html[data-look] body .panel.right .ph .ds{flex:1 1 0;min-width:0;text-align:right}
+body.rpn .panel.right .ph{gap:3px;padding-left:6px;padding-right:4px}
+body.rpn .panel.right .ph .seg .btn{padding:3px 6px;font-size:11px}
+body.rpn .panel.right .ph .hidebtn{padding:0 2px}
+html[data-look] body .panel:not(.right) .ph{flex-wrap:nowrap;padding-top:5px;padding-bottom:5px}
+body.lpn .panel:not(.right) .ph{gap:3px;padding-left:6px;padding-right:4px}
+body.lpn .panel:not(.right) .ph .seg .btn{padding:3px 5px}
+body.lpn .panel:not(.right) .ph #bNewCond{padding:3px 7px}
+body.lpn .panel:not(.right) .ph .hidebtn{padding:0 2px}
+body.lpn2 .panel:not(.right) .ph{gap:1px;padding-left:4px;padding-right:3px}
+body.lpn2 .panel:not(.right) .ph .seg .btn{padding:3px 2px;font-size:10px}
+body.lpn2 .panel:not(.right) .ph #bNewCond{padding:3px 5px}
+body.lpn2 .panel:not(.right) .ph .hidebtn{padding:0 1px}
+/* narrower still (a panel sized by hand to 160 px, the software zoomed): the tabs' words give way (cut with …), never + New,
+   fx (Custom columns), ⚙ or ⟨ */
+html[data-look] body .panel:not(.right) .ph .seg{flex:0 1 auto;min-width:0;overflow:hidden}
+html[data-look] body .panel:not(.right) .ph .seg .btn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.lpn .panel:not(.right) .ph #bNewCond .nl,body.rpn #rFoot .nl{display:none}
+body.rpn #rFoot{flex-wrap:nowrap;gap:5px;padding:6px 8px}
+body.rpn #rFoot .btn{padding:4px 8px}
+/* the scale warning: one line a message, its Verify beside it; the whole sentence on hover, or click it */
+html[data-look] body .warnbar{padding:2px 8px;line-height:1.35}
+.warnbar .wbl{display:flex;align-items:center;gap:6px;min-height:22px;cursor:pointer}
+.warnbar .wbl + .wbl{border-top:1px dashed rgba(180,130,20,.35)}
+.warnbar .wbt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.warnbar .wbl.open .wbt{white-space:normal}
+.warnbar .wbl .btn{flex:none;padding:1px 8px;font-size:11px}
+
+/* the status bar: one line under the whole window — command line, position, what is under the pointer, the hint (cut to its room,
+   whole on hover), then the drawing aids (Ortho, Polar, Cross-hair, Snap ▾) and the takeoff agent's Ask box */
+#sBar{flex:none;display:flex;align-items:stretch;overflow-x:clip;height:26px;box-sizing:border-box;border-top:1px solid var(--line);background:#fff;position:relative;z-index:8;contain:layout style}
+html[data-look="pro"] #sBar{border-top-color:var(--edge);background:#f9fafb}
+html[data-look="colour"] #sBar{border-top-color:#e2e8f0;background:#f8fafc}
+html[data-look] body #sBar .status{flex:1 1 0;min-width:0;min-height:0;height:auto;display:flex;flex-wrap:nowrap;align-items:center;gap:12px;padding:0 4px 0 10px;border-top:0;white-space:nowrap}
+#sBar .status > span{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#sBar .status > .cmdwrap{flex:none;overflow:visible}
+#sBar .status #stPos{flex:none}
+#sBar .status #stType{max-width:min(340px,30%)}
+#sBar .status #stSnap:empty,#sBar .status #stMeas:empty,#sBar .status #stType:empty{display:none}
+#sBar .status .hint{flex:1 1 0;margin-left:0;min-width:30px}
+#sBar #cmdLine{height:20px}
+#sBar .sttg{display:flex;align-items:center;gap:1px;flex:none;margin-left:auto;position:relative;padding-left:6px;border-left:1px solid var(--line)}
+html[data-look] body #sBar .sttg .tool{height:20px;padding:0 4px;border-color:transparent;background:transparent;border-radius:4px;gap:3px;font-size:11px;box-shadow:none;margin:0}
+#sBar .sttg .tool .ic{width:15px;height:15px}
+html body #sBar .sttg :is(.tool,.tg) .tl{display:none}
+html[data-look] body #sBar .sttg .tool:hover:not(.on){background:rgba(15,41,66,.07)}
+html[data-look] body #sBar .sttg .tool.on{background:#e8f0ff;border-color:#93b4f0;color:#1d4ed8}
+#sBar .sttg .tg{height:20px;padding:0 4px;gap:3px;font-size:11px}
+#sBar .sttg .tg input{margin:0}
+#sBar #snapPop{top:auto;bottom:calc(100% + 5px);right:0}
+@media (min-width:1800px){html body #sBar .sttg :is(.tool,.tg) .tl{display:inline}}
+html[data-look] body #sBar .agentbar{flex:0 0 clamp(240px,30vw,440px);min-width:0;flex-wrap:nowrap;gap:6px;padding:0 6px 0 8px;border-top:0;border-left:1px solid var(--line)}
+#sBar .agentbar .abi .ic{width:15px;height:15px}
+html[data-look] body #sBar .agentbar input{flex:1 1 auto;min-width:0;height:20px;padding:0 10px;font-size:11.5px;border-radius:10px}
+html[data-look] body #sBar .agentbar .btn.pri{width:20px;height:20px;font-size:10px;line-height:1;flex:none}
+#sBar .agentbar .agStop{height:20px;padding:0 6px;flex:none}
+#sBar .agentbar .agch{display:none}
+@media (min-width:1800px){html[data-look] body #sBar .agentbar{flex-basis:clamp(440px,40vw,780px)}#sBar .agentbar .agch{display:flex;flex-wrap:nowrap;gap:4px}#sBar .agentbar .agch .btn{height:20px;padding:0 7px;font-size:11px}}
+html[data-look] body.pc-ui-status-off #sBar .agentbar{flex:1 1 auto}
+body.pc-ui-status-off #sBar .sttg{border-left:0}
+/* (the status line and the Ask box both off, as "Drawing only": the bar keeps the drawing aids, at its right end) */
+
+/* below 1280 px the side panels are drawers over the drawing: closed until opened by the edge buttons ⟩ ⟨ (or anything that shows a
+   panel), closed again by the drawing, the ribbon or a bar */
+body.pdrw .app{position:relative}
+body.pdrw .app > aside.panel{position:absolute;top:0;bottom:0;z-index:9;max-width:80vw;box-shadow:0 10px 32px rgba(15,41,66,.3)}
+body.pdrw .app > aside.panel:not(.right){left:0}
+body.pdrw .app > aside.panel.right{right:0}
+body.pdrw .openp{padding:16px 4px;font-size:14px}
+/* the software zoomed (A+): a bar that no longer fits wraps rather than hide its end (Select, Pan, A−, Ortho, Snap stay in reach) */
+html.uiz[data-look] body #tools .rtabs{flex-wrap:wrap;height:auto;min-height:30px;overflow-x:visible}
+html.uiz[data-look] body #cbar{flex-wrap:wrap;overflow-x:visible}
+html.uiz #sBar{flex-wrap:wrap;height:auto;min-height:26px}
+html.uiz[data-look] body #sBar .status{flex:1 1 auto;flex-wrap:wrap}
+}
+/* a phone: the status bar wraps under the page, the drawing aids and the Ask box on a line of their own */
+@media (max-width:860px){
+#sBar{display:flex;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);background:#fff}
+#sBar .status{flex:1 1 100%;min-width:0}
+#sBar .sttg{display:inline-flex;align-items:center;gap:2px;position:relative;flex:none;padding:0 4px}
+#sBar #snapPop{top:auto;bottom:calc(100% + 5px);left:0;right:auto}
+#sBar .agentbar{flex:1 1 200px;min-width:0;flex-wrap:nowrap}
+#sBar .agentbar input{min-width:0}
+}
+body.onstart #sBar{display:none}   /* the projects screen: no status bar over its list (the bar belongs to the drawing) */
+/* the measurement sheet hidden with warnings on it (a closed drawer, or hidden by hand): its ⟨ edge button carries ⚠ and their count */
+.openp .opw{display:block;margin-top:4px;font-size:11px;font-weight:700;line-height:1.15;text-align:center}
+#openR.wbw{background:#fffbeb;border-color:#f3d998;color:#92400e}
+#openR.wbbad{background:var(--red);border-color:var(--red);color:#fff}
+</style>
 </head>
 <body>
 <header>
   <button class="homebtn" id="bProjects" title="Home — all projects" aria-label="Home — all projects"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="15.4" y="4.6" width="2.6" height="4.6" rx=".6" fill="#ff6b6b"/><path d="M5.6 10.6V19.6a.9.9 0 0 0 .9.9h11a.9.9 0 0 0 .9-.9V10.6L12 5.4z" fill="#fff"/><rect x="10.1" y="14" width="3.8" height="6.5" rx=".9" fill="#ffc531"/><rect x="14.9" y="11.6" width="2.4" height="2.4" rx=".5" fill="#5cc8ff"/><rect x="6.7" y="11.6" width="2.4" height="2.4" rx=".5" fill="#5cc8ff"/><path d="M2.9 11.7 12 4.2l9.1 7.5" fill="none" stroke="#ff9f1c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   <div class="projpill">
     <input type="text" id="projName" title="Project name" aria-label="Project name">
-    <button class="btn sm" id="bRename" title="Change / rename the current project">&#9998; Rename</button>
-    <button class="btn sm" id="bSaveProj" title="Save the current project now (Ctrl+S)">&#128190; Save</button>
+    <button class="btn sm" id="bRename" title="Change / rename the current project"><svg class="ic" aria-hidden="true"><use href="#i-rename"/></svg><span class="tl">Rename</span></button>
+    <button class="btn sm" id="bSaveProj" title="Save the current project now (Ctrl+S)"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="tl">Save</span></button>
   </div>
-  <button class="btn sm" id="bNewTop" title="Create a new separate project">+ New</button>
-  <button class="btn sm" id="bAdd" title="Open a PDF or an AutoCAD drawing (DWG / DXF) in this project">+ PDF / CAD</button><button class="btn sm" id="bAddM" title="Import: choose pages and a version set, a folder of PDFs, photos / scans as pages, sheet info, OCR" aria-haspopup="true">&#9662;</button>
+  <button class="btn sm" id="bNewTop" title="Create a new separate project"><svg class="ic" aria-hidden="true"><use href="#i-newproj"/></svg><span class="tl">New</span></button>
+  <button class="btn sm" id="bAdd" title="Open a PDF or an AutoCAD drawing (DWG / DXF) in this project"><svg class="ic" aria-hidden="true"><use href="#i-addfile"/></svg><span class="tl">PDF / CAD</span></button><button class="btn sm" id="bAddM" title="Import: choose pages and a version set, a folder of PDFs, photos / scans as pages, sheet info, OCR" aria-haspopup="true" aria-label="Import…"><svg class="ic ch" aria-hidden="true"><use href="#i-chev"/></svg></button>
   <span id="saveSt" class="savest" role="status" aria-live="polite"></span>
   <input type="file" id="fileIn" accept="application/pdf,.pdf,.dwg,.dxf" multiple hidden>
   <input type="file" id="impPdfIn" accept="application/pdf,.pdf,.dwg,.dxf,image/jpeg,image/png,image/webp" multiple hidden>
   <input type="file" id="dirIn" webkitdirectory multiple hidden>
   <input type="file" id="imgIn" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,.jpg,.jpeg,.png" multiple hidden>
   <div class="findw"><input type="search" id="findIn" placeholder="Search text on the drawings (Ctrl+F)" aria-label="Find text on the drawings"><div id="findRes"></div></div>
-  <div class="edmode" role="group" aria-label="Edit mode"><button class="btn sm tg2" id="bModePdf" title="PDF mode — dimmer 60 %, white background, monochrome, line weights on · Offset, Trim, Extend, Fillet, Break, Join and Explode edit the takeoff's markups">PDF<span class="hl"> Mode</span></button><button class="btn sm tg2" id="bModeCad" title="AutoCAD mode — no dimming, black background, the drawing's colours · Offset, Trim, Extend, Fillet, Break, Join and Explode edit the AutoCAD drawing's own lines, polylines, arcs and circles (DWG / DXF)">AutoCAD<span class="hl"> Mode</span></button></div>
+  <div class="edmode" role="group" aria-label="Edit mode"><button class="btn sm tg2" id="bModePdf" title="PDF mode — dimmer 60 %, white background, monochrome, line weights on · Offset, Trim, Extend, Fillet, Break, Join and Explode edit the takeoff's markups"><svg class="ic" aria-hidden="true"><use href="#i-modepdf"/></svg>PDF<span class="hl"> Mode</span></button><button class="btn sm tg2" id="bModeCad" title="AutoCAD mode — no dimming, black background, the drawing's colours · Offset, Trim, Extend, Fillet, Break, Join and Explode edit the AutoCAD drawing's own lines, polylines, arcs and circles (DWG / DXF)"><svg class="ic" aria-hidden="true"><use href="#i-modecad"/></svg>AutoCAD<span class="hl"> Mode</span></button></div>
   <div class="sp"></div>
-  <button class="btn sm" id="bUndo" title="Undo (Ctrl+Z)">&#8630; Undo</button>
-  <button class="btn sm" id="bRedo" title="Redo (Ctrl+Y)">&#8631; Redo</button>
-  <button class="btn sm" id="bCmd" title="Every command by name — tools, exports, pages, AI agents (Ctrl+K)">&#8984;<span class="hl"> Commands</span></button>
-  <button class="btn sm" id="bToolChest" title="Tool Chest — reusable, favorited tool profiles; click a profile to activate its saved appearance">&#129520; Tool Chest</button>
-  <button class="btn sm" id="bSettings" title="Settings — every option in one window: start-up, ribbon, panels, drawing, snap, measurement and markup defaults, labels, your own shortcuts, export, AI, saving (Ctrl+,)">&#9881;<span class="hl"> Settings</span></button>
-  <button class="btn sm" id="bWs" title="Workspace: layouts (takeoff, drawing only, pages), icons-only toolbar, minimap, full screen, thumbnail size" aria-haspopup="true">&#9638; Workspace</button>
-  <button class="btn sm tg2" id="bClaude" title="Ask Claude to read the drawing and measure the rooms">&#10022; Takeoff agent</button>
-  <button class="btn sm pri" id="bExport" title="Export: Excel, CSV, marked-up pages as PDF / PNG / JPEG (choose pages, resolution, legend), report, project">&#8681; Export</button>
+  <button class="btn sm" id="bUndo" title="Undo (Ctrl+Z)"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg><span class="tl">Undo</span></button>
+  <button class="btn sm" id="bRedo" title="Redo (Ctrl+Y)"><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg><span class="tl">Redo</span></button>
+  <button class="btn sm" id="bCmd" title="Every command by name — tools, exports, pages, AI agents (Ctrl+K)"><svg class="ic" aria-hidden="true"><use href="#i-cmdpal"/></svg><span class="hl"> Commands</span></button>
+  <button class="btn sm" id="bToolChest" title="Tool Chest — reusable, favorited tool profiles; click a profile to activate its saved appearance"><svg class="ic" aria-hidden="true"><use href="#i-chest"/></svg><span class="tl">Tool Chest</span></button>
+  <button class="btn sm" id="bSettings" title="Settings — every option in one window: start-up, ribbon, panels, drawing, snap, measurement and markup defaults, labels, your own shortcuts, export, AI, saving (Ctrl+,)"><svg class="ic" aria-hidden="true"><use href="#i-cog"/></svg><span class="hl"> Settings</span></button>
+  <button class="btn sm" id="bWs" title="Workspace: layouts (takeoff, drawing only, pages), icons-only toolbar, minimap, full screen, thumbnail size" aria-haspopup="true"><svg class="ic" aria-hidden="true"><use href="#i-workspace"/></svg><span class="tl">Workspace</span></button>
+  <button class="btn sm tg2" id="bClaude" title="Takeoff agent — ask it in words to read the drawing and measure the rooms (the free agents are on the Auto tab)"><svg class="ic" aria-hidden="true"><use href="#i-agent"/></svg><span class="tl">Takeoff agent</span></button>
+  <button class="btn sm pri" id="bExport" title="Export: Excel, CSV, marked-up pages as PDF / PNG / JPEG (choose pages, resolution, legend), report, project"><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg><span class="tl">Export</span></button>
   <button class="btn sm" id="bContact" title="Contact — show the phone number" aria-label="Contact" aria-haspopup="dialog" aria-expanded="false"><svg class="ic"><use href="#i-phone"/></svg></button>
   <a class="back" href="../zameen-developments/" title="Open SAJ QSCOST">SAJ QSCOST</a>
 </header>
 
 <div class="tools" id="tools">
       <div class="rtabs" role="tablist" aria-label="Tool groups">
-        <button class="rtab" role="tab" data-rtab="takeoff" title="Measure lengths, areas and counts; Auto area; Find similar; cut-outs and openings">Takeoff</button>
-        <button class="rtab" role="tab" data-rtab="modify" title="Edit what is measured: move, copy, rotate, mirror, offset, break, join, explode, close, array">Modify</button>
-        <button class="rtab" role="tab" data-rtab="markup" title="Notes, clouds, arrows, dimensions, highlights, stamps and the Markups list">Markup</button>
-        <button class="rtab" role="tab" data-rtab="review" title="Check the takeoff: next / previous unchecked, mark checked, check before export, Compare, Typical">Review</button>
-        <button class="rtab" role="tab" data-rtab="costing" title="Costing: measurement sheet, bill with rates, opening schedule, revision cost variance, check before export">Costing</button>
-        <button class="rtab" role="tab" data-rtab="material" title="Materials: cement, sand, crush, bricks, blocks, tiles, adhesive, grout, putty, primer, paint — by floor, page, measurement and condition; each condition's material, mortar joint and wall thickness; Excel">Material</button>
-        <button class="rtab" role="tab" data-rtab="export" title="Export Excel / CSV / marked-up PDF, save the project, import pages">Export</button>
+        <button class="rtab" role="tab" data-rtab="file" title="File: projects, a new project, save, backups, recover a deleted project; add drawings, import; export, export all projects">File</button>
         <button class="rtab on" role="tab" data-rtab="mine" title="My tools — the tools you picked in Customize toolbar">&#9733; My tools</button>
+        <button class="rtab" role="tab" data-rtab="takeoff" title="Takeoff: set the page up (scale, floors, typical), fast takeoff, measure lengths, areas and counts, Auto area, cut-outs and openings, earthworks, a ruler">Takeoff</button>
+        <button class="rtab" role="tab" data-rtab="auto" title="Auto: the free takeoff agents (no API key) — full takeoff, rooms, the whole floor, walls, beams, slabs, block masonry, doors / windows, finishes, your team's learned skills, reading a scan, the checker — and the Takeoff agent">Auto</button>
+        <button class="rtab" role="tab" data-rtab="modify" title="Edit what is measured: move, copy, rotate, mirror, offset, break, join, explode, close, array">Modify</button>
+        <button class="rtab" role="tab" data-rtab="markup" title="Notes, text boxes, callouts, clouds, arrows, dimensions, highlights, sheet links, stamps, pictures, hyperlinks and the Markups list">Markup</button>
+        <button class="rtab" role="tab" data-rtab="review" title="Review: go to the next / previous unchecked, mark checked, find problems (not measured, overlaps, check before export), compare revisions">Review</button>
+        <button class="rtab" role="tab" data-rtab="costing" title="Costing: measurement sheet, bill with rates, opening schedule, the estimating workbook, revision cost variance, style defaults">Costing</button>
+        <button class="rtab" role="tab" data-rtab="material" title="Materials: cement, sand, crush, bricks, blocks, tiles, adhesive, grout, putty, primer, paint — by floor, page, measurement and condition; each condition's material, mortar joint and wall thickness; Excel">Material</button>
         <button class="rtab" role="tab" data-rtab="view" title="View: fit, zoom, split window, dimmer, background, layers, labels, legend, minimap, full screen">View</button>
         <button class="rcond" id="rbCond" type="button" aria-haspopup="dialog" aria-expanded="false" title="The condition you are measuring with — click to switch: the recent ones, every condition, Quick items, New condition. Keys: 1–9 the first nine, ` the one used before, J this list"><i class="rcsw" id="rbCondSw"></i><span class="rcnm" id="rbCondNm">No condition</span><span class="rcq" id="rbCondQ"></span><svg class="ic ch"><use href="#i-chev"/></svg></button>
         <span class="sp"></span>
         <span class="rtop" id="topTools">
         <button class="tool tsm" id="bDel" title="Delete the selected measurement, count point or markup (Delete)" disabled><svg class="ic"><use href="#i-trash"/></svg><span class="tl">Delete</span></button>
         <span class="rsel"><button class="tool tsm" data-tool="select" title="Select / edit (V): click, or drag a box — left→right selects what is wholly inside, right→left what it touches. Drag a selected object to move it, Ctrl+drag to copy. Right-click for more."><svg class="ic"><use href="#i-select"/></svg><span class="tl">Select</span> <kbd>V</kbd></button><button class="tool tsm" data-tool="cadsel" title="Select AutoCAD objects (Shift+V) — on a DWG / DXF: click an object, Shift+click adds or takes out, drag a box (left→right: wholly inside, right→left: touching), Ctrl+A all. Then take off, count, select similar, quick select, layer off or isolate."><svg class="ic"><use href="#i-cadsel"/></svg><span class="tl">CAD pick</span></button><button class="tool tsm" data-tool="match" title="Match properties: select an object first, then start Match, or start Match and click a source. Click compatible targets to apply its condition, colour, label and takeoff properties; geometry stays unchanged. Press Esc to finish."><svg class="ic"><use href="#i-match"/></svg><span class="tl">Match</span></button><button class="tool tsm" data-tool="lasso" title="Lasso select (Shift+O): drag a free shape round the objects"><svg class="ic"><use href="#i-lasso"/></svg><span class="tl">Lasso</span></button><button class="tool tsm" data-tool="pan" title="Pan (H or hold Space)"><svg class="ic"><use href="#i-pan"/></svg><span class="tl">Pan</span> <kbd>H</kbd></button></span>
-        <button class="tool tsm" id="bTZi" title="Zoom the software in — the ribbon, the panels and the bars bigger, as Ctrl + mouse wheel over them (the drawing keeps its own zoom). Shift+click: back to 100 %"><svg class="ic"><use href="#i-zin"/></svg><span class="tl">Zoom in</span></button><button class="tool tsm" id="bTZo" title="Zoom the software out — the ribbon, the panels and the bars smaller (the drawing keeps its own zoom). Shift+click: back to 100 %"><svg class="ic"><use href="#i-zout"/></svg><span class="tl">Zoom out</span></button>
-        <button class="tool tsm tgl" id="bOrtho" title="Ortho (F8): every point goes straight across or up / down from the last one. Holding Shift does the same for one click."><svg class="ic"><use href="#i-ortho"/></svg><span class="tl">Ortho</span></button>
-        <button class="tool tsm tgl" id="bPolar" title="Polar (F10): a point near a 15° direction from the last one (0°, 15°, 30°…) is pulled onto it. Object snap wins when it is close enough."><svg class="ic"><use href="#i-polar"/></svg><span class="tl">Polar</span></button>
-        <button class="tool tsm tgl" id="bXh" title="Cross-hair (Shift+C): hair-lines right across the whole window through the pointer (or the snap point), as AutoCAD with the cursor at 100%"><svg class="ic"><use href="#i-xh"/></svg><span class="tl">Cross-hair</span></button>
-        <label class="tg" id="snapLbl" title="Snap to drawing lines (S)"><input type="checkbox" id="snapOn" checked> <svg class="ic"><use href="#i-snap"/></svg> Snap</label>
-        <button class="tool tsm" id="bSnapSet" title="Object snaps: endpoint, midpoint, intersection, perpendicular, nearest" aria-haspopup="true"><svg class="ic ch"><use href="#i-chev"/></svg></button>
+        <span class="uizw" role="group" aria-label="Interface size"><button class="tool tsm" id="bTZo" title="Interface size — smaller: the ribbon, the panels and the bars, as Ctrl + mouse wheel over them (the drawing keeps its own zoom). Shift+click: back to 100 %"><svg class="ic"><use href="#i-uiminus"/></svg><span class="tl">UI &ndash;</span></button><button class="tool tsm" id="bTZr" title="Interface size — the software at 100 %; click: back to 100 % (the drawing keeps its own zoom)"><span class="uizp" id="uiZPct">100 %</span></button><button class="tool tsm" id="bTZi" title="Interface size — bigger: the ribbon, the panels and the bars, as Ctrl + mouse wheel over them (the drawing keeps its own zoom). Shift+click: back to 100 %"><svg class="ic"><use href="#i-uiplus"/></svg><span class="tl">UI +</span></button></span>
         <button class="tool tsm" id="bRibbon" title="Collapse / expand the ribbon for a bigger drawing area (double-click a tab does the same)"><svg class="ic ch"><use href="#i-chev"/></svg><span class="tl">Ribbon</span></button>
-        <button class="tool tsm" id="bCustTb" title="Customize toolbar: choose which tabs and tools are shown, icons only, reset"><svg class="ic"><use href="#i-cog"/></svg><span class="tl">Customize</span></button>
+        <button class="tool tsm" id="bCustTb" title="Customize toolbar: choose which tabs and tools are shown, icons only, reset"><svg class="ic"><use href="#i-custom"/></svg><span class="tl">Customize</span></button>
         <button class="tool tsm" id="bKeys" title="Keyboard &amp; mouse shortcuts (?)"><svg class="ic"><use href="#i-keys"/></svg><span class="tl">Keys</span></button>
         </span>
-        <div id="snapPop" aria-label="Object snaps"></div>
       </div>
       <div class="rrow">
+      <div class="rpanel" data-rp="file" hidden>
+        <div class="rg" data-g="1"><div class="rgb">
+          <button class="tool" data-px="bProjects" title="Projects — every project in this browser: open, rename, duplicate, delete"><svg class="ic"><use href="#i-folder"/></svg><span class="tl">Projects</span></button>
+          <button class="tool" data-px="bNewTop" title="New project — a new, separate project"><svg class="ic"><use href="#i-newproj"/></svg><span class="tl">New project</span></button>
+          <button class="tool" data-px="bSaveProj" title="Save the current project now (Ctrl+S)"><svg class="ic"><use href="#i-save"/></svg><span class="tl">Save</span></button>
+          <button class="tool" data-fn="backups" data-bak="" title="Backups of this project — the copies kept as you work: look at one, or bring an earlier one back"><svg class="ic"><use href="#i-backups"/></svg><span class="tl">Backups</span></button>
+          <button class="tool" data-fn="recover" data-bak="" title="Recover a deleted project — from the backups it left in this browser"><svg class="ic"><use href="#i-recover"/></svg><span class="tl">Recover</span></button>
+        </div><div class="rgl">Project</div></div>
+        <div class="rg" data-g="drawings"><div class="rgb">
+          <button class="tool" data-px="bAdd" title="Add PDF / DWG — open PDFs or AutoCAD drawings (DWG / DXF) in this project"><svg class="ic"><use href="#i-addfile"/></svg><span class="tl">Add PDF / DWG</span></button>
+          <button class="tool" data-px="bAddM" title="Import: choose pages and a version set, a folder of PDFs, photos / scans as pages, sheet info, OCR"><svg class="ic"><use href="#i-import"/></svg><span class="tl">Import…</span></button>
+        </div><div class="rgl">Drawings</div></div>
+        <div class="rg" data-g="0"><div class="rgb">
+          <button class="tool" data-px="bExport" title="Export: Excel, CSV, marked-up pages as PDF / PNG / JPEG (choose pages, resolution, legend), report, project"><svg class="ic"><use href="#i-export"/></svg><span class="tl">Export…</span></button>
+          <button class="tool" data-px="bExportAll" title="Export all projects — every project with its PDFs in one file (.zdtakeoff), to open them all on another computer"><svg class="ic"><use href="#i-exportall"/></svg><span class="tl">Export all projects</span></button>
+        </div><div class="rgl">Output</div></div>
+      </div>
       <div class="rpanel" data-rp="takeoff" hidden>
+        <div class="rg" data-g="5"><div class="rgb">
+          <button class="tool" data-tool="cal" title="Scale — set the page scale from a known length (K)"><svg class="ic"><use href="#i-cal"/></svg><span class="tl">Scale</span> <kbd>K</kbd></button>
+          <button class="tool" data-fn="floors" title="Floors on this page — one sheet with several floor plans split by floor: finds the plans and names each from its title (Ground floor, 1st floor …); the By page tree, the bill and Excel then give each floor its own quantities; a typical floor measured once can repeat × N (its × box here, or its ⋯ menu → Repeats ×N…)"><svg class="ic"><use href="#i-floors"/></svg><span class="tl">Floors</span></button>
+          <button class="tool" data-tool="floorbox" title="Floor box — click two opposite corners round one floor plan, then name the floor: the measurements inside it are in that floor"><svg class="ic"><use href="#i-floorbox"/></svg><span class="tl">Floor box</span></button>
+          <button class="tool" data-rv="typical" title="Typical — copy this page's takeoff to other pages (typical floors)"><svg class="ic"><use href="#i-typical"/></svg><span class="tl">Typical</span></button>
+        </div><div class="rgl">Setup</div></div>
         <div class="rg" data-g="fast"><div class="rgb">
           <button class="tool tlg" data-fn="quick" title="Quick items — your common QS items in one gallery (floor tile, plaster, 9&quot; wall, block work, slab, doors…): a click makes the condition, or takes the one already in the project, and starts its tool; H / T are asked only where the item needs them. Tick several to add a whole trade"><svg class="ic"><use href="#i-gallery"/></svg><span class="tl">Quick items</span></button>
-          <button class="tool" id="rbAuto" aria-haspopup="menu" title="Auto takeoff — the free agents and fast tools in one menu: Full takeoff, Rooms, Rooms in a window, Trace the whole floor, Apartment, Walls, Block masonry, Doors / windows, Finishes, Name rooms, Check"><svg class="ic"><use href="#i-spark"/></svg><span class="tl">Auto takeoff</span> <svg class="ic ch"><use href="#i-chev"/></svg></button>
+          <button class="tool" data-px="bNewCond" title="New condition — then set its BOQ code, Rate Analysis code and assemblies in Edit"><svg class="ic"><use href="#i-plusc"/></svg><span class="tl">New condition</span></button>
+          <button class="tool" id="rbAuto" aria-haspopup="menu" title="Auto takeoff — the free agents and fast tools in one menu: Full takeoff, Rooms, Rooms in box, Trace floor, Apartment, Walls, Beams, Slabs, Block masonry, Doors / windows, Finishes, Name rooms, Check takeoff (each also on the Auto tab)"><svg class="ic"><use href="#i-wand"/></svg><span class="tl">Auto takeoff</span> <svg class="ic ch"><use href="#i-chev"/></svg></button>
           <button class="tool" id="rbNos" aria-haspopup="menu" title="Nos for each new measurement — ×2, ×3 … for typical rooms, units or floors measured once (counts stay one each). While drawing, type *3 and Enter for one shape. Set back to ×1 when done"><svg class="ic"><use href="#i-hash"/></svg><span class="tl">Nos ×1</span> <svg class="ic ch"><use href="#i-chev"/></svg></button>
         </div><div class="rgl">Fast takeoff</div></div>
-        <div class="rg"><div class="rgb">
+        <div class="rg" data-g="0"><div class="rgb">
           <button class="tool" data-tool="draw" title="Length / run — draw along the drawing with the active condition: click each point, Enter to finish (A)"><svg class="ic"><use href="#i-draw"/></svg><span class="tl">Length</span> <kbd>A</kbd></button>
           <button class="tool" data-tool="linepick" title="Line pick — click one line of the drawing: the whole run joined to it is taken off with the active condition in one click (a closed outline as an area); Shift+click goes on through junctions (Shift+A)"><svg class="ic"><use href="#i-linepick"/></svg><span class="tl">Line pick</span> <kbd>Shift+A</kbd></button>
           <button class="tool" data-tool="rect" title="Rectangle area (R)"><svg class="ic"><use href="#i-rect"/></svg><span class="tl">Rect</span> <kbd>R</kbd></button>
           <button class="tool" data-tool="circle" title="Circle — round slab, column, tank: centre then edge (E)"><svg class="ic"><use href="#i-circle"/></svg><span class="tl">Circle</span> <kbd>E</kbd></button>
           <button class="tool" data-tool="polygon" title="Polygon — regular n-sided outline (hexagonal column, pad): centre then a corner; type pol 8 for 8 sides"><svg class="ic"><use href="#i-polygon"/></svg><span class="tl">Polygon</span></button>
         </div><div class="rgl">Measure</div></div>
-        <div class="rg"><div class="rgb">
+        <div class="rg" data-g="1"><div class="rgb">
           <button class="tool" data-tool="auto" title="Auto area (Dynamic fill) — click inside a room; its area is traced from the walls (W)"><svg class="ic"><use href="#i-auto"/></svg><span class="tl">Auto area</span> <kbd>W</kbd></button>
-          <button class="tool" data-fn="autowin" title="Rooms in box — box part of the plan (a window): every closed room inside it is traced at once, Auto area for many rooms"><svg class="ic"><use href="#i-rooms"/></svg><span class="tl">Rooms in box</span></button>
+          <button class="tool" data-fn="autowin" title="Rooms in box — box part of the plan (a window): every closed room inside it is traced at once, Auto area for many rooms (also in the Auto takeoff menu)"><svg class="ic"><use href="#i-rooms"/></svg><span class="tl">Rooms in box</span></button>
           <button class="tool" data-tool="fence" title="Fence — draw a line across an opening where Auto area leaks; it counts as a wall for Auto area"><svg class="ic"><use href="#i-fence"/></svg><span class="tl">Fence</span></button>
           <button class="tool tsm" id="bAutoSet" title="Auto area settings: door gap, furniture, wall lines"><svg class="ic"><use href="#i-cog"/></svg></button>
-        </div><div class="rgl">Auto</div></div>
-        <div class="rg"><div class="rgb">
+          <button class="tool" data-fn="hatchsplit" title="Hatch areas — ceilings / floors grouped by the hatch pattern drawn inside them, each pattern its own condition"><svg class="ic"><use href="#i-hatchsplit"/></svg><span class="tl">Hatch areas</span></button>
+        </div><div class="rgl">Auto area</div></div>
+        <div class="rg" data-g="2"><div class="rgb">
           <button class="tool" data-tool="count" title="Count — click each item; numbered markers (C)"><svg class="ic"><use href="#i-count"/></svg><span class="tl">Count</span> <kbd>C</kbd></button>
           <button class="tool" data-tool="vsearch" title="Find similar (Symbol detection) — box one symbol; every matching symbol on the page or PDF is counted"><svg class="ic"><use href="#i-vsearch"/></svg><span class="tl">Find similar</span></button>
           <button class="tool" data-fn="symbols" title="My symbols — every symbol you kept from Find similar (WC, wash basin, light point…) counted at once on this page, this PDF or every PDF, each page at its own scale"><svg class="ic"><use href="#i-symlib"/></svg><span class="tl">My symbols</span></button>
           <button class="tool" data-fn="labels" title="Count tags&hellip; &mdash; every short label written on the drawings that looks like a tag (D1, W2, C3, FD-1, SW&hellip;) listed with its count and pages, by its letters; tick the ones to count: each becomes a count condition with a marker on each label (AI, to check). Legends, schedules, notes and the title block are left out"><svg class="ic"><use href="#i-labels"/></svg><span class="tl">Count tags&hellip;</span></button>
         </div><div class="rgl">Count</div></div>
-        <div class="rg"><div class="rgb">
+        <div class="rg" data-g="3"><div class="rgb">
           <button class="tool" data-tool="dedrect" title="Rectangular cut-out / deduction from the active area: click two opposite corners, or one corner and type L x W (Shift+D)"><svg class="ic"><use href="#i-dedrect"/></svg><span class="tl">Cut-out rect</span> <kbd>Shift+D</kbd></button>
           <button class="tool" data-tool="ded" title="Polyline cut-out / deduction for the active condition: click each corner; the first point, Enter or right-click closes it (D)"><svg class="ic"><use href="#i-ded"/></svg><span class="tl">Cut-out poly</span> <kbd>D</kbd></button>
           <button class="tool" data-tool="open" title="Door / window opening in a wall (O)"><svg class="ic"><use href="#i-open"/></svg><span class="tl">Opening</span> <kbd>O</kbd></button>
         </div><div class="rgl">Deduct</div></div>
-        <div class="rg"><div class="rgb">
-          <button class="tool" data-tool="measure" title="Quick measure — not saved: lengths, run total and the angle at each corner (M)"><svg class="ic"><use href="#i-measure"/></svg><span class="tl">Measure</span> <kbd>M</kbd></button>
+        <div class="rg" data-g="site"><div class="rgb">
+          <button class="tool" data-fn="levels" aria-haspopup="menu" title="Spot levels — click them in, or read the levels written on the drawing; edit, delete, unit (earthworks)"><svg class="ic"><use href="#i-level"/></svg><span class="tl">Spot levels</span></button>
+          <button class="tool" data-fn="cutfill" title="Cut / fill — excavation and filling from the spot levels over an outline, to a formation level (earthworks)"><svg class="ic"><use href="#i-cutfill"/></svg><span class="tl">Cut / fill</span></button>
+        </div><div class="rgl">Site</div></div>
+        <div class="rg" data-g="4"><div class="rgb">
+          <button class="tool" data-tool="measure" title="Distance — measure without saving: lengths, the run total and the angle at each corner; nothing goes on the sheet (M)"><svg class="ic"><use href="#i-measure"/></svg><span class="tl">Distance</span> <kbd>M</kbd></button>
           <button class="tool" data-tool="angle" title="Angle — not saved: click a point on one arm, the corner, then a point on the other arm (Shift+M)"><svg class="ic"><use href="#i-angle"/></svg><span class="tl">Angle</span></button>
           <button class="tool" data-tool="radius" title="Radius — not saved: click the centre, then a point on the edge — radius, diameter and circumference"><svg class="ic"><use href="#i-radius"/></svg><span class="tl">Radius</span></button>
-          <button class="tool" data-tool="cal" title="Set scale from a known length (K)"><svg class="ic"><use href="#i-cal"/></svg><span class="tl">Scale</span> <kbd>K</kbd></button>
+        </div><div class="rgl">Ruler</div></div>
+      </div>
+      <div class="rpanel" data-rp="auto" hidden>
+        <div class="rg" data-g="run"><div class="rgb">
+          <button class="tool" data-fn="fulltakeoff" title="Full takeoff (free, no API key): rooms, walls, doors / windows and finishes in one run — this page, every page of the PDF or the whole project; one Ctrl+Z takes it back"><svg class="ic"><use href="#i-bolt"/></svg><span class="tl">Full takeoff</span></button>
+          <button class="tool" data-fn="rooms" title="Rooms (free, instant): every room named on this page traced and checked against its written size"><svg class="ic"><use href="#i-roomsag"/></svg><span class="tl">Rooms</span></button>
+          <button class="tool" data-fn="tracefloor" title="Trace floor — the whole floor: every room, washroom, corridor, threshold and wall run from the drawing's wall layers (a CAD PDF, or the AutoCAD plan on screen)"><svg class="ic"><use href="#i-trace"/></svg><span class="tl">Trace floor</span></button>
+          <button class="tool" data-fn="apartment" title="Apartment (free): every room of one apartment by its number, e.g. 107, with the apartment total"><svg class="ic"><use href="#i-apartment"/></svg><span class="tl">Apartment</span></button>
+        </div><div class="rgl">Run</div></div>
+        <div class="rg" data-g="struct"><div class="rgb">
+          <button class="tool" data-fn="walls" title="Walls (free, instant): walls found from their two parallel face lines and marked on the centre line"><svg class="ic"><use href="#i-walls"/></svg><span class="tl">Walls</span></button>
+          <button class="tool" data-fn="beams" title="Beams (free, instant): every beam's centre line from its two edge lines — face to face of columns, walls and beams, one line a span, by width, with its beam mark"><svg class="ic"><use href="#i-beam"/></svg><span class="tl">Beams</span></button>
+          <button class="tool" data-fn="slabs" title="Slabs (free, instant): every slab's outline on the outer face of its beams, columns and walls, with its duct boxes, lift shafts, stair openings and voids deducted"><svg class="ic"><use href="#i-slab"/></svg><span class="tl">Slabs</span></button>
+          <button class="tool" data-fn="blocks" title="Block masonry (free, instant): every 4&quot; and 8&quot; wall by block, with door, window and beam deductions and the number of blocks"><svg class="ic"><use href="#i-blockwall"/></svg><span class="tl">Block masonry</span></button>
+        </div><div class="rgl">Structure</div></div>
+        <div class="rg" data-g="open"><div class="rgb">
+          <button class="tool" data-fn="doorswin" title="Doors / windows (free): every door, window and ventilator tag on this page, this PDF or the whole project — schedule tables read for sizes and checked against the count"><svg class="ic"><use href="#i-doortag"/></svg><span class="tl">Doors / windows</span></button>
+          <button class="tool" data-fn="finishes" title="Finishes (free): each room's wall plaster / paint as Nos × L × H with every door and window its own deduction row, skirting less doors, ceiling"><svg class="ic"><use href="#i-roller"/></svg><span class="tl">Finishes</span></button>
+          <button class="tool" data-fn="namerooms" title="Name rooms by contents (this page): Bath, Kitchen, Stair, Lift / Shaft, Balcony, Store — from the fittings and lines in each outline"><svg class="ic"><use href="#i-nameroom"/></svg><span class="tl">Name rooms</span></button>
+        </div><div class="rgl">Openings &amp; finishes</div></div>
+        <div class="rg" data-g="team"><div class="rgb">
+          <button class="tool" data-fn="learnapply" title="Apply skills — the learned skills: what your team takes off with each room, put on the rooms of this page"><svg class="ic"><use href="#i-skillapply"/></svg><span class="tl">Apply skills</span></button>
+          <button class="tool" data-fn="learned" title="Learned skills — how your team takes off, learned from your own takeoffs: see, edit, share"><svg class="ic"><use href="#i-skills"/></svg><span class="tl">Learned skills</span></button>
+        </div><div class="rgl">Team method</div></div>
+        <div class="rg" data-g="read"><div class="rgb">
+          <button class="tool" data-fn="ocr" title="Read the drawing (OCR) — the words and lines of a scan or a photo, on this page or the pages you pick"><svg class="ic"><use href="#i-ocr"/></svg><span class="tl">Read (OCR)</span></button>
+          <button class="tool" data-fn="scanlines" title="Scan lines — show / hide the lines read from a scan on this page (after Read the drawing)"><svg class="ic"><use href="#i-scanlines"/></svg><span class="tl">Scan lines</span></button>
+          <button class="tool" data-fn="details" title="Drawing details — this page's rooms, sizes, tags and levels read from its text, with tasks to do"><svg class="ic"><use href="#i-details"/></svg><span class="tl">Drawing details</span></button>
+        </div><div class="rgl">Read</div></div>
+        <div class="rg" data-g="check"><div class="rgb">
+          <button class="tool" data-fn="checktakeoff" title="Check takeoff (free): rooms not measured, areas measured twice, double counts, tags not counted, counts against the schedule — each with Show / Fix"><svg class="ic"><use href="#i-inspect"/></svg><span class="tl">Check takeoff</span></button>
         </div><div class="rgl">Check</div></div>
-        <div class="rg"><div class="rgb">
-          <button class="tool" data-fn="floors" title="Floors on this page — one sheet with several floor plans split by floor: finds the plans and names each from its title (Ground floor, 1st floor …); the By page tree, the bill and Excel then give each floor its own quantities; a typical floor measured once can repeat × N (its × box here, or its ⋯ menu → Repeats ×N…)"><svg class="ic"><use href="#i-floors"/></svg><span class="tl">Floors</span></button>
-          <button class="tool" data-tool="floorbox" title="Floor box — click two opposite corners round one floor plan, then name the floor: the measurements inside it are in that floor"><svg class="ic"><use href="#i-floorbox"/></svg><span class="tl">Floor box</span></button>
-        </div><div class="rgl">Floors</div></div>
+        <div class="rg" data-g="ask"><div class="rgb">
+          <button class="tool" data-fn="askagent" title="Takeoff agent — ask it in words to read the drawing and measure (e.g. measure every bedroom); opens its panel"><svg class="ic"><use href="#i-agent"/></svg><span class="tl">Takeoff agent</span></button>
+        </div><div class="rgl">Ask</div></div>
       </div>
       <div class="rpanel" data-rp="modify" hidden>
         <div class="rg"><div class="rgb">
@@ -1325,93 +1694,88 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
       <div class="rpanel" data-rp="markup" hidden>
         <div class="rg"><div class="rgb">
           <button class="tool" data-tool="note" title="Note — a text markup on the drawing (N)"><svg class="ic"><use href="#i-note"/></svg><span class="tl">Note</span></button>
+          <button class="tool" data-tool="mk_text" title="Text box — click to place it, or drag its width, then type (T)"><svg class="ic"><use href="#i-textbox"/></svg><span class="tl">Text box</span></button>
+          <button class="tool" data-tool="mk_callout" title="Callout — click the point it points at, then where the text goes (Q)"><svg class="ic"><use href="#i-callout"/></svg><span class="tl">Callout</span></button>
           <button class="tool" data-tool="cloud" title="Revision cloud (U)"><svg class="ic"><use href="#i-cloud"/></svg><span class="tl">Cloud</span></button>
           <button class="tool" data-tool="arrow" title="Arrow with comment"><svg class="ic"><use href="#i-arrow"/></svg><span class="tl">Arrow</span></button>
           <button class="tool" data-tool="dimension" title="Dimension — Bluebeam-style dimension with extension lines, arrows, text size and colour"><svg class="ic"><use href="#i-dim"/></svg><span class="tl">Dimension</span></button>
           <button class="tool" data-tool="hilite" title="Highlight an area"><svg class="ic"><use href="#i-hilite"/></svg><span class="tl">Highlight</span></button>
         </div><div class="rgl">Annotate</div></div>
+        <div class="rg" data-g="insert"><div class="rgb">
+          <button class="tool" data-fn="sheetlinks" title="Sheet links — every sheet no. written on the drawings (a callout's 3/A-301, SEE A-501, a drawing list) made a hyperlink to its sheet: a box round it, listed in Markups, a real link in the exported PDF (the sheet nos. come from Sheet info)"><svg class="ic"><use href="#i-link"/></svg><span class="tl">Sheet links</span></button>
+          <button class="tool" data-tool="mk_stamp" title="Stamp — click to place it (drag to size it); its second line takes your name and the date (X)"><svg class="ic"><use href="#i-stamp"/></svg><span class="tl">Stamp</span></button>
+          <button class="tool" data-tool="mk_image" title="Image — click to place a picture (drag to size it) (I)"><svg class="ic"><use href="#i-image"/></svg><span class="tl">Image</span></button>
+          <button class="tool" data-tool="mk_link" title="Hyperlink — drag a box over what should open a web page or another sheet"><svg class="ic"><use href="#i-hyperlink"/></svg><span class="tl">Hyperlink</span></button>
+          <button class="tool" data-tool="mk_attach" title="File attachment — click where its pin goes, then choose the file"><svg class="ic"><use href="#i-attach"/></svg><span class="tl">Attach file</span></button>
+        </div><div class="rgl">Insert</div></div>
         <div class="rg"><div class="rgb">
           <button class="tool" id="bMk" title="Markup tools (Bluebeam): text box, callout, line, polyline, polygon, rectangle, ellipse, pen, highlighter, stamps, image, hyperlink, file attachment, redaction"><svg class="ic"><use href="#i-markup"/></svg><span class="tl">Markup</span> <svg class="ic ch"><use href="#i-chev"/></svg></button>
-          <button class="tool" id="bMkList" title="Markups list (Alt+L): every markup in a table — filter, sort, statuses, replies, layers, CSV / XML / PDF summary"><svg class="ic"><use href="#i-comments"/></svg><span class="tl">List</span></button>
-        </div><div class="rgl">More</div></div>
+          <button class="tool" id="bMkList" title="Markups list (Alt+L): every markup in a table — filter, sort, statuses, replies, layers, CSV / XML / PDF summary"><svg class="ic"><use href="#i-comments"/></svg><span class="tl">Markups list</span></button>
+        </div><div class="rgl">Manage</div></div>
       </div>
       <div class="rpanel" data-rp="review" hidden>
-        <div class="rg"><div class="rgb">
+        <div class="rg" data-g="goto"><div class="rgb">
           <button class="tool" data-rv="prev" title="Go to the previous measurement not yet checked — on any page"><svg class="ic"><use href="#i-prev"/></svg><span class="tl">Prev unchecked</span></button>
           <button class="tool" data-rv="next" title="Go to the next measurement not yet checked — on any page"><svg class="ic"><use href="#i-next"/></svg><span class="tl">Next unchecked</span></button>
+        </div><div class="rgl">Go to</div></div>
+        <div class="rg" data-g="0"><div class="rgb">
           <button class="tool" data-rv="checksel" title="Mark the selected measurements as checked by you"><svg class="ic"><use href="#i-checksel"/></svg><span class="tl">Check selected</span></button>
           <button class="tool" data-rv="checkpage" title="Mark every measurement on this page as checked by you"><svg class="ic"><use href="#i-checkpage"/></svg><span class="tl">Check page</span></button>
           <button class="tool" data-rv="recheck" title="Mark the selected measurements as needing a recheck"><svg class="ic"><use href="#i-flag"/></svg><span class="tl">Recheck</span></button>
+        </div><div class="rgl">Mark</div></div>
+        <div class="rg" data-g="find"><div class="rgb">
           <button class="tool" data-rv="unmeasured" title="Show what is not measured yet: every space inside the walls that no area measurement covers, shaded red with its Sft — click one to Auto area it (vector pages)"><svg class="ic"><use href="#i-unmeasured"/></svg><span class="tl">Not measured</span></button>
-        </div><div class="rgl">Quality check</div></div>
-        <div class="rg"><div class="rgb">
-          <button class="tool" data-rv="validate" title="Check before export: errors and warnings (no scale, missing height / thickness / BOQ, zero quantity, crossing outlines)"><svg class="ic"><use href="#i-shield"/></svg><span class="tl">Check before export</span></button>
           <button class="tool" data-rv="overlap" title="Areas counted twice: areas of one condition (or two floor finishes) that overlap on a page — show and fix them"><svg class="ic"><use href="#i-overlap"/></svg><span class="tl">Overlaps</span></button>
-          <button class="tool" data-rv="compare" title="Overlay another revision in colour to see what changed"><svg class="ic"><use href="#i-compare"/></svg><span class="tl">Compare</span></button>
-          <button class="tool" data-fn="cadcmp" title="DWG compare — this AutoCAD drawing against another revision of it, object by object (as AutoCAD's DWG Compare): what was added, taken out or changed, clouded on the drawing, and what it does to each layer's lengths and areas and each block's count"><svg class="ic"><use href="#i-compare"/></svg><span class="tl">DWG compare</span></button>
-          <button class="tool" data-rv="typical" title="Copy this page's takeoff to other pages (typical floors)"><svg class="ic"><use href="#i-typical"/></svg><span class="tl">Typical</span></button>
-        </div><div class="rgl">Revision</div></div>
-        <div class="rg"><div class="rgb">
-          <button class="tool" data-fn="sheetlinks" title="Sheet links — every sheet no. written on the drawings (a callout's 3/A-301, SEE A-501, a drawing list) made a hyperlink to its sheet: a box round it, listed in Markups, a real link in the exported PDF (the sheet nos. come from Sheet info)"><svg class="ic"><use href="#i-link"/></svg><span class="tl">Sheet links</span></button>
-        </div><div class="rgl">Links</div></div>
+          <button class="tool" data-rv="validate" title="Check before export: errors and warnings (no scale, missing height / thickness / BOQ, zero quantity, crossing outlines)"><svg class="ic"><use href="#i-shield"/></svg><span class="tl">Check before export</span></button>
+        </div><div class="rgl">Find problems</div></div>
+        <div class="rg" data-g="1"><div class="rgb">
+          <button class="tool" data-rv="compare" title="Compare — overlay another revision in colour to see what changed"><svg class="ic"><use href="#i-compare"/></svg><span class="tl">Compare</span></button>
+          <button class="tool" data-fn="cadcmp" title="DWG compare — this AutoCAD drawing against another revision of it, object by object (as AutoCAD's DWG Compare): what was added, taken out or changed, clouded on the drawing, and what it does to each layer's lengths and areas and each block's count"><svg class="ic"><use href="#i-dwgcmp"/></svg><span class="tl">DWG compare</span></button>
+        </div><div class="rgl">Revisions</div></div>
       </div>
       <div class="rpanel" data-rp="costing" hidden>
         <div class="rg"><div class="rgb">
           <button class="tool" data-px="vSheet" title="Measurement sheet: Nos × L × W × H, decimal feet"><svg class="ic"><use href="#i-sheet"/></svg><span class="tl">Sheet</span></button>
           <button class="tool" data-px="vBill" title="Bill: quantities with rates, assemblies and totals"><svg class="ic"><use href="#i-bill"/></svg><span class="tl">Bill</span></button>
-          <button class="tool" data-fn="openings" title="Door and window marks with their sizes"><svg class="ic"><use href="#i-schedule"/></svg><span class="tl">Opening schedule</span></button>
+          <button class="tool" data-fn="openings" title="Opening schedule — door and window marks with their sizes"><svg class="ic"><use href="#i-schedule"/></svg><span class="tl">Opening schedule</span></button>
         </div><div class="rgl">Quantities</div></div>
         <div class="rg"><div class="rgb">
-          <button class="tool" data-fn="workbook" title="Workbook — the bill as an estimating workbook, as CostX, edited as in Excel: sections and headings, quantities live-linked to the takeoff (length, wall area, volume, area, count), rates from Rate Analysis or build-ups; select cells, rows or columns and move them (drag, Alt+arrows), resize, hide, freeze, fill, sort, find and replace, right-click menus; variables, markups, revisions and compare, check, Recover (deleted rows and sections, earlier versions), Excel"><svg class="ic"><use href="#i-sheet"/></svg><span class="tl">Workbook</span></button>
-          <button class="tool" data-fn="wbxls" title="The workbook in Excel — Summary and a sheet per section, live formulas, quantities and rate build-ups"><svg class="ic"><use href="#i-bill"/></svg><span class="tl">Workbook Excel</span></button>
+          <button class="tool" data-fn="workbook" title="Workbook — the bill as an estimating workbook, as CostX, edited as in Excel: sections and headings, quantities live-linked to the takeoff (length, wall area, volume, area, count), rates from Rate Analysis or build-ups; select cells, rows or columns and move them (drag, Alt+arrows), resize, hide, freeze, fill, sort, find and replace, right-click menus; variables, markups, revisions and compare, check, Recover (deleted rows and sections, earlier versions), Excel"><svg class="ic"><use href="#i-workbook"/></svg><span class="tl">Workbook</span></button>
+          <button class="tool" data-fn="wbxls" title="Workbook Excel — the workbook as an Excel file: Summary and a sheet per section, live formulas, quantities and rate build-ups"><svg class="ic"><use href="#i-workbook"/><use href="#i-xls"/></svg><span class="tl">Workbook Excel</span></button>
           <button class="tool" data-fn="boq" title="BOQ (house format) — the office's own BOQ: standard items in the office wording and numbering (BOQ No. 1 Grey Structure, BOQ No. 2 Finishing), each linked to the takeoff conditions that measure it or to your own calculation rows (typed, pasted from Excel, or the AutoCAD routines' CSV), floor by floor with typical floors × N, reinforcement from the concrete by kg per cft"><svg class="ic"><use href="#i-schedule"/></svg><span class="tl">BOQ (house format)</span></button>
           <button class="tool" data-fn="boqxls" title="BOQ Excel in the house format — Main BOQ (floor rows i- ii- …), Measurement sheet with one block per BOQ item floor-wise, BOQ Summary, Parameters &amp; Notes; every Main BOQ quantity linked to its Measurement cell"><svg class="ic"><use href="#i-bill"/></svg><span class="tl">BOQ Excel</span></button>
         </div><div class="rgl">Estimate</div></div>
         <div class="rg"><div class="rgb">
-          <button class="tool" data-fn="revcost" title="Old revision against new: quantity and cost variance"><svg class="ic"><use href="#i-variance"/></svg><span class="tl">Revision variance</span></button>
-          <button class="tool" data-rv="validate" title="Check before export: errors and warnings"><svg class="ic"><use href="#i-shield"/></svg><span class="tl">Check before export</span></button>
-        </div><div class="rgl">Check</div></div>
+          <button class="tool" data-fn="revcost" title="Revision variance — old revision against new: quantity and cost variance"><svg class="ic"><use href="#i-variance"/></svg><span class="tl">Revision variance</span></button>
+        </div><div class="rgl">Variance</div></div>
         <div class="rg"><div class="rgb">
-          <button class="tool" data-px="bNewCond" title="New condition — then set its BOQ code, Rate Analysis code and assemblies in Edit"><svg class="ic"><use href="#i-plusc"/></svg><span class="tl">New condition</span></button>
-          <button class="tool" data-px="bDefaults" title="Defaults for new measurements and markups — colour, line weight, dimensions (Settings → Measurements)"><svg class="ic"><use href="#i-sliders"/></svg><span class="tl">Defaults</span></button>
-        </div><div class="rgl">Conditions</div></div>
+          <button class="tool" data-px="bDefaults" title="Style defaults — the colour, line weight and dimensions of new measurements and markups (Settings → Measurements)"><svg class="ic"><use href="#i-palette"/></svg><span class="tl">Style defaults</span></button>
+        </div><div class="rgl">Style</div></div>
       </div>
       <div class="rpanel" data-rp="material" hidden>
         <div class="rg"><div class="rgb">
           <button class="tool" data-fn="matview" title="Material sheet — the right panel's Material view: every material of the takeoff (cement, sand, crush, bricks, blocks, tiles, adhesive, grout, putty, primer, paint) with its quantity"><svg class="ic"><use href="#i-bricks"/></svg><span class="tl">Material sheet</span></button>
-          <button class="tool" data-fn="mattot" title="Totals and cost — the whole takeoff's materials priced from the Cost Control rate library, each rate with its source and date"><svg class="ic"><use href="#i-bill"/></svg><span class="tl">Totals &amp; cost</span></button>
+          <button class="tool" data-fn="mattot" title="Totals and cost — the whole takeoff's materials priced from the Cost Control rate library, each rate with its source and date"><svg class="ic"><use href="#i-totals"/></svg><span class="tl">Totals &amp; cost</span></button>
         </div><div class="rgl">Materials</div></div>
         <div class="rg"><div class="rgb">
-          <button class="tool" data-fn="matkind" title="Materials by type of work — brick masonry, block masonry, plaster, screed, concrete, tiles, paint — each with its conditions and its total"><svg class="ic"><use href="#i-layers"/></svg><span class="tl">By type</span></button>
-          <button class="tool" data-fn="matfloor" title="Materials by floor — each building / floor with its conditions and their materials, and its total"><svg class="ic"><use href="#i-floors"/></svg><span class="tl">By floor</span></button>
-          <button class="tool" data-fn="matpage" title="Materials by drawing page — each page uploaded, in order"><svg class="ic"><use href="#i-sheet"/></svg><span class="tl">By page</span></button>
+          <button class="tool" data-fn="matkind" title="Materials by type of work — brick masonry, block masonry, plaster, screed, concrete, tiles, paint — each with its conditions and its total"><svg class="ic"><use href="#i-bytype"/></svg><span class="tl">By type</span></button>
+          <button class="tool" data-fn="matfloor" title="Materials by floor — each building / floor with its conditions and their materials, and its total"><svg class="ic"><use href="#i-byfloor"/></svg><span class="tl">By floor</span></button>
+          <button class="tool" data-fn="matpage" title="Materials by drawing page — each page uploaded, in order"><svg class="ic"><use href="#i-bypage"/></svg><span class="tl">By page</span></button>
           <button class="tool" data-fn="matitem" title="Materials of each measurement (markup) on its own — click one to go to it on the drawing"><svg class="ic"><use href="#i-listcheck"/></svg><span class="tl">By measurement</span></button>
           <button class="tool" data-fn="matcond" title="Materials by condition — each condition's net quantity, its basis and materials"><svg class="ic"><use href="#i-list"/></svg><span class="tl">By condition</span></button>
         </div><div class="rgl">Show by</div></div>
         <div class="rg"><div class="rgb">
           <button class="tool" data-fn="matset" title="Material setup — every condition's material, mix, wall / bed thickness, mortar joint, block / brick / tile size and waste in one table"><svg class="ic"><use href="#i-sliders"/></svg><span class="tl">Material setup</span></button>
-          <button class="tool" data-fn="matdef" title="Material defaults of this project — mortar joint (3/8&quot;) and wall thickness of brick and block, tile joint, waste and bed, paint coats"><svg class="ic"><use href="#i-cog"/></svg><span class="tl">Defaults</span></button>
+          <button class="tool" data-fn="matdef" title="Material defaults of this project — mortar joint (3/8&quot;) and wall thickness of brick and block, tile joint, waste and bed, paint coats"><svg class="ic"><use href="#i-trowel"/></svg><span class="tl">Material defaults</span></button>
           <button class="tool" data-fn="matsteel" title="Steel factors of this project — kg of reinforcement per cft of concrete by element (raft 3.0, columns 6.5, slab &amp; beams 4.5 …), read live by the RCC assemblies; reset to the owner&#39;s standard"><svg class="ic"><use href="#i-rebar"/></svg><span class="tl">Steel factors</span></button>
         </div><div class="rgl">Set up</div></div>
         <div class="rg"><div class="rgb">
-          <button class="tool" data-fn="matxls" title="Materials workbook (Excel): Summary with cost, By type, By floor, By page, By measurement, By condition, and the Basis of every figure"><svg class="ic"><use href="#i-export"/></svg><span class="tl">Excel</span></button>
-        </div><div class="rgl">Export</div></div>
-      </div>
-      <div class="rpanel" data-rp="export" hidden>
-        <div class="rg"><div class="rgb">
-          <button class="tool" data-px="bExport" title="Export: Excel, CSV, marked-up pages as PDF / PNG / JPEG, report, project"><svg class="ic"><use href="#i-export"/></svg><span class="tl">Export…</span></button>
-          <button class="tool" data-px="bSaveProj" title="Save the current project now (Ctrl+S)"><svg class="ic"><use href="#i-save"/></svg><span class="tl">Save</span></button>
-          <button class="tool" data-fn="boqxls" title="BOQ Excel in the house format — Main BOQ, Measurement sheet (one block per item, floor-wise), BOQ Summary, Parameters &amp; Notes"><svg class="ic"><use href="#i-bill"/></svg><span class="tl">BOQ Excel</span></button>
+          <button class="tool" data-fn="matxls" title="Materials workbook (Excel): Summary with cost, By type, By floor, By page, By measurement, By condition, and the Basis of every figure"><svg class="ic"><use href="#i-bricks"/><use href="#i-xls"/></svg><span class="tl">Excel</span></button>
         </div><div class="rgl">Output</div></div>
-        <div class="rg"><div class="rgb">
-          <button class="tool" data-px="bAdd" title="Add PDFs or AutoCAD drawings"><svg class="ic"><use href="#i-addfile"/></svg><span class="tl">Add PDF / DWG</span></button>
-          <button class="tool" data-px="bAddM" title="Import: choose pages, a folder of PDFs, photos / scans, sheet info, OCR"><svg class="ic"><use href="#i-import"/></svg><span class="tl">Import…</span></button>
-          <button class="tool" data-px="bProjects" title="All projects"><svg class="ic"><use href="#i-folder"/></svg><span class="tl">Projects</span></button>
-        </div><div class="rgl">Project</div></div>
       </div>
       <div class="rpanel" data-rp="mine">
         <div class="rg"><div class="rgb" id="mineBox"></div><div class="rgl">My tools</div></div>
-        <div class="rg" id="mineHint"><span class="small" style="padding:14px 6px;color:var(--muted)">Nothing here yet — <a href="#" class="mhl" id="bMineStart" role="button" title="Fill My tools with the usual tools — Length, Rect, Auto area, Count, Find similar, Measure, Scale, cut-outs, the Modify tools, Dimension, Arrow, Opening schedule, Add PDF / DWG and the view switches; change them any time">add the usual takeoff tools</a> in one click, <b>drag any tool from the ribbon onto this tab</b>, or <b>Customize</b> (top right of the ribbon) &rarr; <b>My tools</b>. New here? Start with <a href="#" class="mhl" id="bMineQuick" role="button" title="Quick items — ready QS conditions in one click">Quick items</a>.</span></div>
+        <div class="rg" id="mineHint"><span class="small" style="padding:14px 6px;color:var(--muted)">Nothing here yet — <a href="#" class="mhl" id="bMineStart" role="button" title="Fill My tools with the usual tools — Length, Rect, Auto area, Count, Find similar, Distance, Scale, cut-outs, the Modify tools, Dimension, Arrow, Opening schedule, Add PDF / DWG and the view switches; change them any time">add the usual takeoff tools</a> in one click, <b>drag any tool from the ribbon onto this tab</b>, or <b>Customize</b> (top right of the ribbon) &rarr; <b>My tools</b>. New here? Start with <a href="#" class="mhl" id="bMineQuick" role="button" title="Quick items — ready QS conditions in one click">Quick items</a>.</span></div>
       </div>
       <div class="rpanel" data-rp="view" hidden>
         <div class="rg"><div class="rgb">
@@ -1421,21 +1785,22 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
           <button class="tool" data-px="bFull" title="Full screen — Esc to leave"><svg class="ic"><use href="#i-fullscreen"/></svg><span class="tl">Full screen</span></button>
         </div><div class="rgl">Zoom</div></div>
         <div class="rg"><div class="rgb">
-          <button class="tool" data-px="bHideMk" title="Show / hide all markups and measurements"><svg class="ic"><use href="#i-eye"/></svg><span class="tl">Markups</span></button>
-          <button class="tool on" id="rbDimHide" title="Hide all dimensions (Dimension markups and the drawing's dimension layers); click again to show"><svg class="ic"><use href="#i-dim"/></svg><span class="tl">Dimensions</span></button>
-          <button class="tool" data-px="bLbl" title="Show / hide measurement labels (L)"><svg class="ic"><use href="#i-tag"/></svg><span class="tl">Labels</span></button>
+          <button class="tool vis" data-px="bHideMk" title="Show / hide all markups and measurements"><svg class="ic"><use class="von" href="#i-eye"/><use class="voff" href="#i-eyeoff"/></svg><span class="tl">Markups</span></button>
+          <button class="tool vis on" id="rbDimHide" title="Hide all dimensions (Dimension markups and the drawing's dimension layers); click again to show"><svg class="ic"><use href="#i-dims"/><use class="voff" href="#i-slash"/></svg><span class="tl">Dimensions</span></button>
+          <button class="tool vis" data-px="bLbl" title="Show / hide measurement labels (L)"><svg class="ic"><use href="#i-tag"/><use class="voff" href="#i-slash"/></svg><span class="tl">Labels</span></button>
           <button class="tool tsm" id="rbLblMenu" title="Label options: what labels show (full, name + qty, qty only, name only), cut-out labels, sizes A+ / A− ( [ ] — Shift for cut-outs), follow the zoom, no overlap. Drag a label to move it."><svg class="ic"><use href="#i-cog"/></svg></button>
-          <button class="tool" id="rbLblDed" title="Cut-out labels: show / hide the labels of cut-outs and deductions — their quantity stays on the sheet (⚙: what they show)"><svg class="ic"><use href="#i-tagminus"/></svg><span class="tl">Cut-outs</span></button>
+          <button class="tool vis" id="rbLblDed" title="Cut-out labels: show / hide the labels of cut-outs and deductions — their quantity stays on the sheet (⚙: what they show)"><svg class="ic"><use href="#i-tagminus"/><use class="voff" href="#i-slash"/></svg><span class="tl">Cut-outs</span></button>
           <button class="tool" data-px="bLegend" title="Embedded editable takeoff legend"><svg class="ic"><use href="#i-legend"/></svg><span class="tl">Legend</span></button>
           <button class="tool" data-px="bMini" title="Minimap"><svg class="ic"><use href="#i-minimap"/></svg><span class="tl">Minimap</span></button>
         </div><div class="rgl">Takeoff display</div></div>
         <div class="rg"><div class="rgb">
           <button class="tool" data-px="bDim" title="Dimmer — fade the drawing so the takeoff stands out"><svg class="ic"><use href="#i-sun"/></svg><span class="tl">Dimmer</span></button>
-          <span class="rtdim" title="Dimming %"><input type="range" id="ribDimPct" min="0" max="90" step="5" value="50" aria-label="Dimming %"><span id="ribDimLbl">0%</span></span>
+          <span class="rtdim" title="Dimming %"><input type="range" id="ribDimPct" min="0" max="90" step="5" value="0" aria-label="Dimming %"><span id="ribDimLbl">0%</span></span>
           <button class="tool" data-px="bBg_auto" title="Background: Auto — black for AutoCAD drawings, white for PDFs"><svg class="ic"><use href="#i-bgauto"/></svg><span class="tl">BG auto</span></button>
           <button class="tool" data-px="bBg_black" title="Background: Black, as AutoCAD's model space"><svg class="ic"><use href="#i-bgblack"/></svg><span class="tl">BG black</span></button>
           <button class="tool" data-px="bBg_white" title="Background: White paper"><svg class="ic"><use href="#i-bgwhite"/></svg><span class="tl">BG white</span></button>
           <button class="tool" data-px="bBoost" title="Faint lines — make thin, faint lines dark and readable when zoomed out (the picture only)"><svg class="ic"><use href="#i-faint"/></svg><span class="tl">Faint lines</span></button>
+          <button class="tool" data-px="bLw" title="Line weights — the drawing's line weights on, or every line drawn thin"><svg class="ic"><use href="#i-lw"/></svg><span class="tl">Line weights</span></button>
           <button class="tool" data-px="bMono" title="Monochrome — every line in one ink"><svg class="ic"><use href="#i-contrast"/></svg><span class="tl">Monochrome</span></button>
           <button class="tool" data-px="bPdfBw" title="PDF-style black and white — white working area with all CAD lines black"><svg class="ic"><use href="#i-pagebw"/></svg><span class="tl">PDF B/W</span></button>
           <button class="tool" data-px="bLayers" title="The PDF's own CAD layers"><svg class="ic"><use href="#i-layers"/></svg><span class="tl">PDF layers</span></button>
@@ -1452,7 +1817,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 <div class="app" id="app">
   <aside class="panel">
     <div class="rz" id="rzL" title="Drag to resize"></div>
-    <div class="ph"><span class="seg"><button class="btn sm on" id="tCond">Conditions</button><button class="btn sm" id="tPages" title="Every sheet in the project: search by number or title, filter, tick, edit sheet info, run OCR, and open a page">Pages</button><button class="btn sm" id="tLay">Layers</button></span><span style="flex:1"></span><button class="btn sm pri" id="bNewCond">+ New</button><button class="hidebtn" id="bCols" title="Custom columns — your own figures per condition by formula (Tiles = Q / 4 * 1.05)"><i>f</i>x</button><button class="hidebtn" id="bPanL" title="Left panel settings: tabs, sections, width, layouts">&#9881;</button><button class="hidebtn" id="hideL" title="Hide this panel">&#10216;</button></div>
+    <div class="ph"><span class="seg"><button class="btn sm on" id="tCond">Conditions</button><button class="btn sm" id="tPages" title="Every sheet in the project: search by number or title, filter, tick, edit sheet info, run OCR, and open a page">Pages</button><button class="btn sm" id="tLay">Layers</button></span><span style="flex:1"></span><button class="btn sm pri" id="bNewCond" title="New condition" aria-label="New condition">+<span class="nl"> New</span></button><button class="hidebtn" id="bCols" title="Custom columns — your own figures per condition by formula (Tiles = Q / 4 * 1.05)"><i>f</i>x</button><button class="hidebtn" id="bPanL" title="Left panel settings: tabs, sections, width, layouts">&#9881;</button><button class="hidebtn" id="hideL" title="Hide this panel">&#10216;</button></div>
     <div class="cfil" id="condFilter"><input type="search" id="condQ" placeholder="Filter conditions" aria-label="Filter conditions"><div class="ctypes" id="condTypes"></div></div>
     <div class="pb" id="condList"></div>
     <div class="pb" id="layerList" style="display:none"></div>
@@ -1462,7 +1827,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
       <div class="props" id="props"></div><div class="propsEmpty">Click a measurement on the drawing or on the sheet to see and edit its details here. Select a condition to see its settings.</div></div>
     <details class="keys"><summary>Keyboard shortcuts</summary><div class="kg">
       <span><kbd>A</kbd> draw</span><span><kbd>R</kbd> rectangle</span><span><kbd>W</kbd> auto area</span><span><kbd>C</kbd> count</span><span><kbd>E</kbd> circle</span><span><kbd>N</kbd> note</span><span><kbd>D</kbd> cut-out (polyline)</span><span><kbd>[</kbd> <kbd>]</kbd> label size (<kbd>Shift</kbd>: cut-outs)</span><span><kbd>Shift</kbd>+<kbd>D</kbd> cut-out (rectangle)</span><span><kbd>O</kbd> opening</span>
-      <span><kbd>M</kbd> measure</span><span><kbd>K</kbd> set scale</span><span><kbd>V</kbd> select</span><span><kbd>B</kbd> break</span><span><kbd>Shift</kbd>+<kbd>O</kbd> lasso</span><span><kbd>Z</kbd> zoom box</span>
+      <span><kbd>M</kbd> distance</span><span><kbd>K</kbd> set scale</span><span><kbd>V</kbd> select</span><span><kbd>B</kbd> break</span><span><kbd>Shift</kbd>+<kbd>O</kbd> lasso</span><span><kbd>Z</kbd> zoom box</span>
       <span><kbd>Ctrl</kbd>+<kbd>Z</kbd>/<kbd>Y</kbd> undo point</span><span><kbd>A</kbd> arc (drawing)</span><span><kbd>Ctrl</kbd>+click no snap</span><span><kbd>Shift</kbd> 0° / 90°</span>
       <span><kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd></span><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> in place</span><span><kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate</span><span><kbd>Ctrl</kbd>+drag copy</span>
       <span>dbl-click side +point</span><span>dbl-click point −point</span><span>right-click menu</span><span><kbd>Tab</kbd> next under cursor</span>
@@ -1471,8 +1836,8 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
   </aside>
 
   <section class="stagewrap">
-    <button class="openp" id="openL" style="display:none" title="Show the conditions panel">&#10217;</button>
-    <button class="openp" id="openR" style="display:none" title="Show the measurement sheet">&#10216;</button>
+    <button class="openp" id="openL" style="display:none" title="Show the conditions panel" aria-label="Show the conditions panel">&#10217;</button>
+    <button class="openp" id="openR" style="display:none" title="Show the measurement sheet" aria-label="Show the measurement sheet">&#10216;</button>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
       <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.8L10.5 19z"/></symbol>
       <symbol id="i-cadsel" viewBox="0 0 24 24"><path d="M3 3h7M3 3v7M21 21h-7M21 21v-7M10 9l9 5-4 1-2 4z"/></symbol>
@@ -1484,7 +1849,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
       <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 11l5-5M4 16l10-10M9 18L20 7M15 18l5-5" opacity=".45"/></symbol>
       <symbol id="i-auto" viewBox="0 0 24 24"><path d="M12 3l2 5.5L19.5 10 14 12l-2 5.5L10 12 4.5 10 10 8.5z"/><path d="M19 16v4M17 18h4"/></symbol>
       <symbol id="i-fence" viewBox="0 0 24 24"><path d="M5 4v16M12 4v16M19 4v16M3 9h18M3 15h18"/></symbol>
-      <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></symbol>
+      <symbol id="i-cog" viewBox="0 0 24 24"><path d="M19.02 10.38L21.51 10.66L21.51 13.34L19.02 13.62A7.2 7.2 0 0 1 18.11 15.82L19.67 17.78L17.78 19.67L15.82 18.11A7.2 7.2 0 0 1 13.62 19.02L13.34 21.51L10.66 21.51L10.38 19.02A7.2 7.2 0 0 1 8.18 18.11L6.22 19.67L4.33 17.78L5.89 15.82A7.2 7.2 0 0 1 4.98 13.62L2.49 13.34L2.49 10.66L4.98 10.38A7.2 7.2 0 0 1 5.89 8.18L4.33 6.22L6.22 4.33L8.18 5.89A7.2 7.2 0 0 1 10.38 4.98L10.66 2.49L13.34 2.49L13.62 4.98A7.2 7.2 0 0 1 15.82 5.89L17.78 4.33L19.67 6.22L18.11 8.18A7.2 7.2 0 0 1 19.02 10.38Z"/><circle cx="12" cy="12" r="3"/></symbol>
       <symbol id="i-polygon" viewBox="0 0 24 24"><path d="M7.5 4.2h9l4.5 7.8-4.5 7.8h-9L3 12z"/><circle cx="12" cy="12" r="1" fill="currentColor"/></symbol>
       <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1" fill="currentColor"/><path d="M12 12l5.6-5.6"/></symbol>
       <symbol id="i-count" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0113 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.2"/></symbol>
@@ -1526,7 +1891,7 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
       <symbol id="i-rotany" viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.6-5.9M20 3v6h-6"/><path d="M12 12l5-3"/></symbol>
       <symbol id="i-xh" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20"/></symbol>
       <symbol id="i-offset" viewBox="0 0 24 24"><path d="M3 17L17 3M7 21L21 7"/></symbol>
-      <symbol id="i-join" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></symbol>
+      <symbol id="i-join" viewBox="0 0 24 24"><path d="M3 18.5h6.5L12 12"/><path d="M21 5.5h-6.5L12 12"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M3 16v5M21 3v5" opacity=".5"/></symbol>
       <symbol id="i-merge" viewBox="0 0 24 24"><path d="M3 5h7v14H3zM14 5h7v14h-7z"/><path d="M10 12h4M12 10l2 2-2 2"/></symbol>
       <symbol id="i-unmerge" viewBox="0 0 24 24"><path d="M2 5h6v14H2zM16 5h6v14h-6z"/><path d="M12 4v16" stroke-dasharray="2 2"/><path d="M10.5 10L8.5 12l2 2M13.5 10l2 2-2 2"/></symbol>
       <symbol id="i-explode" viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/></symbol>
@@ -1599,38 +1964,94 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
       <symbol id="i-rebar" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/><path d="M5.5 6l1.5 4M9.5 6l1.5 4M13.5 6l1.5 4M17.5 6l1.5 4M5.5 14l1.5 4M9.5 14l1.5 4M13.5 14l1.5 4M17.5 14l1.5 4" stroke-width="1.2"/></symbol>
       <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 3.5h3.2l1.6 4.2-2.1 1.3a11 11 0 0 0 7.3 7.3l1.3-2.1 4.2 1.6V19a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 3.5 5.1 1.5 1.5 0 0 1 5 3.5z"/></symbol>
       <symbol id="i-keyboard2" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M9.3 10h.01M12.6 10h.01M15.9 10h.01M18.4 10h.01M7 14h10"/></symbol>
+      <symbol id="i-wand" viewBox="0 0 24 24"><path d="M3.5 20.5 13.5 10.5"/><path d="M13.5 10.5l2.6-2.6" stroke-width="3.2"/><path d="M18.5 2.5l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8zM9.5 3.5l.55 1.35 1.35.55-1.35.55-.55 1.35-.55-1.35-1.35-.55 1.35-.55zM19.5 12.5l.55 1.35 1.35.55-1.35.55-.55 1.35-.55-1.35-1.35-.55 1.35-.55z"/></symbol>
+      <symbol id="i-agent" viewBox="0 0 24 24"><path d="M4.5 4h15A1.5 1.5 0 0 1 21 5.5v10a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 3.5V17h-2A1.5 1.5 0 0 1 3 15.5v-10A1.5 1.5 0 0 1 4.5 4z"/><path d="M12 6.8l1.05 2.65 2.65 1.05-2.65 1.05L12 14.2l-1.05-2.65L8.3 10.5l2.65-1.05z"/></symbol>
+      <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M10.4 5.4c.5-.1 1-.2 1.6-.2 6.4 0 10 6.8 10 6.8a17.6 17.6 0 0 1-2.9 3.8M6.5 6.6C3.6 8.5 2 12 2 12s3.6 6.8 10 6.8c1.7 0 3.2-.5 4.5-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></symbol>
+      <symbol id="i-slash" viewBox="0 0 24 24"><path d="M3 3l18 18" stroke-width="2.4"/></symbol>
+      <symbol id="i-dims" viewBox="0 0 24 24"><path d="M3 4.5v6M21 4.5v6M3 7.5h18M6 6l-3 1.5L6 9M18 6l3 1.5L18 9"/><path d="M3 13.5v6M14 13.5v6M3 16.5h11" opacity=".6"/></symbol>
+      <symbol id="i-dwgcmp" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="15" rx="1.5"/><path d="M9 21h10.5a1.5 1.5 0 0 0 1.5-1.5V8"/><path d="M6.2 14 9 8.2 11.8 14z"/></symbol>
+      <symbol id="i-workbook" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/><path d="M17.5 11.5h-5l2.6 2.75-2.6 2.75h5"/></symbol>
+      <symbol id="i-xls" viewBox="0 0 24 24"><rect x="12" y="12" width="10.5" height="10.5" rx="2.2" fill="#1d6f42" stroke="#fff" stroke-width="1.3"/><path d="M14.9 14.9l4.7 4.7M19.6 14.9l-4.7 4.7" stroke="#fff" stroke-width="1.7"/></symbol>
+      <symbol id="i-totals" viewBox="0 0 24 24"><path d="M14.5 4H5l5.5 7L5 18h9.5"/><circle cx="18" cy="16.5" r="3.5"/><path d="M18 15v3"/></symbol>
+      <symbol id="i-bytype" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1"/><circle cx="17.25" cy="6.75" r="3.75"/><path d="M6.75 13.5 10.5 20.5H3z"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="3.75" opacity=".55"/></symbol>
+      <symbol id="i-byfloor" viewBox="0 0 24 24"><path d="M5 21V3.5h14V21M3 21h18M5 9h14M5 14.5h14"/><path d="M10.2 21v-3h3.6v3"/></symbol>
+      <symbol id="i-bypage" viewBox="0 0 24 24"><path d="M9 3h7l4 4v10.5a1.5 1.5 0 0 1-1.5 1.5H9a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 9 3z"/><path d="M16 3v4h4"/><path d="M4.5 7v12.5A1.5 1.5 0 0 0 6 21h9"/></symbol>
+      <symbol id="i-trowel" viewBox="0 0 24 24"><path d="M3 21l3.5-9.5 6 6z"/><path d="M9.5 14.5l4.5-4.5"/><path d="M14 10l1.2-1.2a1.4 1.4 0 0 1 2 0l2 2" stroke-width="2.6"/></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.7 1.7-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.3-9-7.3z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7.5" r="1.2" fill="currentColor"/></symbol>
+      <symbol id="i-newproj" viewBox="0 0 24 24"><path d="M3 7a1.5 1.5 0 0 1 1.5-1.5h4.3l2 2.2h8.7A1.5 1.5 0 0 1 21 9.2v8.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/><path d="M12 10.5v6M9 13.5h6"/></symbol>
+      <symbol id="i-backups" viewBox="0 0 24 24"><path d="M3.6 13a8.5 8.5 0 1 0 2.6-7.1"/><path d="M3.5 3.5V8H8"/><path d="M12 7.5V12l3 2"/></symbol>
+      <symbol id="i-recover" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M12 17v-6M9.5 13.5 12 11l2.5 2.5"/></symbol>
+      <symbol id="i-exportall" viewBox="0 0 24 24"><path d="M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15"/><path d="M8 13V3.5M5.5 6 8 3.5 10.5 6M16 13V3.5M13.5 6 16 3.5 18.5 6"/></symbol>
+      <symbol id="i-textbox" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5" stroke-dasharray="3 2.2"/><path d="M8 8.5h8M12 8.5v8"/></symbol>
+      <symbol id="i-callout" viewBox="0 0 24 24"><rect x="9" y="3" width="12" height="9" rx="1.5"/><path d="M12 7.5h6"/><path d="M11 12 4.5 19.5"/><circle cx="4" cy="20" r="1.4" fill="currentColor"/></symbol>
+      <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M9 3h6v3.5c0 1.6-1.5 2.2-1.5 4.5h-3c0-2.3-1.5-2.9-1.5-4.5z"/><path d="M4 14a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2H4z"/><path d="M5 20h14"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 15.5l-5-5L6.5 20"/></symbol>
+      <symbol id="i-hyperlink" viewBox="0 0 24 24"><path d="M14 3.5h6.5V10M20.5 3.5 12 12"/><path d="M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></symbol>
+      <symbol id="i-attach" viewBox="0 0 24 24"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.3-8.3a3.4 3.4 0 0 1 4.8 4.8l-8.3 8.3a1.7 1.7 0 0 1-2.4-2.4L15 7.1"/></symbol>
+      <symbol id="i-roomsag" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 11.5h8.5V21M11.5 3v4.5M14.5 13.5H21"/><path d="M5.5 7h3.5M14.5 8h4M14.5 17.5h4M5.5 15.5h3.5" stroke-width="2.2" opacity=".55"/></symbol>
+      <symbol id="i-trace" viewBox="0 0 24 24"><path d="M3.5 3.5h17v17h-17z" stroke-dasharray="3.2 2.2"/><path d="M3.5 12.5h7v8M10.5 3.5v5M14 12.5h6.5"/><circle cx="3.5" cy="3.5" r="1.6" fill="currentColor"/><circle cx="20.5" cy="20.5" r="1.6" fill="currentColor"/><circle cx="10.5" cy="12.5" r="1.6" fill="currentColor"/></symbol>
+      <symbol id="i-apartment" viewBox="0 0 24 24"><path d="M4.5 21V5.5L12 3l7.5 2.5V21"/><path d="M2.5 21h19"/><path d="M10 21v-5h4v5"/><path d="M8 8.5h2M14 8.5h2M8 12h2M14 12h2"/></symbol>
+      <symbol id="i-walls" viewBox="0 0 24 24"><path d="M3 7h18M3 17h18" stroke-width="2.2"/><path d="M3 12h3.5M9.5 12h5M17.5 12H21"/></symbol>
+      <symbol id="i-beam" viewBox="0 0 24 24"><path d="M5 4h14M5 20h14" stroke-width="2.6"/><path d="M12 5.5v13" stroke-width="2.2"/></symbol>
+      <symbol id="i-slab" viewBox="0 0 24 24"><path d="M2.5 13.5 8.5 8h13l-6 5.5z"/><path d="M2.5 13.5v3h13v-3M15.5 16.5l6-5.5V8"/><path d="M10.5 10h3.5l-1.6 1.5H8.9z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-blockwall" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 12h18M12 5v7M7.5 12v7M16.5 12v7"/></symbol>
+      <symbol id="i-nameroom" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1.5"/><ellipse cx="15.5" cy="15" rx="2.6" ry="3.3"/><path d="M13.5 9.5h4"/><path d="M6 7.5h4.5M6 10.5h3"/></symbol>
+      <symbol id="i-skills" viewBox="0 0 24 24"><path d="M2 9.5 12 5l10 4.5-10 4.5z"/><path d="M6 11.5V16c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5"/><path d="M21.5 10v5"/></symbol>
+      <symbol id="i-skillapply" viewBox="0 0 24 24"><path d="M2 8 9.5 4.5 17 8l-7.5 3.5z"/><path d="M5 9.5v3.3c0 1 2 2.2 4.5 2.2"/><path d="M14 14v7l5.8-3.5z" fill="currentColor"/></symbol>
+      <symbol id="i-ocr" viewBox="0 0 24 24"><path d="M3 8V4.5A1.5 1.5 0 0 1 4.5 3H8M16 3h3.5A1.5 1.5 0 0 1 21 4.5V8M21 16v3.5a1.5 1.5 0 0 1-1.5 1.5H16M8 21H4.5A1.5 1.5 0 0 1 3 19.5V16"/><path d="M8 8h8M12 8v8"/></symbol>
+      <symbol id="i-scanlines" viewBox="0 0 24 24"><path d="M3 8V4.5A1.5 1.5 0 0 1 4.5 3H8M16 3h3.5A1.5 1.5 0 0 1 21 4.5V8M21 16v3.5a1.5 1.5 0 0 1-1.5 1.5H16M8 21H4.5A1.5 1.5 0 0 1 3 19.5V16"/><path d="M7 16 17 8M7 11.5 11.5 8M12.5 16 17 12.5" stroke-dasharray="2.4 1.6"/></symbol>
+      <symbol id="i-details" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11.5v5.5" stroke-width="2.2"/><circle cx="12" cy="8.6" r="1.2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-inspect" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="M15.5 15.5 21 21"/><path d="M7.4 10.6l2.2 2.2 4-4.3"/></symbol>
+      <symbol id="i-uiminus" viewBox="0 0 24 24"><path d="M3.5 19 8 8.5h1L13.5 19M5.3 15h6.4"/><path d="M15.5 9.5h6"/></symbol>
+      <symbol id="i-uiplus" viewBox="0 0 24 24"><path d="M2 20 8 4.5h1.2L15.2 20M4.4 14.5h9.4"/><path d="M15.5 8.5h6M18.5 5.5v6"/></symbol>
+      <symbol id="i-custom" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6.5" rx="1.5"/><path d="M6.5 7.25h2.5M11 7.25h2.5"/><path d="M3 15h6M3 19h4.5"/><path d="M12.5 21l.8-3.3 5-5 2.5 2.5-5 5z"/></symbol>
+      <symbol id="i-lw" viewBox="0 0 24 24"><path d="M3.5 20.5 20.5 3.5" stroke-width="3.6"/><path d="M3.5 12.5l9-9" stroke-width="1.1"/><path d="M11.5 20.5l9-9" stroke-width="1.1"/></symbol>
+      <symbol id="i-rename" viewBox="0 0 24 24"><rect x="2.5" y="7" width="13.5" height="10" rx="1.5"/><path d="M19.5 4v16M17.5 4h4M17.5 20h4"/><path d="M5.5 12h6.5"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+      <symbol id="i-cmdpal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h5"/></symbol>
+      <symbol id="i-chest" viewBox="0 0 24 24"><path d="M3 10h18v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/><path d="M8.5 10V6.5A1.5 1.5 0 0 1 10 5h4a1.5 1.5 0 0 1 1.5 1.5V10"/><path d="M3 14.5h18M10.5 14.5v2h3v-2"/></symbol>
+      <symbol id="i-workspace" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8.5h18M8.5 8.5V20M15.5 8.5V20"/></symbol>
+      <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13.5 5.5 5h13l2.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/></symbol>
+      <symbol id="i-feedback" viewBox="0 0 24 24"><path d="M4.5 4h15A1.5 1.5 0 0 1 21 5.5v10a1.5 1.5 0 0 1-1.5 1.5H12l-5 4v-4H4.5A1.5 1.5 0 0 1 3 15.5v-10A1.5 1.5 0 0 1 4.5 4z"/><path d="M7.5 9h9M7.5 12.5h6"/></symbol>
+      <symbol id="i-modepdf" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><rect x="3" y="12" width="13" height="6.5" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.2c.9-3.7 3.8-5.9 7.2-5.9s6.3 2.2 7.2 5.9"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6h.01"/></symbol>
+      <symbol id="i-modecad" viewBox="0 0 24 24"><path d="M4 20V4.5L19.5 20z"/><path d="M8 16v-3.5l3.5 3.5z"/><path d="M4 8h2M4 12h2"/></symbol>
     </defs></svg>
     <div class="cbar" id="cbar">
       <div class="cgrp"><button class="btn sm" id="bPrev" title="Previous page (PgUp)">&lsaquo;</button>
         <select id="pageSel" aria-label="Page"></select>
         <button class="btn sm" id="bNext" title="Next page (PgDn)">&rsaquo;</button>
-        <button class="btn sm" id="bSheet" title="Sheet info: sheet no., title, revision, building and floor of this page">&#9432; Sheet</button></div>
+        <button class="btn sm cbi" id="bSheet" title="Sheet info: sheet no., title, revision, building and floor of this page" aria-label="Sheet info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span class="cbl">Sheet</span></button></div>
       <div class="cgrp"><button class="btn sm" id="bZo" title="Zoom out (-)">&minus;</button>
         <span id="zoomPct">—</span>
         <button class="btn sm" id="bZi" title="Zoom in (+)">+</button>
         <button class="btn sm" id="bFit" title="Fit page (F)">Fit</button>
         <button class="btn sm" id="bZw" title="Zoom window (Z) — drag a box round the part to see">&#11034;</button></div>
       <div class="cgrp">
-  <div class="vieww"><button class="btn sm" id="bView" title="View: fit width, dimmer, line weights, markups on / off, the PDF's layers, labels" aria-haspopup="true" aria-expanded="false">&#128065; View<span class="vdot" title="Something is switched off or dimmed"></span> &#9662;</button>
+  <div class="vieww"><button class="btn sm" id="bView" title="View: the same switches as the View tab, in the same order — fit width, full screen, markups, dimensions, labels, cut-outs, legend, minimap, dimmer, background, faint lines, line weights, monochrome, PDF B/W, the PDF's layers" aria-haspopup="true" aria-expanded="false" aria-label="View"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg><span class="cbl">View</span><span class="vdot" title="Something is switched off or dimmed"></span><svg class="ic ch" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <div id="viewPop" aria-label="View">
-      <button class="btn sm" id="bFitW" title="Fit the page width to the window (Shift+F)">&#8596; Fit width <kbd>Shift</kbd>+<kbd>F</kbd></button>
+      <span class="vh">Zoom</span>
+      <button class="btn sm vbt" id="bFitW" title="Fit the page width to the window (Shift+F)"><svg class="ic" aria-hidden="true"><use href="#i-fitwidth"/></svg>Fit width <kbd>Shift</kbd>+<kbd>F</kbd></button>
+      <button class="btn sm tg2 vbt" id="bFull" title="Full screen — Esc to leave"><svg class="ic" aria-hidden="true"><use href="#i-fullscreen"/></svg>Full screen</button>
+      <span class="vh">Takeoff display</span>
+      <button class="btn sm tg2 on vbt vis" id="bHideMk" title="Hide all markups (measurements and notes) to see the drawing"><svg class="ic" aria-hidden="true"><use class="von" href="#i-eye"/><use class="voff" href="#i-eyeoff"/></svg>Markups</button>
+      <button class="btn sm tg2 on vbt vis" type="button" data-vpx="rbDimHide" title="Dimensions — hide / show every dimension (the Dimension markups and the drawing's dimension layers)"><svg class="ic" aria-hidden="true"><use href="#i-dims"/><use class="voff" href="#i-slash"/></svg>Dimensions</button>
+      <span class="seg"><button class="btn sm tg2 vbt vis" id="bLbl" title="Show / hide measurement labels (L)"><svg class="ic" aria-hidden="true"><use href="#i-tag"/><use class="voff" href="#i-slash"/></svg>Labels <kbd>L</kbd></button><button class="btn sm" id="bLblSet" title="What the labels show: name, quantity, area, perimeter, length, L × W, segment lengths…" aria-label="Label settings"><svg class="ic ch" aria-hidden="true"><use href="#i-chev"/></svg></button></span>
+      <button class="btn sm tg2 on vbt vis" type="button" data-vpx="rbLblDed" title="Cut-out labels: show / hide the labels of cut-outs and deductions — their quantity stays on the sheet"><svg class="ic" aria-hidden="true"><use href="#i-tagminus"/><use class="voff" href="#i-slash"/></svg>Cut-outs</button>
+      <button class="btn sm tg2 vbt" id="bLegend" title="Add an embedded editable takeoff legend to the drawing"><svg class="ic" aria-hidden="true"><use href="#i-legend"/></svg>Legend</button>
+      <button class="btn sm tg2 vbt" id="bMini" title="Minimap — the whole page small, the part on screen framed; shows when you zoom in; click or drag it to move"><svg class="ic" aria-hidden="true"><use href="#i-minimap"/></svg>Minimap</button>
       <span class="vh">Drawing</span>
-      <span class="dimw"><button class="btn sm tg2" id="bDim" title="Dimmer — fade the drawing so the takeoff stands out">&#9728; Dimmer</button><input type="range" id="dimPct" min="0" max="90" step="5" value="50" title="Dimming %"><span id="dimLbl">0%</span></span>
-      <button class="btn sm tg2" id="bLw" title="Line weights are on — click to draw every line thin">&#9472; Line weights</button>
-      <button class="btn sm tg2 on" id="bBoost" title="Faint lines are enhanced when zoomed out (the picture only — never the PDF or a quantity) — click to show the page as drawn">&#9681; Faint lines</button>
-      <span class="vh">Background</span>
-      <span class="seg"><button class="btn sm tg2" id="bBg_auto" title="Black for AutoCAD drawings, as AutoCAD's model space; white for PDFs">Auto</button><button class="btn sm tg2" id="bBg_black" title="Black, as AutoCAD's model space — colour 7 white, colours as AutoCAD shows them">&#9632; Black</button><button class="btn sm tg2" id="bBg_white" title="White paper">&#9633; White</button></span>
-      <button class="btn sm tg2" id="bMono" title="Monochrome — every line in one ink">&#9680; Monochrome</button>
-      <button class="btn sm tg2" id="bPdfBw" title="PDF-style black and white — white working area with all CAD lines black">&#9633; PDF B/W</button>
-      <button class="btn sm" id="bLayers" title="The PDF's own CAD layers: switch them on / off to clean the drawing">&#128450; PDF layers…</button>
-      <span class="vh">Takeoff</span>
-      <button class="btn sm tg2 on" id="bHideMk" title="Hide all markups (measurements and notes) to see the drawing">&#128065; Markups</button>
-      <span class="seg"><button class="btn sm tg2" id="bLbl" title="Show / hide measurement labels (L)">&#127991; Labels <kbd>L</kbd></button><button class="btn sm" id="bLblSet" title="What the labels show: name, quantity, area, perimeter, length, L × W, segment lengths…">&#9662;</button></span>
-      <span class="vh">Navigation</span>
-      <button class="btn sm tg2" id="bLegend" title="Add an embedded editable takeoff legend to the drawing">&#9641; Legend</button><button class="btn sm tg2" id="bMini" title="Minimap — the whole page small, the part on screen framed; shows when you zoom in; click or drag it to move">&#9635; Minimap</button>
-      <button class="btn sm tg2" id="bFull" title="Full screen — Esc to leave">&#9974; Full screen</button>
+      <span class="dimw"><button class="btn sm tg2 vbt" id="bDim" title="Dimmer — fade the drawing so the takeoff stands out"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg>Dimmer</button><input type="range" id="dimPct" min="0" max="90" step="5" value="0" title="Dimming %"><span id="dimLbl">0%</span></span>
+      <span class="seg"><button class="btn sm tg2 vbt" id="bBg_auto" title="Black for AutoCAD drawings, as AutoCAD's model space; white for PDFs"><svg class="ic" aria-hidden="true"><use href="#i-bgauto"/></svg>BG auto</button><button class="btn sm tg2 vbt" id="bBg_black" title="Black, as AutoCAD's model space — colour 7 white, colours as AutoCAD shows them"><svg class="ic" aria-hidden="true"><use href="#i-bgblack"/></svg>BG black</button><button class="btn sm tg2 vbt" id="bBg_white" title="White paper"><svg class="ic" aria-hidden="true"><use href="#i-bgwhite"/></svg>BG white</button></span>
+      <button class="btn sm tg2 on vbt" id="bBoost" title="Faint lines are enhanced when zoomed out (the picture only — never the PDF or a quantity) — click to show the page as drawn"><svg class="ic" aria-hidden="true"><use href="#i-faint"/></svg>Faint lines</button>
+      <button class="btn sm tg2 vbt" id="bLw" title="Line weights are on — click to draw every line thin"><svg class="ic" aria-hidden="true"><use href="#i-lw"/></svg>Line weights</button>
+      <button class="btn sm tg2 vbt" id="bMono" title="Monochrome — every line in one ink"><svg class="ic" aria-hidden="true"><use href="#i-contrast"/></svg>Monochrome</button>
+      <button class="btn sm tg2 vbt" id="bPdfBw" title="PDF-style black and white — white working area with all CAD lines black"><svg class="ic" aria-hidden="true"><use href="#i-pagebw"/></svg>PDF B/W</button>
+      <button class="btn sm vbt" id="bLayers" title="The PDF's own CAD layers: switch them on / off to clean the drawing"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>PDF layers…</button>
     </div></div>
-  <div class="splitw"><button class="btn sm" id="bSplit" title="Split window (Ctrl+\): the drawing in two windows with their own zoom, or two projects side by side · F6 switches window" aria-haspopup="true" aria-expanded="false" aria-label="Split window">&#9707;&#9662;</button>
+  <div class="splitw"><button class="btn sm" id="bSplit" title="Split window (Ctrl+\): the drawing in two windows with their own zoom, or two projects side by side · F6 switches window" aria-haspopup="true" aria-expanded="false" aria-label="Split window"><svg class="ic" aria-hidden="true"><use href="#i-splitv"/></svg><svg class="ic ch" aria-hidden="true"><use href="#i-chev"/></svg></button>
     <div id="splitPop" aria-label="Split window">
       <span class="vh">Windows</span>
       <span class="seg"><button class="btn sm tg2" id="spV" title="Two windows side by side">&#9707; Side by side</button><button class="btn sm tg2" id="spH" title="Two windows one above the other">&#9708; Stacked</button></span>
@@ -1646,8 +2067,8 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
       <button class="btn sm dng" id="spClose" title="Back to one window — the one you are working in stays">Close split</button>
     </div></div></div>
       <div class="sp"></div>
-      <button class="btn sm" id="bCompare" title="Overlay another revision in colour to see what changed">&#9681; Compare</button>
-      <button class="btn sm" id="bTypical" title="Copy this page's takeoff to other pages (typical floors)">&#10697; Typical</button>
+      <button class="btn sm cbi" id="bCompare" title="Compare — overlay another revision in colour to see what changed" aria-label="Compare"><svg class="ic" aria-hidden="true"><use href="#i-compare"/></svg><span class="cbl">Compare</span></button>
+      <button class="btn sm cbi" id="bTypical" title="Typical — copy this page's takeoff to other pages (typical floors)" aria-label="Typical"><svg class="ic" aria-hidden="true"><use href="#i-typical"/></svg><span class="cbl">Typical</span></button>
       <span class="chip bad" id="scaleChip" title="Page scale — click to set or check"><i></i><span>Scale not set</span></span>
       <span class="chip" id="unitChip" title="Units of every figure — click to change: feet (ft, Sft, cft) ↔ metres (m, m², m³). Kept in feet underneath, so nothing changes but how it reads" style="display:none"><span>ft · Sft · cft</span></span>
     </div>
@@ -1666,20 +2087,32 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
     </div>
     </div></div>
     <div id="mkList" class="mkl" style="display:none" aria-label="Markups list"></div>
-    <div class="status" id="status"><span class="cmdwrap"><label for="cmdLine">Command:</label><input type="text" id="cmdLine" autocomplete="off" spellcheck="false" placeholder="e, c, pl, tr, ro 37… · redo / Ctrl+Y (re is Regen now) · mo Properties (Move: m)" title="Command line — type an AutoCAD alias or a command's name and Enter (Enter alone repeats the last one, ↑ ↓ history, Esc leaves). Press : on the drawing to type here."><span class="cmdsay" id="cmdSay"></span></span><span id="stPos">—</span><span id="stSnap"></span><span id="stType" style="cursor:pointer;color:var(--navy);font-weight:600" role="button" tabindex="0"></span><span id="stMeas"></span><span class="hint" id="stHint"></span></div>
   </section>
 
   <aside class="panel right">
     <div class="rz" id="rzR" title="Drag to resize"></div>
     <div class="warnbar" id="warnbar"></div>
-    <div class="ph"><h3>Measurement sheet</h3><span class="seg"><button class="btn sm on" id="vSheet">Sheet</button><button class="btn sm" id="vBill">Bill</button><button class="btn sm" id="vMat" title="Materials of the takeoff by floor, page, measurement or condition">Material</button><button class="btn sm" id="vWb" title="Workbook — the bill as an estimating workbook (as CostX): sections, live-linked quantities, rates from Rate Analysis or build-ups, markups, revisions, Excel">Workbook</button></span><span class="ds" id="shInfo" style="font-size:10.5px;color:var(--muted)"></span><button class="hidebtn" id="bPanR" title="Right panel settings: tabs, sections, width, layouts">&#9881;</button><button class="hidebtn" id="hideR" title="Hide this panel">&#10217;</button></div>
+    <div class="ph"><h3 class="srh">Measurement sheet</h3><span class="seg"><button class="btn sm on" id="vSheet">Sheet</button><button class="btn sm" id="vBill">Bill</button><button class="btn sm" id="vMat" title="Materials of the takeoff by floor, page, measurement or condition">Material</button><button class="btn sm" id="vWb" title="Workbook — the bill as an estimating workbook (as CostX): sections, live-linked quantities, rates from Rate Analysis or build-ups, markups, revisions, Excel">Workbook</button></span><span class="ds" id="shInfo" style="font-size:10.5px;color:var(--muted)"></span><button class="hidebtn" id="bPanR" title="Right panel settings: tabs, sections, width, layouts">&#9881;</button><button class="hidebtn" id="hideR" title="Hide this panel">&#10217;</button></div>
     <div id="shBar"><input type="search" id="shQ" placeholder="Search the sheet — room, item, BOQ, page…" aria-label="Search the measurement sheet"><select id="shSort" aria-label="Sort the measurements" title="Order of the measurements inside each condition (the totals do not change)"><option value="order">Drawing order</option><option value="page">By page</option><option value="qty">Largest first</option><option value="name">Name A–Z</option></select></div>
     <div id="qaBar"></div>
     <div class="pb" id="sheet"></div>
     <div class="pb" id="bill" style="display:none"></div>
     <div class="pb" id="matv" style="display:none"></div>
-    <div class="rfoot" id="rFoot"><button class="btn" data-rvf="prev">&larr; Prev</button><button class="btn" data-rvf="next">Next unchecked &rarr;</button><span class="sp"></span><button class="btn pri" data-rvf="checkpage">&#10003; Check this page</button></div>
+    <div class="rfoot" id="rFoot"><button class="btn" data-rvf="prev">&larr; Prev</button><button class="btn" data-rvf="next" title="Next unchecked measurement">Next<span class="nl"> unchecked</span> &rarr;</button><span class="sp"></span><button class="btn pri" data-rvf="checkpage" title="Check this page">&#10003; Check<span class="nl"> this page</span></button></div>
   </aside>
+</div>
+<div class="sbar" id="sBar">
+  <div class="status" id="status"><span class="cmdwrap"><label for="cmdLine">Command:</label><input type="text" id="cmdLine" autocomplete="off" spellcheck="false" placeholder="e, c, pl, tr, ro 37… · redo / Ctrl+Y (re is Regen now) · mo Properties (Move: m)" title="Command line — type an AutoCAD alias or a command's name and Enter (Enter alone repeats the last one, ↑ ↓ history, Esc leaves). Press : on the drawing to type here."><span class="cmdsay" id="cmdSay"></span></span><span id="stPos">—</span><span id="stSnap"></span><span id="stType" style="cursor:pointer;color:var(--navy);font-weight:600" role="button" tabindex="0"></span><span id="stMeas"></span><span class="hint" id="stHint"></span></div>
+  <div class="sttg" id="stTools" role="group" aria-label="Drawing aids">
+        <button class="tool tsm tgl" id="bOrtho" title="Ortho (F8): every point goes straight across or up / down from the last one. Holding Shift does the same for one click."><svg class="ic"><use href="#i-ortho"/></svg><span class="tl">Ortho</span></button>
+        <button class="tool tsm tgl" id="bPolar" title="Polar (F10): a point near a 15° direction from the last one (0°, 15°, 30°…) is pulled onto it. Object snap wins when it is close enough."><svg class="ic"><use href="#i-polar"/></svg><span class="tl">Polar</span></button>
+        <button class="tool tsm tgl" id="bXh" title="Cross-hair (Shift+C): hair-lines right across the whole window through the pointer (or the snap point), as AutoCAD with the cursor at 100%"><svg class="ic"><use href="#i-xh"/></svg><span class="tl">Cross-hair</span></button>
+        <label class="tg" id="snapLbl" title="Snap to drawing lines (S)"><input type="checkbox" id="snapOn" checked> <svg class="ic"><use href="#i-snap"/></svg> <span class="tl">Snap</span></label>
+        <button class="tool tsm" id="bSnapSet" title="Object snaps: endpoint, midpoint, intersection, perpendicular, nearest" aria-haspopup="true"><svg class="ic ch"><use href="#i-chev"/></svg></button>
+        <div id="snapPop" aria-label="Object snaps"></div>
+  </div>
+  <div id="agentBar" class="agentbar"><span class="abi" aria-hidden="true"><svg class="ic"><use href="#i-agent"/></svg></span><input type="text" id="agIn" placeholder="Ask the takeoff agent — e.g. measure every bedroom, or: the lounge outline is wrong, redo it" autocomplete="off" aria-label="Ask the takeoff agent"><button class="btn sm pri" id="agGo" title="Send to the takeoff agent (needs the Claude API key; the free agents on the right need none)">&#10148;</button><button class="btn sm dng agStop" type="button" style="display:none" title="Stop the agent (Esc) — it stops after the room or page it is on; what it did so far stays (Ctrl+Z takes it back)">■ Stop</button>
+    <span class="agch"><button class="btn sm" data-agx="agFull" title="Full takeoff — free, no API key">&#9889; Full takeoff</button><button class="btn sm" data-agx="agRooms" title="Rooms — auto-trace every named room">&#127968; Rooms</button><button class="btn sm" data-agx="agTags" title="Doors / windows — every tag on the page">&#128682; Doors / windows</button><button class="btn sm" data-agx="agFin" title="Finishes — plaster, paint, skirting, ceiling">&#127912; Finishes</button><button class="btn sm" data-agx="agCheck" title="Check — rooms not measured, double counts, tags not counted">&#9989; Check</button></span></div>
 </div>
 
 <div id="start"><div class="wrap">
@@ -1705,8 +2138,8 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
 <div id="dlgBack"><div class="dlg" role="dialog" aria-modal="true"><div class="dh" id="dlgT"></div><div class="db" id="dlgB"></div><div class="df" id="dlgF"></div></div></div>
 <div id="pop"></div>
 <div id="ctx" role="menu" aria-label="Actions"></div>
-<aside id="aiPanel" aria-label="Claude assistant">
-  <div class="aih"><b>&#10022; Claude</b><span class="small">reads the drawing, measures rooms</span><span class="sp"></span>
+<aside id="aiPanel" aria-label="Takeoff agent">
+  <div class="aih"><b><svg class="ic" aria-hidden="true"><use href="#i-agent"/></svg>Takeoff agent</b><span class="small">reads the drawing, measures rooms</span><span class="sp"></span>
     <button class="btn sm" id="aiEngBtn" title="AI engine: local AI on this computer (free, offline), Claude, or the built-in rule agent — setup, health check, benchmark">&#9881; Engine</button><button class="btn sm" id="aiKbBtn" title="Project knowledge — add specifications / schedules and search them, the PDFs' text and the help, offline">Knowledge</button><button class="btn sm" id="aiKpiBtn" title="KPIs — Auto area and agent performance from recorded test results and this browser's log">KPIs</button><button class="btn sm" id="aiRulesBtn" title="Agent instructions — the working rules the AI follows (teach one in the chat: remember …)">Rules</button><button class="btn sm" id="aiNew" title="Start a new conversation">New</button><button class="btn sm" id="aiKeyBtn" title="API key">Key</button><button class="btn sm" id="aiClose" title="Close">&times;</button></div>
   <div id="aiKeyRow"><input type="text" class="secret" id="aiKey" placeholder="Anthropic API key (sk-ant-…)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"><button class="btn sm pri" id="aiKeySave">Save</button>
     <div class="small">Your own key, from console.anthropic.com. Kept in this browser only and sent only to api.anthropic.com. Each request is billed to your Anthropic account.</div></div>
@@ -1717,8 +2150,6 @@ html[data-look="pro"] :is(.rrow .rgb,#mineBox){gap:1px}
     <div class="aib"><span class="small">Free agents — no API key, no cost:</span><button class="btn sm pri" id="agFull" title="Full takeoff (free, no API key): rooms, walls, doors / windows and finishes in one run — this page, every page of the PDF or the whole project; one Ctrl+Z takes it back">&#9889; Full takeoff</button><button class="btn sm pri" id="agRooms" title="Rooms agent (free, instant): auto-trace every room named on this page and check it against its written size">&#127968; Rooms</button><button class="btn sm pri" id="agUnit" title="Apartment agent (free): every room of one apartment by its number, e.g. 107, with the apartment total">&#127970; Apartment</button><button class="btn sm pri" id="agWalls" title="Walls agent (free, instant): find walls from their two parallel face lines and mark them on the centre line">&#129521; Walls</button><button class="btn sm" id="agBeams" title="Beams agent (free, instant): every beam's centre line from its two edge lines — face to face of columns, walls and beams, one line a span, by width, with its beam mark">&#127959; Beams</button><button class="btn sm" id="agSlabs" title="Slab agent (free, instant): every slab's outline on the outer face of its beams, columns and walls, with its duct boxes, lift shafts, stair openings and voids deducted">&#9638; Slabs</button><button class="btn sm" id="agBlock" title="Block masonry (free, instant): every 4&quot; and 8&quot; wall by block — 4&quot;x8&quot;x12&quot;, 8&quot;x8&quot;x12&quot; internal, 8&quot;x8&quot;x16&quot; external — with door, window and beam deductions and the number of blocks">&#129521; Block masonry</button><button class="btn sm pri" id="agTags" title="Doors / windows agent (free): every door, window and ventilator tag (D1, D-1, DR-01, DOOR 1, SD2, W1, WN-2, KW1, V1 …) on this page, this PDF or the whole project — schedule tables read for sizes and checked against the count; optional door-swing count">&#128682; Doors / windows</button><button class="btn sm pri" id="agFin" title="Finishes agent (free): each room's wall plaster / paint as Nos × L × H with every door and window its own deduction row, skirting less doors, ceiling">&#127912; Finishes</button><button class="btn sm pri" id="agCheck" title="Checker (free): rooms not measured, areas measured twice, double counts, tags not counted, counts against the schedule — each with Show / Fix">&#9989; Check</button><button class="btn sm" id="aiDetails" title="Read this page's text — rooms, sizes, tags, levels — and list tasks">&#128203; Details</button></div>
     <div class="aib"><span class="small">Claude.ai chat:</span><button class="btn sm" id="aiCopy" title="Copy the view and instructions for your own Claude.ai chat — no API key">Copy for Claude</button><button class="btn sm" id="aiImport" title="Paste Claude.ai's reply to draw the measurements">&#8615; Import from Claude</button></div></div>
 </aside>
-<div id="agentBar" class="agentbar"><span class="abi">&#10022;</span><input type="text" id="agIn" placeholder="Ask the takeoff agent — e.g. measure every bedroom, or: the lounge outline is wrong, redo it" autocomplete="off" aria-label="Ask the takeoff agent"><button class="btn sm pri" id="agGo" title="Send to the takeoff agent (needs the Claude API key; the free agents on the right need none)">&#10148;</button><button class="btn sm dng agStop" type="button" style="display:none" title="Stop the agent (Esc) — it stops after the room or page it is on; what it did so far stays (Ctrl+Z takes it back)">■ Stop</button>
-  <span class="agch"><button class="btn sm" data-agx="agFull" title="Full takeoff — free, no API key">&#9889; Full takeoff</button><button class="btn sm" data-agx="agRooms" title="Rooms — auto-trace every named room">&#127968; Rooms</button><button class="btn sm" data-agx="agTags" title="Doors / windows — every tag on the page">&#128682; Doors / windows</button><button class="btn sm" data-agx="agFin" title="Finishes — plaster, paint, skirting, ceiling">&#127912; Finishes</button><button class="btn sm" data-agx="agCheck" title="Check — rooms not measured, double counts, tags not counted">&#9989; Check</button></span></div>
 <div id="toast"></div>
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new

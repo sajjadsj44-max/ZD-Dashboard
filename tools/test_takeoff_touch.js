@@ -44,7 +44,13 @@ async function run(engine){
   ok(await T(() => matchMedia("(hover: none)").matches && matchMedia("(pointer: coarse)").matches), "device reports touch: no hover, coarse pointer");
   await T(() => { const P = zdTakeoff.P.proj; P.conds.push({id: "cA", name: "Floor", type: "area", unit: "Sft", color: "#2a78d6", sw: 2, h: "", t: "", faces: 1, dedMin: 0}); zdTakeoff.S.cond = "cA"; zdTakeoff.S.condView = "list"; zdTakeoff.refresh(); });
   await wait(200);
+  ok(await T(() => document.body.classList.contains("pdrw") && getComputedStyle(document.querySelector(".app > aside.panel")).display === "none"), "1180 px: the side panels are drawers, closed at the start (the drawing gets the width)");
+  await page.tap("#openL"); await wait(250);
+  ok(await T(() => getComputedStyle(document.querySelector(".app > aside.panel")).position === "absolute" && document.querySelector(".app > aside.panel").offsetWidth > 150), "the ⟩ edge button opens the conditions drawer over the drawing");
   ok(await T(() => { const r = document.querySelector('#condList .crow[data-cond="cA"]'), ck = r && r.querySelector("input[type=checkbox]"), pen = r && r.querySelector(".ed.pen"); return !!ck && getComputedStyle(ck).display !== "none" && getComputedStyle(pen).display !== "none" && r.getBoundingClientRect().height >= 28; }), "condition rows: tick box and pencil shown, rows tall enough to tap (no hover)");
+
+  { const c = await T(() => { const r = document.getElementById("stage").getBoundingClientRect(); return [r.right - 80, r.top + r.height / 2]; }); await page.touchscreen.tap(c[0], c[1]); await wait(250); }
+  ok(await T(() => getComputedStyle(document.querySelector(".app > aside.panel")).display === "none" && !zdTakeoff.P.proj.items.length), "a tap on the drawing closes the drawer (and measures nothing)");
 
   console.log("tap to measure");
   await T(() => zdTakeoff.setTool("rect")); await wait(100);

@@ -576,7 +576,7 @@ function saveSay(st, x){
   const el = $("saveSt"); if (!el) return;
   el.className = "savest " + st;
   const t = iso => { const d = new Date(iso); return isNaN(d) ? "" : String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
-  el.textContent = st === "ok" ? "✓ Saved " + t(x) : st === "wait" ? "Saving…" : st === "bad" ? "⚠ NOT SAVED" : "";
+  el.innerHTML = st === "ok" ? '<span class="svi">✓</span><span class="svw"> Saved ' + t(x) + "</span>" : st === "wait" ? '<span class="svw">Saving…</span>' : st === "bad" ? '<span class="svi">⚠</span><span class="svw"> NOT SAVED</span>' : "";   // (a small window shows the sign alone, the words in the tooltip: never a time cut short)
   el.title = st === "ok" ? "Saved in this browser at " + t(x) + " — Export → Project + PDFs to keep a copy elsewhere" : st === "bad" ? "The last change could not be saved in this browser: " + x + " — press Ctrl+S to try again, and export a copy" : "Writing the last change to this browser's storage";
 }
 /* the same project open in two tabs: each would overwrite the other's work on its next save — say so in both */
@@ -584,8 +584,8 @@ const TABCH = typeof BroadcastChannel === "function" ? new BroadcastChannel("zdT
 function tabSay(m){ try { if (TABCH) TABCH.postMessage(Object.assign({tab: TAB}, m)); } catch (e) {} }
 if (TABCH) TABCH.onmessage = e => { const m = e.data || {}; if (!P.proj || m.tab === TAB || m.id !== P.proj.id) return;
   if (m.t === "open") tabSay({t: "here", id: P.proj.id});
-  S.otherTab = m.t === "saved" ? "changed in another tab or window at " + dmyHm(m.at).slice(-5) : "also open in another tab or window";
-  renderSheet(); };
+  const first = !S.otherTab; S.otherTab = m.t === "saved" ? "changed in another tab or window at " + dmyHm(m.at).slice(-5) : "also open in another tab or window";
+  renderSheet(); if (first) toast("⚠ This project is " + S.otherTab + " — two open copies overwrite each other's work. Keep one open (the measurement sheet has Reload this one).", 9000); };
 const UNDO_KEYS = ["units", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "mkLayers", "mkStatuses", "mkFilters", "cadEd", "bbImp", "cols", "rot", "pageOrder", "pageHide", "flShare",
   "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF"];   // (not vec: scan lines are large and only change with the PDF)
 const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
@@ -689,7 +689,7 @@ async function openProject(id){
   tabSay({t: "open", id: pr.id});
   S.cond = twin ? S.cond : (pr.conds[0] || {}).id || null;
   localStorage.setItem("zdTakeoffLast", pr.id);
-  $("start").classList.remove("on");
+  $("start").classList.remove("on"); document.body.classList.remove("onstart");
   $("projName").value = pr.name; saveShow(pr);
   buildPageSel();
   const first = pr.last && pr.last.file && pr.files.some(f => f.id === pr.last.file) ? pr.last : pr.files[0] ? {file: pr.files[0].id, page: 1} : null;
@@ -712,7 +712,7 @@ async function showStart(){
   const orphan = (await backupPids().catch(() => [])).some(pid => !all.some(p => p.id === pid));   // a deleted project left its backups behind: offer them
   let rb = $("bRecover"); if (!rb) { rb = document.createElement("button"); rb.id = "bRecover"; rb.className = "btn"; rb.textContent = "Recover a deleted project…"; rb.title = "Bring back a project deleted from this browser, from the backups it left behind"; rb.onclick = () => recoverDialog(); $("bImport").before(rb); }
   rb.style.display = orphan ? "" : "none";
-  $("start").classList.add("on");
+  $("start").classList.add("on"); document.body.classList.add("onstart");   // (the status bar, drawn above the drawing's pop-ups, goes with the drawing)
 }
 
 /* ------------------------------------------------------------------ PDFs */
@@ -4055,8 +4055,9 @@ function uiZoom(z, quiet){
   const st = stage(), room = () => !st.getClientRects().length || st.clientHeight >= Math.min(200, window.innerHeight * .25);   // bigger, but the drawing keeps a quarter of the window's height
   let cut = false; while (z > 1 && !room()) { z = UI_Z.filter(v => v < z - 1e-6).pop(); set(z); cut = true; }
   pref("zdUiZoom", z === 1 ? "" : String(z));
+  { const zp = $("uiZPct"), zb = $("bTZr"), pc = Math.round(z * 100); if (zp) zp.textContent = pc + " %"; if (zb) zb.title = "Interface size — the software at " + pc + " %; click: back to 100 % (the drawing keeps its own zoom)"; }
   mid.forEach(([pn, x, y]) => { const st = pn.el.stage, s = pn.view.s; pn.view = {s, tx: st.clientWidth / 2 - x * s, ty: st.clientHeight / 2 - y * s}; applyView(pn); renderHi(false, pn); });
-  if (!quiet) toast("Software " + Math.round(z * 100) + " %" + (cut ? " — the most this window leaves room for the drawing" : "") + " · the drawing keeps its own zoom · Shift+click Zoom in / out: 100 %", 2200);
+  if (!quiet) toast("Interface size " + Math.round(z * 100) + " %" + (cut ? " — the most this window leaves room for the drawing" : "") + " · the drawing keeps its own zoom · click the % (or Shift+click A− / A+): 100 %", 2200);
 }
 const asmLabel = l => l.f + (l.w ? " + " + l.w + " % waste" : "") + (l.a && l.a.note ? " — " + l.a.note : "") + (l.a && steelNames(l.f).length ? " (" + steelFTxt(l.f) + ")" + (steelU(l.unit) === 1 ? " = " + fq(l.qty / 1000, "ton") + " ton" : "") : "");   // (a steel line: the factor it reads now, and its tons)
 /* the Workbook (workbook.js — the bill as an estimating workbook, as RIB CostX's): loaded with takeoff.js's ?v= when it is first
@@ -4731,7 +4732,7 @@ function hint(){
   if (t === "cadxf") h = cadXfHint();
   if (S.arcMode) h = S.arcMid ? "Arc: click the end of the arc." : "Arc: click a point on the arc (then its end) · A again for straight.";
   { const n = S.nosOnce > 0 ? S.nosOnce : nosNow(); if (n > 1 && nosTool(t)) h = "Nos ×" + n + (S.nosOnce > 0 ? " for this one" : " for each new measurement (ribbon: Nos)") + " · " + h; }
-  $("stHint").textContent = h;
+  $("stHint").textContent = h; $("stHint").title = h;
 }
 function evPos(e){ const r = stage().getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 function cursorPoint(e, sp){
@@ -7015,18 +7016,29 @@ function shSorted(its, c){
     : (a, b) => fi(a.it.file) - fi(b.it.file) || a.it.page - b.it.page || a.n - b.n);
   return A.map(o => o.it);
 }
+/* the measurement sheet hidden (a closed drawer below 1280 px, or hidden by hand): its warnings still show — a ⚠ and their count on
+   the ⟨ edge button that opens it (red for the other-tab warning), the warnings themselves in its tooltip */
+function wbEdge(){
+  const b = $("openR"), wb = $("warnbar"); if (!b || !wb) return;
+  const L = [...wb.querySelectorAll(".wbl")], n = L.length, bad = !!wb.querySelector("[data-reload]");
+  b.classList.toggle("wbw", n > 0); b.classList.toggle("wbbad", bad);
+  b.innerHTML = "&#10216;" + (n ? `<span class="opw" aria-hidden="true">⚠<br>${n}</span>` : "");
+  const t = "Show the measurement sheet" + (n ? " — " + n + " warning" + (n > 1 ? "s" : "") + ": " + L.map(l => l.title || l.textContent).join(" · ") : "");
+  b.title = t; b.setAttribute("aria-label", t);
+}
 function renderSheet(){
   const el = $("sheet");
   if (!P.proj) { el.innerHTML = ""; return; }
   const missing = P.proj.items.filter(it => !qScale(it)).length, xc = P.proj.items.filter(it => itemScale(it) && crossed(it)).length;   // (a count needs no scale)
   const unv = Object.values(P.proj.scales).filter(s => !s.verified && s.how !== "inherited").length, inh = Object.values(P.proj.scales).filter(s => !s.verified && s.how === "inherited").length;
-  const wb = $("warnbar"), msgs = [];
-  if (missing) msgs.push(missing + " measurement" + (missing > 1 ? "s are" : " is") + " on a page with no scale — set it with <b>K</b>; they are left out of the totals.");
-  if (xc) msgs.push(xc + " outline" + (xc > 1 ? "s cross themselves" : " crosses itself") + " (marked ⚠ on the sheet) — the area by coordinates is not the area drawn, so " + (xc > 1 ? "they are" : "it is") + " left out of the totals until the points are fixed.");
-  if (unv) msgs.push(unv + " page scale" + (unv > 1 ? "s were" : " was") + " read from the drawing note or chosen by hand, and not yet checked — click the scale chip → <b>Verify</b> with a known dimension.");
-  if (inh) msgs.push(inh + " page scale" + (inh > 1 ? "s were" : " was") + " copied from another page (inherited) and not yet checked on that page — open it, click the scale chip → <b>Verify</b>.");
-  if (S.otherTab) msgs.unshift(`<b>⚠ This project is ${esc(S.otherTab)}.</b> Two open copies overwrite each other's work when they save — keep one open. <button class="btn sm" data-reload="1">Reload this one</button>`);
-  wb.innerHTML = msgs.join("<br>"); wb.classList.toggle("on", msgs.length > 0);
+  const wb = $("warnbar"), msgs = [], VER = '<button class="btn sm" type="button" data-wbver="1" title="Measure a dimension you know on the page whose scale is not checked">Verify</button>';
+  const W1 = (h, full, btn) => msgs.push(`<div class="wbl" title="${esc(full.replace(/<[^>]+>/g, ""))}"><span class="wbt">${h}</span>${btn || ""}</div>`);   // one line each, cut to the panel's width: the whole sentence on hover, or click it
+  if (missing) { const t = missing + " measurement" + (missing > 1 ? "s are" : " is") + " on a page with no scale — set it with <b>K</b>; they are left out of the totals."; W1(t, t); }
+  if (xc) { const t = xc + " outline" + (xc > 1 ? "s cross themselves" : " crosses itself") + " (marked ⚠ on the sheet) — the area by coordinates is not the area drawn, so " + (xc > 1 ? "they are" : "it is") + " left out of the totals until the points are fixed."; W1(t, t); }
+  if (unv) W1(unv + " page scale" + (unv > 1 ? "s" : "") + " not yet checked — read from the note or chosen by hand", unv + " page scale" + (unv > 1 ? "s were" : " was") + " read from the drawing note or chosen by hand, and not yet checked — Verify with a known dimension.", VER);
+  if (inh) W1(inh + " page scale" + (inh > 1 ? "s" : "") + " copied from another page, not yet checked there", inh + " page scale" + (inh > 1 ? "s were" : " was") + " copied from another page (inherited) and not yet checked on that page — Verify opens it.", VER);
+  if (S.otherTab) { const t = `<b>⚠ This project is ${esc(S.otherTab)}.</b> Two open copies overwrite each other's work when they save — keep one open.`; W1(t, t, '<button class="btn sm" type="button" data-reload="1">Reload this one</button>'); msgs.unshift(msgs.pop()); }
+  wb.innerHTML = msgs.join(""); wb.classList.toggle("on", msgs.length > 0); wbEdge();
   if (!P.proj.items.length) { el.innerHTML = '<div class="empty">Measurements appear here as you draw, in the house format: <b>Nos × L × W × H</b> in ' + (isM() ? "metres (m, m², m³)" : "decimal feet") + ', deductions as their own rows.</div>'; $("shInfo").textContent = ""; return; }
   let h = '<table class="sh"><thead><tr><th>#</th><th>Description</th><th class="n">Nos × L × W × H</th><th class="n">Qty</th></tr></thead><tbody>', n = 0; const RN = repNotes();   // (the typical floors each condition takes in)
   P.proj.conds.forEach(c => {
@@ -9384,6 +9396,13 @@ document.addEventListener("change", e => {   // dialog: preset and type change
   }
   if (e.target.id === "cType") $("cUnit").innerHTML = UNITS[e.target.value].map(u => `<option value="${u}">${uL(u)}</option>`).join("");
 });
+/* the warning bar's Verify: the page whose scale is not checked (this one first), then measure a dimension you know, as the scale window's Verify */
+async function wbVerify(){
+  if (!P.proj) return; const sc = P.proj.scales || {}, un = Object.keys(sc).filter(k => sc[k] && !sc[k].verified);
+  const k = un.includes(S.key) ? S.key : un[0]; if (!k) { scaleDialog(); return; }
+  if (k !== S.key) { const i = k.lastIndexOf(":"); await gotoPage(k.slice(0, i), +k.slice(i + 1)); if (S.key !== k) return; }
+  S.verify = true; setTool("measure"); toast("Verify the scale: measure a dimension you know, then press Enter", 4000);
+}
 async function scaleDialog(){
   if (!S.page) return;
   const key0 = S.key; let pv = []; try { pv = await pdfScalesOn(S.fileId, S.pageNo, S.base); } catch (e) {}
@@ -9403,6 +9422,8 @@ async function scaleDialog(){
     <p style="margin-top:12px"><b>Viewports</b> <span class="small">— parts of this sheet drawn at another scale (enlarged details, sections). Measurements inside one use its scale.</span></p>
     ${((P.proj.viewports || {})[S.key] || []).map(v => `<div class="cand"><b>${esc(v.name)}</b><span class="small">${v.ptPerFt ? esc(v.text || "1 ft = " + v.ptPerFt.toFixed(3) + " pt") : "scale not set"}</span><span style="flex:1"></span><button class="btn sm" data-vpcal="${esc(v.id)}">Calibrate</button><button class="btn sm dng" data-vpdel="${esc(v.id)}">Delete</button></div>`).join("") || '<p class="small">None on this page.</p>'}`;
   $("dlgT").textContent = "Page scale"; $("dlgB").innerHTML = body;
+  $("dlgB").insertAdjacentHTML("afterbegin", `<div class="sunits"><b>Units</b><span class="seg"><button class="btn sm tg2${isM() ? "" : " on"}" type="button" data-units="ft">ft · Sft · cft</button><button class="btn sm tg2${isM() ? " on" : ""}" type="button" data-units="m">m · m² · m³</button></span><span class="small">every figure in the project — kept in feet underneath</span></div>`);
+  $("dlgB").querySelectorAll("[data-units]").forEach(b => b.onclick = () => { setUnits(b.dataset.units); $("dlgB").querySelectorAll("[data-units]").forEach(x => x.classList.toggle("on", x === b)); });
   $("dlgF").innerHTML = `<button class="btn" id="dlgCancel">Close</button><button class="btn" id="dlgVp">+ Viewport…</button>${sc ? '<button class="btn" id="dlgAll">Copy scale to…</button><button class="btn" id="dlgVer">Verify…</button>' : ""}${sc ? '<button class="btn" id="dlgChk" title="Compare the scale with the room sizes written on the drawing">Check vs room sizes</button>' : ""}<button class="btn pri" id="dlgCal">Calibrate…</button>`;
   $("dlgBack").classList.add("on");
   const close = () => $("dlgBack").classList.remove("on");
@@ -11077,9 +11098,9 @@ function unmergeAreas(ids){
 /* workspace: layouts, icon-only toolbar, minimap, full screen (kept per browser) */
 function wsPref(){ let o = null; try { o = JSON.parse(pref("zdTakeoffWs") || "null"); } catch (e) { o = null; } return Object.assign({tb: "full", mini: false}, o && typeof o === "object" ? o : {}); }
 function wsSet(ch){ const o = Object.assign(wsPref(), ch); pref("zdTakeoffWs", JSON.stringify(o)); wsApply(o); }
-function wsApply(o){ o = o || wsPref(); document.body.classList.toggle("tbicons", o.tb === "icons"); const b = $("bMini"); if (b) b.classList.toggle("on", !!o.mini); PANES.forEach(pn => miniUpdate(pn)); }
+function wsApply(o){ o = o || wsPref(); document.body.classList.toggle("tbicons", o.tb === "icons"); const b = $("bMini"); if (b) b.classList.toggle("on", !!o.mini); PANES.forEach(pn => miniUpdate(pn)); ribFitSoon(); }
 function wsLayout(l){
-  if (l === "focus") { S.lHide = true; S.rHide = true; } else { S.lHide = false; S.rHide = l === "pages"; }
+  if (l === "focus") panHide(true, true); else panHide(false, l === "pages");
   setPanels();
   const tab = l === "pages" || l === "check" ? "tPages" : "tCond"; if ($(tab)) $(tab).click();
   if (l === "check" && $("vSheet")) $("vSheet").click();
@@ -11094,7 +11115,7 @@ function wsMenu(x, y){
     {t: "Minimap", on: !!W.mini, fn: () => wsSet({mini: !W.mini})},
     {t: "Full screen", on: !!document.fullscreenElement, fn: fullScreen},
     {t: "Page thumbnails", sub: [["s", "Small"], ["m", "Medium"], ["l", "Large"]].map(([z, t]) => ({t, on: sz === z, fn: () => { S.pgSz = z; pref("zdTakeoffPgSz", z); renderPages(); }}))}, {sep: 1},
-    {t: "Reset panel sizes", fn: () => { S.lw = 260; S.rw = 360; S.lHide = false; S.rHide = false; setPanels(); }},
+    {t: "Reset panel sizes", fn: () => { S.pAuto = true; panHide(false, false); setPanels(); }},
     {t: "All commands…", k: "Ctrl+K", fn: openPalette}], x, y);
 }
 function fullScreen(){ const d = document, el = d.documentElement; if (d.fullscreenElement) { d.exitFullscreen().catch(() => {}); return; } if (!el.requestFullscreen) return toast("Full screen is not available here — press F11", 3000); el.requestFullscreen().catch(() => toast("Full screen is not available here — press F11", 3000)); }
@@ -11112,6 +11133,46 @@ function ribShow(tab){
   document.querySelectorAll("#tools [data-rtab]").forEach(b => { const on = b.dataset.rtab === tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
   document.querySelectorAll("#tools [data-rp]").forEach(pn => { pn.hidden = pn.dataset.rp !== tab; });
   if (tab !== S.ribTab) { S.ribTab = tab; pref("zdTakeoffRibLast", tab); }   // for Settings → General "the tab used last"
+  ribFit();
+}
+/* the ribbon fits itself, as Office's: its row never wraps. When the tab's tools do not fit, its groups fold from the last one
+   backwards, first to small buttons (icon and name on one line, three to a column), then to icons alone (the name stays in the
+   tooltip); My tools folds in runs of three from its end. Fitted again on resize, tab change, the software's zoom, My tools changed */
+function ribFitSoon(){ cancelAnimationFrame(ribFitSoon.t); ribFitSoon.t = requestAnimationFrame(() => ribFit()); }
+function ribFit(){
+  const row = document.querySelector("#tools .rrow"), pn = document.querySelector("#tools .rpanel[data-rp]:not([hidden])");
+  if (!row || !pn) return;
+  const box = pn.dataset.rp === "mine" ? $("mineBox") : null;
+  pn.querySelectorAll(".tool.rsm, .tool.rio").forEach(t => t.classList.remove("rsm", "rio")); pn.querySelectorAll(".rgb.rfold").forEach(x => x.classList.remove("rfold"));
+  if (box) [...box.children].forEach(t => { t.style.gridColumn = t.style.gridRow = ""; });
+  row.classList.remove("rscroll");
+  if (window.innerWidth <= 860 || !row.offsetWidth || !pn.offsetWidth) return;
+  const over = () => pn.scrollWidth > pn.clientWidth + 1;
+  if (document.body.classList.contains("tbicons")) { if (over()) row.classList.add("rscroll"); return; }   // icons only: nothing left to fold; a row still too wide scrolls to its last tools
+  if (!over()) return;   // everything fits as it is
+  const W = el => el.getBoundingClientRect().width, avail = W(pn) - 2;
+  let U, lvl, width;   // the units that fold, their level (0 big, 1 small with the name, 2 icon alone), the row's width at given levels
+  if (box) {
+    const g = box.closest(".rg"), T = [...box.children].filter(t => t.style.display !== "none"); U = [];
+    for (let e = T.length; e > 0; e -= 3) U.unshift(T.slice(Math.max(0, e - 3), e));   // runs of three, counted from the end
+    lvl = L => { box.classList.toggle("rfold", L.some(x => x > 0)); let c = 1;
+      U.forEach((u, i) => { if (!L[i]) u.forEach(t => { t.classList.remove("rsm", "rio"); t.style.gridColumn = String(c++); t.style.gridRow = "1 / span 3"; });
+        else { u.forEach((t, j) => { t.classList.add("rsm"); t.classList.toggle("rio", L[i] > 1); t.style.gridColumn = String(c); t.style.gridRow = String(j + 1); }); c++; } }); };
+    const M = [1, 2, 0].map(l => { lvl(U.map(() => l)); return U.map(u => u.map(W)); }); M.unshift(M.pop());   // (big measured last: the row is left so for the padding below)
+    const sum = a => a.reduce((x, y) => x + y, 0), gap = parseFloat(getComputedStyle(box).columnGap) || 0, pad = W(g) - sum(M[0].flat()) - gap * Math.max(0, T.length - 1);   // the group's padding and border
+    width = L => { let w = pad, n = 0; U.forEach((u, i) => { if (!L[i]) { w += sum(M[0][i]); n += u.length; } else { w += Math.max(...M[L[i]][i]); n++; } }); return w + gap * Math.max(0, n - 1); };
+  } else {
+    U = [...pn.children].filter(g => g.classList.contains("rg") && g.offsetWidth);
+    lvl = L => U.forEach((g, i) => { const b = g.querySelector(".rgb"); if (b) b.classList.toggle("rfold", L[i] > 0); g.querySelectorAll(".tool").forEach(t => { t.classList.toggle("rsm", L[i] > 0); t.classList.toggle("rio", L[i] > 1); }); });
+    const M = [0, 1, 2].map(l => { lvl(U.map(() => l)); return U.map(W); });
+    width = L => U.reduce((w, g, i) => w + M[L[i]][i], 0);
+  }
+  const steps = [], L = U.map(() => 0);   // the last unit first: small, then the one before …; then icons alone, from the last again
+  for (const l of [1, 2]) for (let i = U.length - 1; i >= 0; i--) steps.push([i, l]);
+  let k = 0; while (k < steps.length && width(L) > avail) { L[steps[k][0]] = steps[k][1]; k++; }
+  lvl(L);
+  while (over() && k < steps.length) { L[steps[k][0]] = steps[k][1]; k++; lvl(L); }   // the estimate was short: one more step at a time
+  if (over()) row.classList.add("rscroll");   // still too wide (a very narrow window, a big software zoom): the row scrolls
 }
 function ribFollow(t){   // the tab of the tool just picked (Select / Match / Lasso / Pan are always on show and change nothing)
   const m = setPref().ribFollow; if (S.ribHold || m === "never") return;   // Settings → General: smart (default) / always / never
@@ -11166,21 +11227,23 @@ function pcApply(){
   const hid = id => !!$(id) && getComputedStyle($(id)).display === "none";
   if ((S.leftTab === "pages" && hid("tPages")) || (S.leftTab === "lay" && hid("tLay"))) $("tCond").click();
   if ((S.billView && hid("vBill")) || (S.matView && hid("vMat"))) $("vSheet").click();
+  ribFitSoon();
 }
 function pcSave(o){ pref(PC_KEY, JSON.stringify(o)); pcApply(); if (S.page) setTimeout(() => { applyView(); renderHi(); }, 60); }
 async function panelDialog(side){
   const o = pcPref(), off = new Set(o.off || []);
   const cb = ([k, t]) => `<label class="pk"><input type="checkbox" data-pc="${k}"${off.has(k) ? "" : " checked"}> ${esc(t)}</label>`;
   const body = `<div class="pset"><div class="presets">${Object.entries(PC_PRESETS).map(([k, p]) => `<button class="btn" data-pcp="${k}"><b>${esc(p.n)}</b><small>${esc(p.d)}</small></button>`).join("")}</div>
-    <div class="pcols"><div><h4>Left panel${side === "l" ? " ◂" : ""}</h4><label class="pk"><input type="checkbox" id="pcLhide"${S.lHide ? "" : " checked"}> Show the left panel</label>${PC_ITEMS.l.map(cb).join("")}<div class="xrow"><label>Width</label><input type="number" id="pcLw" min="160" max="520" step="10" value="${S.lw}"> px</div></div>
-    <div><h4>Right panel${side === "r" ? " ◂" : ""}</h4><label class="pk"><input type="checkbox" id="pcRhide"${S.rHide ? "" : " checked"}> Show the right panel</label>${PC_ITEMS.r.map(cb).join("")}<div class="xrow"><label>Width</label><input type="number" id="pcRw" min="260" max="820" step="10" value="${S.rw}"> px</div></div></div>
+    <div class="pcols"><div><h4>Left panel${side === "l" ? " ◂" : ""}</h4><label class="pk"><input type="checkbox" id="pcLhide"${panDock().l ? "" : " checked"}> Show the left panel</label>${PC_ITEMS.l.map(cb).join("")}<div class="xrow"><label>Width</label><input type="number" id="pcLw" min="160" max="520" step="10" value="${S.lw}"> px</div></div>
+    <div><h4>Right panel${side === "r" ? " ◂" : ""}</h4><label class="pk"><input type="checkbox" id="pcRhide"${panDock().r ? "" : " checked"}> Show the right panel</label>${PC_ITEMS.r.map(cb).join("")}<div class="xrow"><label>Width</label><input type="number" id="pcRw" min="260" max="820" step="10" value="${S.rw}"> px</div></div></div>
     <h4>Workspace</h4><div class="pcols"><div>${PC_ITEMS.u.map(cb).join("")}</div><div><label class="pk"><input type="checkbox" id="pcCompact"${o.compact ? " checked" : ""}> Compact ribbon (half the height)</label><label class="pk"><input type="checkbox" id="pcIcons"${wsPref().tb === "icons" ? " checked" : ""}> Icons only (no labels)</label><span class="small">Drag the edge of a panel to resize it. Ribbon tools: use <b>Customize</b> in the ribbon.</span></div></div></div>`;
   const pr = ask("Panel & layout settings", body, "Apply", () => ({off: [...document.querySelectorAll("#dlgB [data-pc]")].filter(i => !i.checked).map(i => i.dataset.pc), compact: $("pcCompact").checked, icons: $("pcIcons").checked,
     lw: Math.max(160, Math.min(520, +$("pcLw").value || 280)), rw: Math.max(260, Math.min(820, +$("pcRw").value || 390)), lHide: !$("pcLhide").checked, rHide: !$("pcRhide").checked}));
   document.querySelectorAll("#dlgB [data-pcp]").forEach(b => b.addEventListener("click", () => { const p = PC_PRESETS[b.dataset.pcp];
     document.querySelectorAll("#dlgB [data-pc]").forEach(i => { i.checked = !p.off.includes(i.dataset.pc); }); $("pcCompact").checked = p.compact; $("pcLw").value = p.lw; $("pcRw").value = p.rw; $("pcLhide").checked = !p.lHide; $("pcRhide").checked = !p.rHide; }));
   const r = await pr; if (!r) return;
-  S.lw = r.lw; S.rw = r.rw; S.lHide = r.lHide; S.rHide = r.rHide; wsSet({tb: r.icons ? "icons" : "full"}); pcSave({off: r.off, compact: r.compact}); setPanels();
+  if (r.lw !== S.lw || r.rw !== S.rw) S.pAuto = false;   // a width changed here: kept, no longer following the window
+  S.lw = r.lw; S.rw = r.rw; panHide(r.lHide, r.rHide); wsSet({tb: r.icons ? "icons" : "full"}); pcSave({off: r.off, compact: r.compact}); setPanels();
   toast("Layout updated — ⚙ in either panel opens these settings again", 2600);
 }
 
@@ -11190,20 +11253,38 @@ const TB_KEY = "zdTakeoffTb";
    changed My tools keeps theirs */
 const MINE_START = ["takeoff/draw", "takeoff/rect", "takeoff/auto", "takeoff/count", "takeoff/vsearch", "takeoff/measure", "takeoff/cal", "takeoff/ded",
   "modify/move", "modify/offset", "modify/trim", "modify/extend", "modify/fillet", "modify/break", "modify/join", "modify/explode",
-  "markup/dimension", "markup/arrow", "costing/openings", "export/bAdd",
+  "markup/dimension", "markup/arrow", "costing/openings", "file/bAdd",
   "view/bHideMk", "view/bLbl", "view/bLegend", "view/bMini", "view/bDim", "view/bMono", "view/bBg_black", "takeoff/dedrect"];
 const tbKey = b => b.dataset.tool || b.dataset.mod || b.dataset.rv || b.dataset.px || b.dataset.fn || b.id || "";
 const tbName = b => ((b.querySelector(".tl") || {}).textContent || b.title || tbKey(b)).trim().split(" — ")[0].split("(")[0].trim();
+/* tools that moved tab (Export became File; Typical and New condition went to Takeoff, Sheet links to Markup, Costing's copy of Check
+   before export is Review's): a key saved under the old tab is read under the new one — My tools, the hidden tools, the order in a
+   group and the hidden tabs — and saved back once. mineBuild also finds a tool by its own key when its tab no longer matches */
+const TB_MOVED = {"review/typical": "takeoff/typical", "costing/bNewCond": "takeoff/bNewCond", "review/sheetlinks": "markup/sheetlinks", "costing/validate": "review/validate"};
+const tbMoveKey = k => typeof k !== "string" ? k : TB_MOVED[k] || (k.startsWith("export/") ? "file/" + k.slice(7) : k);
+function tbMigrate(o){   // -> true when something was changed
+  let ch = false; const mv = k => { const n = tbMoveKey(k); if (n !== k) ch = true; return n; };
+  if (Array.isArray(o.mine)) { const m = []; o.mine.forEach(k => { k = mv(k); if (!m.includes(k)) m.push(k); }); if (m.length !== o.mine.length) ch = true; o.mine = m; }
+  if (Array.isArray(o.off)) { const f = o.off.filter(k => k !== "costing/validate"); if (f.length !== o.off.length) ch = true; o.off = [...new Set(f.map(mv))]; }   // (hiding Costing's copy never hides Review's)
+  if (o.order && typeof o.order === "object") { const n = {}; Object.entries(o.order).forEach(([g, L]) => { const g2 = g.startsWith("export/") ? "file/" + g.slice(7) : g; if (g2 !== g) ch = true; n[g2] = Array.isArray(L) ? L.map(mv) : L; }); o.order = n; }
+  if (Array.isArray(o.tabs) && o.tabs.includes("export")) { o.tabs = o.tabs.map(t => t === "export" ? "file" : t); ch = true; }
+  return ch;
+}
 function tbPref(){ let o = null; try { o = JSON.parse(pref(TB_KEY) || "null"); } catch (e) { o = null; } o = o && typeof o === "object" ? o : {};
-  if (!Array.isArray(o.mine)) o.mine = MINE_START.slice();   // never set up here: the default set
+  if (tbMigrate(o)) pref(TB_KEY, JSON.stringify(o));   // keys of tools that moved tab (My tools, hidden tools and tabs, a group's order): saved back under the new tab, once
+  if (!Array.isArray(o.mine)) o.mine = MINE_START.slice();   // never set up here: the default set (not saved, so it follows MINE_START)
   return o; }
-const tbAll = () => [...document.querySelectorAll('#tools .rpanel[data-rp]:not([data-rp="mine"]) .tool, #topTools .tool')].map(b => ({k: (b.closest("[data-rp]") ? b.closest("[data-rp]").dataset.rp : "top") + "/" + tbKey(b), b}));
+const tbAll = () => [...document.querySelectorAll('#tools .rpanel[data-rp]:not([data-rp="mine"]) .tool, #topTools .tool, #stTools .tool')].map(b => ({k: (b.closest("[data-rp]") ? b.closest("[data-rp]").dataset.rp : "top") + "/" + tbKey(b), b}));
 function mineSet(list){ const o = tbPref(); o.mine = list; pref(TB_KEY, JSON.stringify(o)); tbApply(); }
 function mineAdd(k){ if (!k) return false; const o = tbPref(), L = o.mine || []; if (L.includes(k)) { toast("Already in My tools", 1800); return false; } L.push(k); mineSet(L); toast("Added to My tools", 1800); return true; }
 function mineRemove(k){ const o = tbPref(), L = (o.mine || []).filter(x => x !== k); mineSet(L); toast("Taken out of My tools", 1800); }
+const tbOwn = k => String(k).slice(String(k).indexOf("/") + 1);   // a tool's own key, without its tab
+function tbFind(k, all){ all = all || tbAll(); return all.find(x => x.k === k) || all.find(x => tbOwn(x.k) === tbOwn(k) && !x.b.closest("#topTools, #stTools")) || all.find(x => tbOwn(x.k) === tbOwn(k)) || null; }   // a tool that moved tab is still found by its own key
 function mineBuild(){
   const box = $("mineBox"), L = tbPref().mine || [], all = tbAll(); box.innerHTML = "";
-  L.forEach(k => { const src = all.find(x => x.k === k); if (!src) return; const c = document.createElement("button"); c.className = "tool"; c.dataset.mine = k; c.title = src.b.title + " — right-click to take it out, or use Customize → My tools"; c.innerHTML = src.b.innerHTML; c.__src = src.b;
+  L.forEach(k => { const src = tbFind(k, all); if (!src) return;
+    const c = document.createElement("button"); c.className = "tool" + (src.b.classList.contains("vis") ? " vis" : "") + (src.b.classList.contains("on") ? " on" : ""); c.dataset.mine = k; c.title = src.b.title + " — right-click to take it out, or use Customize → My tools"; c.innerHTML = src.b.innerHTML; c.__src = src.b;
+    if (src.b.hasAttribute("data-bak")) c.setAttribute("data-bak", "");   // (Backups / Recover: the team view hides the copy too)
     c.addEventListener("click", () => { S.ribHold = true; try { src.b.click(); } finally { S.ribHold = false; } setTimeout(syncMine, 60); });   // a tool picked from My tools keeps My tools open
     c.addEventListener("contextmenu", e => { e.preventDefault(); mineRemove(k); });
     box.appendChild(c); });
@@ -11215,30 +11296,32 @@ function tbApply(){
   const o = tbPref(), off = new Set(o.off || []), tabsOff = new Set(o.tabs || []), ord = o.order || {};
   tbGroups().forEach(G => {   // original order remembered once, so Reset can put it back; then the saved order is applied inside each group
     if (!G.box.__orig) G.box.__orig = [...G.box.children];
-    const want = ord[G.id] || [], by = new Map(G.box.__orig.map(b => [G.panel + "/" + tbKey(b), b])), seq = want.map(k => by.get(k)).filter(Boolean).concat(G.box.__orig.filter(b => !want.includes(G.panel + "/" + tbKey(b))));
+    const want = ord[G.id] || [], by = new Map(G.box.__orig.map(b => [G.panel + "/" + tbKey(b), b])), seq = [...new Set(want.map(k => by.get(k)).filter(Boolean))];
+    G.box.__orig.forEach((b, i) => { if (seq.includes(b)) return; let j = i - 1; while (j >= 0 && !seq.includes(G.box.__orig[j])) j--; seq.splice(j >= 0 ? seq.indexOf(G.box.__orig[j]) + 1 : 0, 0, b); });   // a tool the saved order does not know (new, or moved into this group) goes back beside the tool it follows in the original order, not to the end
     seq.forEach(b => G.box.appendChild(b));
   });
   document.querySelectorAll("#tools .rrow .tool").forEach(b => { const pn = b.closest("[data-rp]"); b.style.display = pn && off.has(pn.dataset.rp + "/" + tbKey(b)) ? "none" : ""; });
   document.querySelectorAll("#tools .rtab").forEach(b => { b.style.display = tabsOff.has(b.dataset.rtab) ? "none" : ""; });
   const topOff = new Set(o.topOff || []);
-  document.querySelectorAll("#topTools .tool, #topTools .tg").forEach(b => { b.style.display = topOff.has(tbKey(b)) ? "none" : ""; });
+  document.querySelectorAll("#topTools .tool, #topTools .tg, #stTools .tool, #stTools .tg").forEach(b => { b.style.display = topOff.has(tbKey(b)) ? "none" : ""; });
   const rs = document.querySelector("#topTools .rsel"); if (rs) rs.style.display = [...rs.querySelectorAll(".tool")].some(b => b.style.display !== "none") ? "" : "none";
   mineBuild();
   document.querySelectorAll("#tools .rg:not(#mineHint)").forEach(g => { const vis = [...g.querySelectorAll(".tool")].some(b => b.style.display !== "none"); g.style.display = vis ? "" : "none"; });
-  const cur = document.querySelector("#tools .rtab.on"); if (cur && cur.style.display === "none") { const f = [...document.querySelectorAll("#tools .rtab")].find(b => b.style.display !== "none"); if (f) ribShow(f.dataset.rtab); }
+  ribFitSoon();
+  const cur = document.querySelector("#tools .rtab.on"); if (cur && cur.style.display === "none") { const V = [...document.querySelectorAll("#tools .rtab")].filter(b => b.style.display !== "none"), f = V.find(b => b.dataset.rtab === "takeoff") || V.find(b => b.dataset.rtab !== "file") || V[0]; if (f) ribShow(f.dataset.rtab); }   // the tab shown is hidden: Takeoff, not File (the first tab)
 }
 async function tbDialog(){
   const o = tbPref(), off = new Set(o.off || []), tabsOff = new Set(o.tabs || []), W = wsPref();
   const topOff = new Set(o.topOff || []);
-  const topEls = [...document.querySelectorAll("#topTools .tool, #topTools .tg")].filter(b => b.id !== "bCustTb");
+  const topEls = [...document.querySelectorAll("#topTools .tool, #topTools .tg, #stTools .tool, #stTools .tg")].filter(b => b.id !== "bCustTb");
   const topRow = b => { const k = tbKey(b); return `<div class="tbrow" data-tbtop-row="${esc(k)}"><label class="pk"><input type="checkbox" data-tbtop="${esc(k)}"${topOff.has(k) ? "" : " checked"}> ${esc(tbName(b))}</label></div>`; };
   const tabs = [...document.querySelectorAll("#tools .rtab")], GR = tbGroups();
-  const mineRow = k => { const x = tbAll().find(y => y.k === k); return x ? `<div class="tbrow" data-mk="${esc(k)}"><span style="flex:1;padding-left:2px">${esc(tbName(x.b))} <span class="small">(${esc(k.split("/")[0])})</span></span><button class="btn sm" data-tbmv="-1">&#9650;</button><button class="btn sm" data-tbmv="1">&#9660;</button><button class="btn sm dng" data-tbrm="1" title="Take out of My tools">&#10005;</button></div>` : ""; };
+  const mineRow = k => { const x = tbFind(k); return x ? `<div class="tbrow" data-mk="${esc(k)}"><span style="flex:1;padding-left:2px">${esc(tbName(x.b))} <span class="small">(${esc(x.k.split("/")[0])})</span></span><button class="btn sm" data-tbmv="-1">&#9650;</button><button class="btn sm" data-tbmv="1">&#9660;</button><button class="btn sm dng" data-tbrm="1" title="Take out of My tools">&#10005;</button></div>` : ""; };
   const row = (G, b) => { const k = G.panel + "/" + tbKey(b); return `<div class="tbrow" data-tbrow="${esc(k)}"><label class="pk"><input type="checkbox" data-tbk="${esc(k)}"${off.has(k) ? "" : " checked"}> ${esc(tbName(b))}</label><button class="btn sm" data-tbmv="-1" title="Move earlier">&#9650;</button><button class="btn sm" data-tbmv="1" title="Move later">&#9660;</button></div>`; };
   const body = `<p class="small">Tick what you want on the toolbar and use ▲ ▼ to change the order inside a group. Nothing is deleted — the shortcuts and Ctrl+K still reach every tool.</p>
     <label class="pk"><input type="checkbox" id="tbIcons"${W.tb === "icons" ? " checked" : ""}> Icons only (no labels)</label>
     <div id="tbList" style="max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin-top:6px"><div class="tbmine"><b style="color:var(--navy)">&#9733; My tools</b> <span class="small">— add any tool from any tab to your own tab; ✕ takes it out again. You can also drag a tool straight onto the My tools tab.</span><div id="tbMine">${(o.mine || []).map(k => mineRow(k)).join("")}</div>
-      <select id="tbAdd" style="margin:6px 0 2px 22px"><option value="">+ Add a tool…</option>${tbAll().map(x => `<option value="${esc(x.k)}">${esc(x.k.split("/")[0])} › ${esc(tbName(x.b))}</option>`).join("")}</select></div>
+      <select id="tbAdd" style="margin:6px 0 2px 22px"><option value="">+ Add a tool…</option>${tbAll().filter(x => !(TEAM && x.b.hasAttribute("data-bak"))).map(x => `<option value="${esc(x.k)}">${esc(x.k.split("/")[0])} › ${esc(tbName(x.b))}</option>`).join("")}</select></div>
       <div class="tbmine" style="border-style:solid;margin-top:8px"><b style="color:var(--navy)">Top bar</b> <span class="small">— tick the buttons shown on the top bar (Delete, Select, Ortho …); untick to take one off. Customize itself always stays.</span><div>${topEls.map(topRow).join("")}</div></div>` +
     tabs.map(t => `<div style="margin:8px 0"><label class="pk" style="font-weight:700!important;color:var(--navy)!important"><input type="checkbox" data-tbtab="${t.dataset.rtab}"${tabsOff.has(t.dataset.rtab) ? "" : " checked"}> ${esc(t.textContent)} tab</label>` +
       GR.filter(G => G.panel === t.dataset.rtab).map(G => `<div class="tbgrp" data-tbg="${G.id}"><div class="small" style="margin:4px 0 0 22px">${esc(G.label)}</div>${[...G.box.children].map(b => row(G, b)).join("")}</div>`).join("") + "</div>").join("") + `</div>
@@ -11429,20 +11512,30 @@ async function quickItemsAdd(picks, tool){   // -> the condition now active, or 
 }
 /* Auto takeoff: the free agents and the fast tools, one menu under the ribbon button */
 function ribAnchor(id){ const b = $(id); return [b].concat([...document.querySelectorAll('#mineBox [data-mine$="/' + id + '"]')]).filter(Boolean).find(x => x.offsetParent) || b; }   // the visible one: the ribbon button or its My tools copy
+/* the Auto takeoff menu and the Auto tab run the same entry of one table, looked up when clicked (so a test can put a spy in its place) */
+const agClick = id => { const t = $(id); if (t) t.click(); };
+const pgNeed = fn => () => S.page ? fn() : toast("Open a drawing first", 2000);
+const AUTO_RUN = {fulltakeoff: () => agClick("agFull"), rooms: pgNeed(() => agClick("agRooms")), tracefloor: pgNeed(() => traceFloorUI()), apartment: pgNeed(() => agClick("agUnit")),
+  walls: pgNeed(() => agClick("agWalls")), beams: pgNeed(() => agClick("agBeams")), slabs: pgNeed(() => agClick("agSlabs")), blocks: pgNeed(() => agClick("agBlock")),
+  doorswin: pgNeed(() => agClick("agTags")), finishes: pgNeed(() => agClick("agFin")), namerooms: pgNeed(() => nameRooms()),
+  learnapply: pgNeed(() => learnApply("page")), learned: () => learnDialog(),
+  ocr: () => P.proj && P.proj.files.length ? ocrDialog(S.page ? [S.key] : null) : toast("Add a drawing first", 2000),
+  scanlines: () => S.page && S.geo[S.key] && S.geo[S.key].vec ? vecToggle() : toast("No lines read from a scan on this page yet — Read the drawing (OCR) first", 3000),
+  details: pgNeed(() => agClick("aiDetails")), checktakeoff: () => agClick("agCheck"), askagent: () => { if (!$("aiPanel").classList.contains("on")) $("bClaude").click(); }};
 function autoMenu(){
-  const r = ribAnchor("rbAuto").getBoundingClientRect(), pg = !!S.page, ag = id => () => { const t = $(id); if (t) t.click(); };
+  const r = ribAnchor("rbAuto").getBoundingClientRect(), pg = !!S.page, ag = k => () => AUTO_RUN[k]();
   ctxShow([{h: "Auto takeoff", s: "free — no API key · one Ctrl+Z takes each run back" + (S.learnNew ? " · 🧠 " + S.learnNew + " new thing" + (S.learnNew === 1 ? "" : "s") + " learned (Learned skills)" : "")},
-    {t: "Full takeoff — rooms, walls, doors / windows, finishes…", fn: ag("agFull")},
-    {t: "Rooms — every named room on this page", fn: ag("agRooms"), dis: !pg}, {t: "Rooms in a window — box part of the plan", fn: autoWindowUI, dis: !pg},
-    {t: "Trace the whole floor — from the drawing's wall layers", fn: traceFloorUI, dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("agUnit"), dis: !pg}, {sep: 1},
-    {t: "Walls — from their two face lines…", fn: ag("agWalls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("agBeams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("agSlabs"), dis: !pg || !$("agSlabs")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("agBlock"), dis: !pg || !$("agBlock")},
-    {t: "Doors / windows — tags and schedules…", fn: ag("agTags"), dis: !pg}, {t: "Finishes — plaster, paint, skirting, ceiling per room…", fn: ag("agFin"), dis: !pg},
-    {t: "Name rooms by contents (this page)", fn: nameRooms, dis: !pg}, {t: "Ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply learned skills — what your team takes off with each room", fn: () => learnApply("page"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: () => learnDialog()}, {t: "Count my symbols — WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {t: "Count tags… — every tag-like label (D1, W2, C3…) with its count; tick to count", fn: () => labelsDialog(), dis: !pg}, {sep: 1},
-    {t: "Earthworks: spot levels — click in, or read those written…", fn: levelsMenu, dis: !pg}, {t: "Earthworks: cut / fill from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
-    {t: "Read the drawing (OCR) — words and lines of a scan or photo…", fn: () => ocrDialog(pg ? [S.key] : null), dis: !P.proj || !P.proj.files.length},
-    {t: (S.vecShow && S.vecShow.on ? "✓ " : "") + "Show the lines read from the scan", fn: vecToggle, dis: !pg || !(S.geo[S.key] && S.geo[S.key].vec)}, {sep: 1},
-    {t: "Check the takeoff — rooms missed, counted twice…", fn: ag("agCheck")}, {t: "Drawing details — rooms, sizes, tags, levels", fn: ag("aiDetails"), dis: !pg},
-    {t: "Ask the takeoff agent (Claude)…", fn: () => { if (!$("aiPanel").classList.contains("on")) $("bClaude").click(); }}], r.left, r.bottom + 4);
+    {t: "Full takeoff — rooms, walls, doors / windows, finishes…", fn: ag("fulltakeoff")},
+    {t: "Rooms — every named room on this page", fn: ag("rooms"), dis: !pg}, {t: "Rooms in box — box part of the plan (a window)", fn: autoWindowUI, dis: !pg},
+    {t: "Trace floor — the whole floor from the drawing's wall layers", fn: ag("tracefloor"), dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("apartment"), dis: !pg}, {sep: 1},
+    {t: "Walls — from their two face lines…", fn: ag("walls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("beams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("slabs"), dis: !pg || !$("agSlabs")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("blocks"), dis: !pg || !$("agBlock")},
+    {t: "Doors / windows — tags and schedules…", fn: ag("doorswin"), dis: !pg}, {t: "Finishes — plaster, paint, skirting, ceiling per room…", fn: ag("finishes"), dis: !pg},
+    {t: "Name rooms by contents (this page)", fn: ag("namerooms"), dis: !pg}, {t: "Hatch areas — ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply skills — what your team takes off with each room", fn: ag("learnapply"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: ag("learned")}, {t: "My symbols — count the WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {t: "Count tags… — every tag-like label (D1, W2, C3…) with its count; tick to count", fn: () => labelsDialog(), dis: !pg}, {sep: 1},
+    {t: "Spot levels — earthworks: click in, or read those written…", fn: () => levelsMenu(), dis: !pg}, {t: "Cut / fill — earthworks from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
+    {t: "Read (OCR) — the words and lines of a scan or photo…", fn: ag("ocr"), dis: !P.proj || !P.proj.files.length},
+    {t: (S.vecShow && S.vecShow.on ? "✓ " : "") + "Scan lines — show the lines read from the scan", fn: ag("scanlines"), dis: !pg || !(S.geo[S.key] && S.geo[S.key].vec)}, {sep: 1},
+    {t: "Check takeoff — rooms missed, counted twice…", fn: ag("checktakeoff")}, {t: "Drawing details — rooms, sizes, tags, levels", fn: ag("details"), dis: !pg},
+    {t: "Takeoff agent — ask it in words…", fn: ag("askagent")}], r.left, r.bottom + 4);
 }
 async function autoWindowUI(){
   const w = await pickWindow("Auto area: click one corner of the area to scan, then the opposite corner"); if (!w) return;
@@ -11456,7 +11549,7 @@ async function autoWindowUI(){
 /* Nos ×N — sticky for every new area, run, cut-out and opening; *N + Enter for one shape */
 function nosNow(){ return Math.max(1, Math.min(100000, Math.round(+S.nosNext || 1))); }
 function nosNew(){ const n = S.nosOnce > 0 ? S.nosOnce : nosNow(); S.nosOnce = 0; return Math.max(1, Math.min(100000, Math.round(n))); }   // the Nos of a measurement being made (a one-shape *N is used up)
-function nosPaint(){ const n = nosNow(); [$("rbNos")].concat([...document.querySelectorAll('#mineBox [data-mine$="/rbNos"]')]).forEach(b => { if (!b) return; b.classList.toggle("on", n > 1); const t = b.querySelector(".tl"); if (t) t.textContent = "Nos ×" + n; }); }
+function nosPaint(){ const n = nosNow(); [$("rbNos")].concat([...document.querySelectorAll('#mineBox [data-mine$="/rbNos"]')]).forEach(b => { if (!b) return; b.classList.toggle("on", n > 1); const t = b.querySelector(".tl"); if (t) t.textContent = "Nos ×" + n; }); ribFitSoon(); }
 function nosSet(n){ S.nosNext = Math.max(1, Math.min(100000, Math.round(+n || 1))); nosPaint(); hint();
   toast(S.nosNext > 1 ? "Nos ×" + S.nosNext + " for every new area, run, cut-out and opening — set ×1 when done (a count stays one a click)" : "Nos ×1 — new measurements count once", 3600); }
 function nosMenu(){
@@ -11492,9 +11585,11 @@ async function nosSelDialog(){
 const SET_KEY = "zdTakeoffSet";
 const SET_DEF = {homeTab: "mine", ribFollow: "smart", openLast: true, snapStart: true, snapPx: 11, hitPx: 7, keys: [], alias: [], typeCad: true, typePdf: false, look: "pro", condBtn: false, bigPdfLevel: "balanced"};
 let SETV = null;
-function setPref(){ if (!SETV) { let o = null; try { o = JSON.parse(pref(SET_KEY) || "null"); } catch (e) { o = null; } SETV = Object.assign({}, SET_DEF, o && typeof o === "object" ? o : {}); if (!Array.isArray(SETV.keys)) SETV.keys = []; if (!Array.isArray(SETV.alias)) SETV.alias = []; } return SETV; }
+function setPref(){ if (!SETV) { let o = null; try { o = JSON.parse(pref(SET_KEY) || "null"); } catch (e) { o = null; } SETV = Object.assign({}, SET_DEF, o && typeof o === "object" ? o : {}); if (!Array.isArray(SETV.keys)) SETV.keys = []; if (!Array.isArray(SETV.alias)) SETV.alias = [];
+    if (SETV.homeTab === "export") { SETV.homeTab = "file"; pref(SET_KEY, JSON.stringify(SETV)); } if (pref("zdTakeoffRibLast") === "export") pref("zdTakeoffRibLast", "file"); }   // the Export tab is the File tab now
+  return SETV; }
 function setSave(ch){ SETV = Object.assign({}, setPref(), ch); pref(SET_KEY, JSON.stringify(SETV)); setApply(); return SETV; }
-function setApply(){ const o = setPref(); SNAP_PX = Math.max(4, Math.min(40, Math.round(+o.snapPx) || 11)); HIT_PX = Math.max(3, Math.min(30, Math.round(+o.hitPx) || 7)); document.documentElement.setAttribute("data-look", o.look === "classic" ? "classic" : o.look === "colourful" ? "colour" : "pro"); document.documentElement.toggleAttribute("data-condbtn", o.condBtn === true); keyChip(); }
+function setApply(){ const o = setPref(); SNAP_PX = Math.max(4, Math.min(40, Math.round(+o.snapPx) || 11)); HIT_PX = Math.max(3, Math.min(30, Math.round(+o.hitPx) || 7)); document.documentElement.setAttribute("data-look", o.look === "classic" ? "classic" : o.look === "colourful" ? "colour" : "pro"); document.documentElement.toggleAttribute("data-condbtn", o.condBtn === true); keyChip(); ribFitSoon(); }
 /* the look: Professional (the default — an older saved "colour" was the old default, so it opens Professional too), Colourful, Classic */
 const lookNow = () => { const l = setPref().look; return l === "classic" || l === "colourful" ? l : "pro"; };
 function ribHome(){   // the tab the ribbon opens on: My tools unless Settings → General says otherwise (a tab hidden in Customize is skipped)
@@ -11509,7 +11604,12 @@ function keyCombo(e){   // "Ctrl+Alt+L", "F3", "Ctrl+Shift+1" — "" for a modif
   return [e.ctrlKey || e.metaKey ? "Ctrl" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : "", n].filter(Boolean).join("+");
 }
 const keyOk = k => /^F([1-9]|1[0-2])$/.test(String(k).split("+").pop()) || /^(Ctrl|Alt)\+./.test(String(k));
-function keyCmd(t){ const L = paletteCmds(), t0 = String(t || "").split(" — ")[0]; return L.find(c => c.t === t) || L.find(c => c.t.split(" — ")[0] === t0) || null; }
+/* a shortcut saved by the name a command had before (Measure is Distance now, Material's Defaults is Material defaults; the palette's own
+   entries that copied a ribbon button go by the button's name) still runs it */
+const KEY_RENAMED = {"Measure": "Distance", "Defaults": "Material defaults", "Trace the whole floor": "Trace floor", "Auto area: every room in a window…": "Rooms in box", "Apply learned skills to the rooms on this page": "Apply skills",
+  "Areas by hatch pattern": "Hatch areas", "Name rooms by contents (this page)": "Name rooms", "Cut / fill from spot levels (earthworks)": "Cut / fill", "Show / hide the lines read from a scan": "Scan lines", "Backups of this project": "Backups"};
+function keyCmd(t){ const L = paletteCmds(); t = String(t || ""); let t0 = t.split(" — ")[0]; const n = KEY_RENAMED[t] || KEY_RENAMED[t0]; if (n && !L.some(c => c.t === t)) { t = n; t0 = n; }
+  return L.find(c => c.t === t) || L.find(c => c.t.split(" — ")[0] === t0) || null; }
 function settingsInit(){
   setApply(); $("snapOn").checked = setPref().snapStart !== false;
   document.addEventListener("keydown", e => {
@@ -11606,20 +11706,20 @@ function setPages(){   // [{id, n (name), d (what it holds), rows, reset}] — a
      reset: () => { const o = tbPref(); o.tabs = []; pref(TB_KEY, JSON.stringify(o)); tbApply(); wsSet({tb: "full"}); pcSave({off: (pcPref().off || []).filter(k => k !== "ui-tabs" && k !== "ui-ribbon"), compact: true}); setSave({look: SET_DEF.look, condBtn: SET_DEF.condBtn}); }},
     {id: "panels", n: "Panels & layout", d: "left and right panels, bars, ready-made layouts", rows: [
       {t: "html", n: "Ready-made layouts", html: () => `<div class="presets">${Object.entries(PC_PRESETS).map(([k, p]) => `<button class="btn" data-setp="${k}"><b>${esc(p.n)}</b><small>${esc(p.d)}</small></button>`).join("")}</div>`,
-        wire: paint => document.querySelectorAll("#dlgB [data-setp]").forEach(b => b.addEventListener("click", () => { const p = PC_PRESETS[b.dataset.setp]; S.lw = p.lw; S.rw = p.rw; S.lHide = p.lHide; S.rHide = p.rHide; pcSave({off: p.off.slice(), compact: p.compact}); setPanels(); toast("Layout: " + p.n, 1600); paint(); }))},
+        wire: paint => document.querySelectorAll("#dlgB [data-setp]").forEach(b => b.addEventListener("click", () => { const p = PC_PRESETS[b.dataset.setp]; S.lw = p.lw; S.rw = p.rw; S.pAuto = false; panHide(p.lHide, p.rHide); pcSave({off: p.off.slice(), compact: p.compact}); setPanels(); toast("Layout: " + p.n, 1600); paint(); }))},
       {h: "Left panel"},
-      {t: "tog", n: "Left panel", d: "conditions, pages, layers and properties", get: () => !S.lHide, set: v => { S.lHide = !v; setPanels(); }},
-      {t: "num", n: "Left panel width", u: "px", min: 160, max: 520, step: 10, get: () => S.lw, set: v => { S.lw = v; setPanels(); }},
+      {t: "tog", n: "Left panel", d: "conditions, pages, layers and properties", get: () => !panDock().l, set: v => { panHide(!v, panDock().r); setPanels(); }},
+      {t: "num", n: "Left panel width", u: "px", min: 160, max: 520, step: 10, get: () => S.lw, set: v => { S.lw = v; S.pAuto = false; setPanels(); }},
       ...PC_ITEMS.l.map(([k, n]) => ({t: "tog", n: n.replace(/^— /, ""), d: /^— /.test(n) ? "in the Properties box" : "", get: () => pcOn(k), set: v => pcSet(k, v)})),
       {h: "Right panel"},
-      {t: "tog", n: "Right panel", d: "the measurement sheet and the bill", get: () => !S.rHide, set: v => { S.rHide = !v; setPanels(); }},
-      {t: "num", n: "Right panel width", u: "px", min: 260, max: 820, step: 10, get: () => S.rw, set: v => { S.rw = v; setPanels(); }},
+      {t: "tog", n: "Right panel", d: "the measurement sheet and the bill", get: () => !panDock().r, set: v => { panHide(panDock().l, !v); setPanels(); }},
+      {t: "num", n: "Right panel width", u: "px", min: 260, max: 820, step: 10, get: () => S.rw, set: v => { S.rw = v; S.pAuto = false; setPanels(); }},
       ...PC_ITEMS.r.map(([k, n]) => ({t: "tog", n, get: () => pcOn(k), set: v => pcSet(k, v)})),
       {h: "Bars and navigation"},
       ...PC_ITEMS.u.filter(([k]) => k === "ui-cbar" || k === "ui-status").map(([k, n]) => ({t: "tog", n, get: () => pcOn(k), set: v => pcSet(k, v)})),
       {t: "tog", n: "Minimap", d: "the whole page in a corner while zoomed in", get: () => !!wsPref().mini, set: v => wsSet({mini: v})},
       {t: "sel", n: "Page thumbnails", o: [["s", "Small"], ["m", "Medium"], ["l", "Large"]], get: () => S.pgSz || "m", set: v => { S.pgSz = v; pref("zdTakeoffPgSz", v); renderPages(); }}],
-     reset: () => { const o = pcPref(); pcSave({off: ["l-keys", "r-info", "l-strip"].concat((o.off || []).filter(k => k === "ui-tabs" || k === "ui-ribbon" || k === "ui-agent")), compact: o.compact}); S.lw = 260; S.rw = 360; S.lHide = false; S.rHide = false; setPanels(); wsSet({mini: false}); S.pgSz = "m"; pref("zdTakeoffPgSz", ""); renderPages(); }},
+     reset: () => { const o = pcPref(); pcSave({off: ["l-keys", "r-info", "l-strip"].concat((o.off || []).filter(k => k === "ui-tabs" || k === "ui-ribbon" || k === "ui-agent")), compact: o.compact}); S.pAuto = true; panHide(false, false); setPanels(); wsSet({mini: false}); S.pgSz = "m"; pref("zdTakeoffPgSz", ""); renderPages(); }},
     {id: "view", n: "Drawing & display", d: "edit mode, background, dimmer, line weights, cursor", rows: [
       {t: "sel", n: "Edit mode", d: "PDF: dimmer 60 %, white, monochrome · AutoCAD: no dimming, black, the drawing's colours — and the lines Offset, Trim, Fillet … edit", o: [["pdf", "PDF mode"], ["cad", "AutoCAD mode"]], get: () => S.edMode === "cad" ? "cad" : "pdf", set: v => setEdMode(v, true)},
       {t: "sel", n: "Background", o: [["auto", "Auto — black for AutoCAD drawings, white for PDFs"], ["white", "White"], ["black", "Black"]], get: () => S.bg || "auto", set: v => setBg(v)},
@@ -12140,7 +12240,7 @@ function chatBadge(){
 }
 function chatInit(){   // Feedback (a friend) or Inbox (the owner) in the top bar
   const b = document.createElement("button"); b.className = "btn sm"; b.id = "bChat"; b.type = "button";
-  const set = () => { const me = chatMe() || chatGuest(); b.innerHTML = (me ? "&#128172; Feedback" : "&#128229; Inbox") + '<span class="chbadge" id="chBadge" hidden></span>';
+  const set = () => { const me = chatMe() || chatGuest(); b.innerHTML = (me ? '<svg class="ic" aria-hidden="true"><use href="#i-feedback"/></svg><span class="tl">Feedback</span>' : '<svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg><span class="tl">Inbox</span>') + '<span class="chbadge" id="chBadge" hidden></span>';
     b.title = me ? "Feedback — chat with Sajjad: ideas, problems, questions" : "Inbox — feedback and questions from the team; reply to them"; chatBadge(); };
   set(); $("bExport").after(b); b.onclick = () => chatToggle();
   window.addEventListener("zd-signed-in", () => { set(); setTimeout(chatPeek, 1500); });
@@ -12153,13 +12253,13 @@ function teamInit(){   // the team view: who is signed in, and Sign out (the pag
     const s = document.createElement("span"); s.id = "teamWho"; s.className = "small"; s.style.cssText = "white-space:nowrap;margin-left:6px";
     if (document.documentElement.hasAttribute("data-zd-guest")) {   // the login is switched off for now: in as a guest, counted
       s.title = "Open to everyone for now — no login needed. Each visit is counted (device and place) so the owner sees how many use the takeoff.";
-      s.innerHTML = `&#128100; Guest <button class="btn sm" id="bSignIn" title="Sign in with your team login — for the Feedback chat under your name">Sign in</button>`;
+      s.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Guest <button class="btn sm" id="bSignIn" title="Sign in with your team login — for the Feedback chat under your name">Sign in</button>`;
       $("bExport").after(s); $("bSignIn").onclick = async () => { try { await flushSave(); } catch (e) {} if (window.zdTeamSignIn) window.zdTeamSignIn(); };
       let told = "1"; try { told = localStorage.getItem("zd-guest-told") || ""; localStorage.setItem("zd-guest-told", "1"); } catch (e) {}
       if (!told) setTimeout(() => toast("Open to everyone for now — no login needed. Visits are counted (device and place) for the owner.", 7000), 1500);
       return;
     }
-    s.innerHTML = `&#128100; ${esc(n || "owner")} <button class="btn sm" id="bSignOut" title="Sign out — this computer forgets the login and the page asks for a username and password again; the login can then be used on another computer">Sign out</button>`;
+    s.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>${esc(n || "owner")} <button class="btn sm" id="bSignOut" title="Sign out — this computer forgets the login and the page asks for a username and password again; the login can then be used on another computer">Sign out</button>`;
     $("bExport").after(s); $("bSignOut").onclick = async () => { try { await flushSave(); } catch (e) {} try { if (window.zdTeamSignOut) await window.zdTeamSignOut(); } catch (e) {} location.reload(); }; };
   show(); window.addEventListener("zd-signed-in", show);
 }
@@ -12222,15 +12322,18 @@ function ribbonInit(){
   document.querySelectorAll("#tools .rtab").forEach(t => { t.addEventListener("dblclick", ribTog); t.addEventListener("click", () => { const o = pcPref(); if ((o.off || []).includes("ui-ribbon")) pcSave({off: o.off.filter(k => k !== "ui-ribbon"), compact: o.compact}); }); });
   pcApply(); settingsInit();
   $("bCustTb").onclick = () => tbDialog(); tbApply();
+  window.addEventListener("resize", ribFitSoon); { const rr = document.querySelector("#tools .rrow"); if (rr && window.ResizeObserver) { let w0 = -1; new ResizeObserver(() => { const w = rr.clientWidth; if (w !== w0) { w0 = w; ribFitSoon(); } }).observe(rr); } }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(ribFitSoon);
   $("rbCond").addEventListener("click", () => condPop()); $("rbAuto").addEventListener("click", () => autoMenu()); $("rbNos").addEventListener("click", () => nosMenu()); nosPaint();
   $("bMineStart").onclick = e => { e.preventDefault(); mineSet(MINE_START.filter(k => tbAll().some(x => x.k === k))); ribShow("mine"); toast("My tools: the usual takeoff tools — drag more onto the tab, right-click one to take it out, or Customize → My tools", 3600); };
   $("bMineQuick").onclick = e => { e.preventDefault(); if (P.proj) quickItemsDialog(); else toast("Open a project first", 2000); };
   ribHome();   // open on My tools every time the page is loaded / refreshed (Settings → General can choose another tab)
+  if ($("bTZr")) $("bTZr").onclick = () => uiZoom(1);   // the % between A− and A+: back to 100 %
   /* drag a tool from any tab onto the My tools tab or panel to keep it there as a favourite */
   const mineTab = document.querySelector('#tools .rtab[data-rtab="mine"]');
   const dropTargets = [mineTab, $("mineBox"), $("mineHint")].filter(Boolean);
   const dropClear = () => dropTargets.forEach(el => el.classList.remove("dropok"));
-  document.querySelectorAll('#tools .rpanel:not([data-rp="mine"]) .tool, #topTools .tool').forEach(b => {
+  document.querySelectorAll('#tools .rpanel:not([data-rp="mine"]) .tool, #topTools .tool, #stTools .tool').forEach(b => {
     b.draggable = true;
     b.addEventListener("dragstart", e => { const pn = b.closest("[data-rp]"); e.dataTransfer.setData("text/plain", (pn ? pn.dataset.rp : "top") + "/" + tbKey(b)); e.dataTransfer.effectAllowed = "copy"; b.classList.add("dragging"); });
     b.addEventListener("dragend", () => { b.classList.remove("dragging"); dropClear(); });
@@ -12243,12 +12346,18 @@ function ribbonInit(){
   const FN = {openings: () => openingsDialog(), revcost: () => revCompareDialog(), floors: () => floorsDialog(), quick: () => quickItemsDialog(), autowin: () => S.page ? autoWindowUI() : toast("Open a drawing first", 2000),
     symbols: () => symCountDialog(), labels: () => labelsDialog(), levels: () => levelsMenu(), cutfill: () => cutFillDialog(), sheetlinks: () => sheetLinksMake(), hatchsplit: () => hatchSplitDialog(), cadcmp: () => cadCompareDialog(),   // (PlanSwift's: My symbols, earthworks, Auto Bookmark, ceilings by pattern)
     matview: () => matShow(), matkind: () => matShow("kind"), matfloor: () => matShow("floor"), matpage: () => matShow("page"), matitem: () => matShow("item"), matcond: () => matShow("cond"),   // the Material tab
-    mattot: () => matDialog(), matset: () => matSetupDialog(), matdef: () => matDefDialog(), matsteel: () => steelDialog(), matxls: () => exportMatExcel(), workbook: () => openWb(), wbxls: () => wbXls(), boq: () => openBoq(), boqxls: () => boqXls()};
+    mattot: () => matDialog(), matset: () => matSetupDialog(), matdef: () => matDefDialog(), matsteel: () => steelDialog(), matxls: () => exportMatExcel(), workbook: () => openWb(), wbxls: () => wbXls(), boq: () => openBoq(), boqxls: () => boqXls(),
+    backups: () => backupsDialog(), recover: () => recoverDialog()};   // the File tab
+  Object.keys(AUTO_RUN).forEach(k => { FN[k] = () => AUTO_RUN[k](); });   // the Auto tab: the Auto takeoff menu's own entries
+  FN.levels = b => levelsMenu(b);
   const PX = {bDefaults: () => settingsDialog("measure")};   // Costing → Defaults: the top bar's Defaults is now in Settings (the tool keeps its name, so My tools keeps it)
   document.querySelectorAll("#tools [data-px]").forEach(b => b.addEventListener("click", () => { if (PX[b.dataset.px]) return PX[b.dataset.px](); const t = $(b.dataset.px); if (t && !t.disabled) t.click(); setTimeout(syncPx, 60); }));
-  document.querySelectorAll("#tools [data-fn]").forEach(b => b.addEventListener("click", () => { if (P.proj && FN[b.dataset.fn]) FN[b.dataset.fn](); else toast("Open a project first", 2000); }));
-  const syncPx = () => document.querySelectorAll("#tools [data-px]").forEach(b => { const t = $(b.dataset.px); b.classList.toggle("on", !!t && t.classList.contains("tg2") && t.classList.contains("on")); });
-  setInterval(() => { syncPx(); syncMine(); }, 800);
+  document.querySelectorAll("#tools [data-fn]").forEach(b => b.addEventListener("click", () => { if (P.proj && FN[b.dataset.fn]) FN[b.dataset.fn](b); else toast("Open a project first", 2000); }));
+  const syncPx = () => { document.querySelectorAll("#tools [data-px]").forEach(b => { const t = $(b.dataset.px); b.classList.toggle("on", !!t && t.classList.contains("tg2") && t.classList.contains("on")); });
+    document.querySelectorAll("#viewPop [data-vpx]").forEach(b => { const t = $(b.dataset.vpx); b.classList.toggle("on", !!t && t.classList.contains("on")); });   // the View ▾ copies of the View tab's own switches
+    const sl = document.querySelector('#tools [data-fn="scanlines"]'); if (sl) sl.classList.toggle("on", !!(S.vecShow && S.vecShow.on && S.vecShow.key === S.key)); };
+  document.querySelectorAll("#viewPop [data-vpx]").forEach(b => b.addEventListener("click", () => { const t = $(b.dataset.vpx); if (t && !t.disabled) t.click(); syncPx(); }));
+  syncPx(); syncMine(); setInterval(() => { syncPx(); syncMine(); }, 800);
   $("propsHead").addEventListener("click", () => $("propsBox").classList.toggle("min"));
   /* left panel: filter and type tabs of the condition list */
   $("pageStrip").addEventListener("click", e => { const t = e.target.closest("[data-pg]"); if (!t) return; const [f, p2] = t.dataset.pg.split("|"); gotoPage(f, +p2); });
@@ -14224,14 +14333,14 @@ function paletteCmds(){
   const L = [], seen = new Set();
   const add = (t, run, g, k, id) => { t = palClean(t); if (!t || seen.has(g + "|" + t)) return; seen.add(g + "|" + t); L.push({t, run, g, k: k || "", id: id || ""}); };
   const btn = (b, g) => {
-    if (b.disabled || b.closest("#dlgBack,#pal,#ctx")) return;
+    if (b.disabled || b.closest("#dlgBack,#pal,#ctx") || (TEAM && b.hasAttribute("data-bak"))) return;   // (the team view has no Backups / Recover)
     const k = [...b.querySelectorAll("kbd")].map(x => x.textContent).join("+"), c = b.cloneNode(true); c.querySelectorAll("kbd,.vdot").forEach(x => x.remove());
     let t = palClean(c.textContent); const ti = palClean((b.title || "").split(/ — | \(|: /)[0]);
     if (t.length < 3) t = ti; else if (ti && ti.toLowerCase() !== t.toLowerCase() && ti.length < 50 && !ti.toLowerCase().includes(t.toLowerCase())) t = t + " — " + ti;
     add(t, () => b.click(), g, k, b.dataset.tool ? "tool:" + b.dataset.tool : b.dataset.mod ? "mod:" + b.dataset.mod : b.dataset.rv ? "rv:" + b.dataset.rv : b.dataset.fn ? "fn:" + b.dataset.fn : b.id ? "#" + b.id : "");
   };
   if (!P.proj) {
-    add("New project", () => $("bNewProj").click(), "Project"); add("Import project (.json or .zdtakeoff)", () => $("impIn").click(), "Project"); add("Export projects (.zdtakeoff) — every project with its PDFs, to another computer", exportAllDialog, "Project"); add("Recover a deleted project (from its backups)", recoverDialog, "Project"); add("Full screen", fullScreen, "View");
+    add("New project", () => $("bNewProj").click(), "Project"); add("Import project (.json or .zdtakeoff)", () => $("impIn").click(), "Project"); add("Export projects (.zdtakeoff) — every project with its PDFs, to another computer", exportAllDialog, "Project"); if (!TEAM) add("Recover a deleted project (from its backups)", recoverDialog, "Project"); add("Full screen", fullScreen, "View");
     add("Settings — every option in one window", () => settingsDialog(), "Settings", "Ctrl+,", "settings"); add("Command aliases… — your own short names for commands", () => aliasDialog(), "Settings", "", "aliases");
     return palAlias(L);
   }
@@ -14244,13 +14353,10 @@ function paletteCmds(){
   add("Markups list — filter, statuses, replies, summaries (Alt+L)", () => mlToggle(true), "View");
   add("Next unchecked measurement", nextUnchecked, "Check");
   if (S.page) add((S.unmOn ? "Hide" : "Show") + " what is not measured yet — the spaces inside the walls no area covers, shaded red", () => unmToggle(), "Check", "", "unmshow");
-  if (S.page) add("Name rooms by contents (this page) — Bath, Kitchen, Stair, Lift/Shaft, Balcony, Store from the lines in each (by layer)", nameRooms, "Modify");
   add("Combine the selected areas into one (union) — merge them, small gaps between them filled", () => combineAreas(), "Modify");
-  if (S.page) add("Trace the whole floor — every room, washroom, corridor, threshold and wall run from the drawing's wall layers (a CAD PDF, or the AutoCAD plan on screen)", traceFloorUI, "Tool");
-  if (S.page) add("Auto area: every room in a window…", autoWindowUI, "Tool");
-  add("Learned skills — how your team takes off (the agent learns it from your takeoffs)", () => learnDialog(), "Tool"); if (S.page) add("Apply learned skills to the rooms on this page", () => learnApply("page"), "Tool");
-  if (S.page) { add("Areas by hatch pattern — ceilings / floors grouped by the pattern drawn inside them", () => hatchSplitDialog(), "Tool"); add("Spot levels — click in, or read the levels written on the drawing (earthworks)", levelsPlace, "Tool");
-    add("Spot levels — read those written on this page", levelsRead, "Tool"); add("Spot levels on this page — edit, delete, unit", levelsList, "Tool"); add("Cut / fill from spot levels (earthworks)", () => cutFillDialog(), "Tool"); }
+  /* (Name rooms, Trace floor, Rooms in box, Learned skills, Apply skills, Hatch areas, Cut / fill, Scan lines and Backups come from their ribbon buttons above, one entry each) */
+  if (S.page) { add("Spot levels — click in, or read the levels written on the drawing (earthworks)", levelsPlace, "Tool");
+    add("Spot levels — read those written on this page", levelsRead, "Tool"); add("Spot levels on this page — edit, delete, unit", levelsList, "Tool"); }
   add("Check before export (errors and warnings)", exportMenu, "Check");
   add("Excel measurement sheet", exportExcel, "Export"); add("CSV", exportCsv, "Export"); add("BOQ Excel — house format (Main BOQ + Measurement + Summary)", boqXls, "Export"); add("BOQ (house format) — standard items, floors, Main BOQ", openBoq, "Costing");
   if (S.page) add("DXF (AutoCAD) — this page's takeoff as drawing layers", exportDxf, "Export", "", "dxf");
@@ -14261,7 +14367,7 @@ function paletteCmds(){
   add("All project sheets (.pdf)", () => exportPdf(true, "ui"), "Export"); add("Project (.json) — measurements only", exportJson, "Export");
   add("Project + PDFs (.zdtakeoff) — to move to another computer", exportBundle, "Export"); add("All projects + PDFs (.zdtakeoff) — every project, to another computer", exportAllDialog, "Export");
   if (S.page && !cadMeta(S.fileId)) { add("Bluebeam: import this PDF's markups — measurements become conditions", () => bbImport(S.fileId), "Page");
-    const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View", "", "bbshow"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View", "", "bbshow"); } if (!TEAM) add("Backups of this project", () => backupsDialog(), "Project"); add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
+    const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View", "", "bbshow"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View", "", "bbshow"); } add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
   if (S.page) add("Plot / print — a window, the view or the page, at a scale", plotDialog, "Export", "Ctrl+P", "plot");
   if (S.page && cadMeta(S.fileId)) add("AutoCAD quantities — lengths, areas and blocks from the drawing", () => cadQtyDialog(), "Page");
   add("Background: black, as AutoCAD's model space", () => setBg("black"), "View"); add("Background: white", () => setBg("white"), "View"); add("Background: auto — black for AutoCAD drawings, white for PDFs", () => setBg("auto"), "View");
@@ -14279,7 +14385,7 @@ function paletteCmds(){
   add("Export the pages with takeoff as one PDF…", () => exportPagesDialog({scope: "tk", fmt: "pdf"}), "Export"); add("Export pages as PNG images (high resolution)…", () => exportPagesDialog({fmt: "png"}), "Export");
   add("Takeoff report — print or save as PDF", reportPrint, "Export"); add("Report… — rows by condition, page or floor, your columns, totals — Excel or CSV", reportDialog, "Export");
   add("Import PDFs — choose pages, version set…", () => $("impPdfIn").click(), "Project"); add("Add a folder of PDFs…", () => $("dirIn").click(), "Project"); add("Add photos / scans as pages (JPG, PNG)…", () => $("imgIn").click(), "Project");
-  add("Sheet info from the title blocks (AI read)…", () => autoSheetDialog(), "Page"); add("Read scanned drawings — OCR: words and lines (walls, beams, columns)…", () => ocrDialog(), "Page"); add("Show / hide the lines read from a scan", () => vecToggle(), "View");
+  add("Sheet info from the title blocks (AI read)…", () => autoSheetDialog(), "Page"); add("Read scanned drawings — OCR: words and lines (walls, beams, columns)…", () => ocrDialog(), "Page");
   add("Pages panel — search, filter, pin and tick pages", () => wsLayout("pages"), "View");
   [["takeoff", "Workspace: takeoff (all panels)"], ["focus", "Workspace: drawing only"], ["pages", "Workspace: pages + drawing"], ["check", "Workspace: pages + measurement sheet"]].forEach(([l, t]) => add(t, () => wsLayout(l), "View"));
   add("Toolbar: icons only / icons and names", () => wsSet({tb: wsPref().tb === "icons" ? "full" : "icons"}), "View"); add("Minimap on / off", () => wsSet({mini: !wsPref().mini}), "View"); add("Full screen", fullScreen, "View");
@@ -14704,13 +14810,13 @@ function ctxHtml(L){
     if (x.h != null) return `<div class="chd"><b>${esc(x.h)}</b>${x.s ? `<span>${esc(x.s)}</span>` : ""}</div>`;
     const i = CTX_FN.push(x.fn || null) - 1;
     if (x.sub) return `<div class="ci sub${x.dis || !x.sub.length ? " dis" : ""}"><span class="ct">${esc(x.t)}</span><span class="ck">&#9656;</span><div class="cm">${x.sub.length ? ctxHtml(x.sub) : '<div class="ci dis"><span class="ct">(none)</span></div>'}</div></div>`;
-    return `<div class="ci${x.dis ? " dis" : ""}${x.dng ? " dng" : ""}" data-ci="${i}"><span class="ct">${x.on ? "&#10003; " : ""}${esc(x.t)}</span>${x.k ? `<span class="ck">${esc(x.k)}</span>` : ""}</div>`;
+    return `<div class="ci${x.dis ? " dis" : ""}${x.dng ? " dng" : ""}${x.cls ? " " + x.cls : ""}" data-ci="${i}"><span class="ct">${x.on ? "&#10003; " : ""}${esc(x.t)}</span>${x.k ? `<span class="ck">${esc(x.k)}</span>` : ""}</div>`;
   }).join("");
 }
 function ctxShow(L, x, y){
   const m = $("ctx"); CTX_FN = [];
-  const pin = {t: S.ctxPinned ? "Unpin menu" : "📌 Keep menu open for screenshot", fn: () => { S.ctxPinned = !S.ctxPinned; ctxShow(L, x, y); }};
-  m.innerHTML = ctxHtml([pin, {sep: 1}, ...L]); m.classList.add("on");
+  const pin = {t: S.ctxPinned ? "📌 Unpin this menu" : "📌 Keep this menu open", cls: "cpin", fn: () => { S.ctxPinned = !S.ctxPinned; ctxShow(L, x, y); }};   // (for a screenshot: the menu stays until unpinned)
+  m.innerHTML = ctxHtml([...L, {sep: 1}, pin]); m.classList.add("on");
   const r = m.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
   m.style.left = Math.max(4, Math.min(x, W - r.width - 4)) + "px"; m.style.top = Math.max(4, Math.min(y, H - r.height - 4)) + "px";
   m.classList.toggle("flip", x + r.width + 220 > W);   // submenus open to the left near the right edge
@@ -15164,10 +15270,10 @@ function wire(){
     if (!((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "p")) return;
     e.preventDefault(); e.stopPropagation(); if (P.proj && S.page && !$("dlgBack").classList.contains("on")) plotDialog();
   }, true);
-  $("warnbar").addEventListener("click", e => { if (e.target.closest("[data-reload]")) { clearTimeout(saveT); savePr = null; location.reload(); } });   // this tab's pending change is dropped, not written over the other's
+  $("warnbar").addEventListener("click", e => { if (e.target.closest("[data-reload]")) { clearTimeout(saveT); savePr = null; location.reload(); } else if (e.target.closest("[data-wbver]")) wbVerify(); else { const l = e.target.closest(".wbl"); if (l) l.classList.toggle("open"); } });   // this tab's pending change is dropped, not written over the other's
   window.addEventListener("blur", () => { if (S.space) { S.space = false; stage().classList.toggle("pan", S.tool === "pan"); } });   // Space released in another window must not leave pan on
   $("ctx").addEventListener("click", e => { const sb = e.target.closest(".ci.sub"); if (sb && !e.target.closest("[data-ci]")) { if (!sb.classList.contains("dis")) { $("ctx").querySelectorAll(".ci.sub.open").forEach(x => { if (x !== sb && !x.contains(sb)) x.classList.remove("open"); }); sb.classList.toggle("open"); } return; }   // a tap opens a submenu (touch: no hover)
-    const it = e.target.closest("[data-ci]"); if (!it || it.classList.contains("dis")) return; const fn = CTX_FN[+it.dataset.ci]; if (!(S.ctxPinned && it.dataset.ci === "0")) ctxClose(); if (fn) fn(); });
+    const it = e.target.closest("[data-ci]"); if (!it || it.classList.contains("dis")) return; const fn = CTX_FN[+it.dataset.ci]; if (!(S.ctxPinned && it.classList.contains("cpin"))) ctxClose(); if (fn) fn(); });   // (the pin, now at the bottom: a pinned menu stays while it is unpinned)
   $("ctx").addEventListener("contextmenu", e => e.preventDefault());
   document.addEventListener("pointerdown", e => { if (!S.ctxPinned && !e.target.closest("#ctx")) ctxClose(); }, true);
   window.addEventListener("blur", () => { if (!S.ctxPinned) ctxClose(); });
@@ -15283,7 +15389,8 @@ function wire(){
   $("bFitW").onclick = () => { fitWidth(); vOpen(false); };
   { const hd = document.querySelector("header"), tb = $("tools"), ro = new ResizeObserver(() => { const R = document.documentElement.style; R.setProperty("--hh", hd.offsetHeight + "px");
       R.setProperty("--tb", Math.round(Math.max(hd.getBoundingClientRect().bottom, tb ? tb.getBoundingClientRect().bottom : 0)) + "px"); });   // --tb: the ribbon's lower edge — the Claude panel opens under it, not over its right end (Select, Pan, Snap…)
-    ro.observe(hd); if (tb) ro.observe(tb); }   // the bar's height (one row, or two on a narrower screen)
+    ro.observe(hd); if (tb) ro.observe(tb);
+    const sb = $("sBar"); if (sb) { new ResizeObserver(() => document.documentElement.style.setProperty("--sb", sb.offsetHeight + "px")).observe(sb); } }   // the bar's height (one row, or two on a narrower screen)
   if ($("rbLblDed")) $("rbLblDed").onclick = dedLblToggle;   // View ribbon: Cut-out labels on / off, and ⚙ for the rest
   if ($("rbLblMenu")) $("rbLblMenu").onclick = e => { e.stopPropagation(); lblMenu(e.currentTarget); };
   $("bLbl").onclick = () => setLblOn(!S.lbl.on); $("bLblSet").onclick = () => { vOpen(false); labelDialog(); }; $("bLegend").onclick = () => legendButton();
@@ -19316,9 +19423,10 @@ function pickPoint(msg){   // one click on the drawing -> [x, y] in page points,
     ov.addEventListener("pointerdown", e => { if (e.button !== 0 || S.space) return; e.preventDefault(); e.stopPropagation(); const a = evPos(e); done(toBase(a[0], a[1])); });
   });
 }
-function levelsMenu(){
+function levelsMenu(anchor){
   if (!P.proj || !S.page) return toast("Open a drawing first", 2000);
-  const r = ribAnchor("rbAuto").getBoundingClientRect(), n = lvHere().length;
+  const vis = anchor && ([anchor].concat([...document.querySelectorAll("#mineBox [data-mine]")].filter(c => c.__src === anchor))).find(x => x.offsetParent);
+  const r = (vis || ribAnchor("rbAuto")).getBoundingClientRect(), n = lvHere().length;
   ctxShow([{h: "Spot levels", s: n + " on this page · levels in " + lvUnit()}, {t: "Click to add spot levels…", fn: levelsPlace}, {t: "Read the levels written on this page…", fn: levelsRead},
     {t: "Spot levels on this page — edit, delete, unit…", fn: levelsList}, {sep: 1}, {t: "Cut / fill from these levels…", fn: () => cutFillDialog(), dis: n < 3}], r.left, r.bottom + 4);
 }
@@ -19849,28 +19957,59 @@ function agentAnswer(t){
   return {answer: [], on_drawing: onDwg};
 }
 
-/* side panels: drag the inner edge to resize, ⟨ ⟩ to hide; sizes kept per browser */
+/* side panels: drag the inner edge to resize, ⟨ ⟩ to hide; sizes kept per browser. Until they are sized by hand their widths follow the
+   window (200 / 260 px at 1366 px, 260 / 360 px from 1600 px), so a laptop keeps half its screen for the drawing. Below 1280 px they are
+   drawers over the drawing, closed until opened (the edge buttons, or anything that shows a panel); the drawing, the ribbon or a bar
+   clicked closes them */
+const PANEL_DRAWER = 1280;
+function panAuto(){ const f = Math.max(0, Math.min(1, (window.innerWidth - 1366) / 234)); return {lw: Math.round(200 + 60 * f), rw: Math.round(260 + 100 * f)}; }
+function panDock(){ return S.drw && S.dock ? S.dock : {l: !!S.lHide, r: !!S.rHide}; }   // the panels as docked: below 1280 px, as they will be on a wider window
+/* a layout's choice of panels (a ready-made layout, the workspace menu, the panel settings, Settings → Panels): below 1280 px it is kept
+   for the docked layout and the drawers stay closed (they open by their edge buttons) */
+function panHide(l, r){
+  if (!S.drw) { S.lHide = !!l; S.rHide = !!r; return; }
+  S.dock = {l: !!l, r: !!r}; S.lHide = S.rHide = true;
+  setTimeout(() => toast("Panels kept for a wider window — here (below 1280 px) they are drawers: ⟩ and ⟨ at the drawing's edges open them", 3200), 0);
+}
 function setPanels(){
-  const app = $("app"), sw = document.querySelector(".app > .stagewrap"), rp = document.querySelector(".app > aside.panel.right"), wide = window.innerWidth > 860;
-  sw.style.gridColumn = wide ? "2" : ""; rp.style.gridColumn = wide ? "3" : "";   // a hidden panel must not pull the drawing into its column
-  document.querySelector(".app > aside.panel:not(.right)").style.display = S.lHide ? "none" : "";
-  rp.style.display = S.rHide ? "none" : "";
+  const app = $("app"), sw = document.querySelector(".app > .stagewrap"), lp = document.querySelector(".app > aside.panel:not(.right)"), rp = document.querySelector(".app > aside.panel.right");
+  const W = window.innerWidth, wide = W > 860, drw = wide && W < PANEL_DRAWER;
+  if (drw !== !!S.drw) {   // into drawers: both closed, the docked state kept for a wider window; out of them: that state back
+    if (drw) { S.dock = {l: !!S.lHide, r: !!S.rHide}; S.lHide = S.rHide = true; } else if (S.dock) { S.lHide = S.dock.l; S.rHide = S.dock.r; S.dock = null; }
+    S.drw = drw;
+  }
+  if (S.pAuto) Object.assign(S, panAuto());
+  document.body.classList.toggle("pdrw", drw);
+  sw.style.gridColumn = drw ? "1" : wide ? "2" : ""; rp.style.gridColumn = wide && !drw ? "3" : "";   // a hidden panel must not pull the drawing into its column
+  lp.style.display = S.lHide ? "none" : ""; rp.style.display = S.rHide ? "none" : "";
   $("openL").style.display = S.lHide ? "" : "none"; $("openR").style.display = S.rHide ? "" : "none";
-  const lw = S.lHide ? 0 : S.lw, rw = S.rHide ? 0 : S.rw, k = S.pk = Math.min(uiZoomNow(), Math.max(lw + rw, window.innerWidth * .6) / Math.max(1, lw + rw));   // the software's zoom widens the panels with their text, as far as the drawing keeps 40 % of the width
-  app.style.gridTemplateColumns = wide ? `${Math.round(lw * k)}px minmax(0,1fr) ${Math.round(rw * k)}px` : "";
-  pref("zdTakeoffPanels3", JSON.stringify({lw: S.lw, rw: S.rw, lHide: !!S.lHide, rHide: !!S.rHide}));
+  const lw = S.lHide ? 0 : S.lw, rw = S.rHide ? 0 : S.rw, k = S.pk = drw ? uiZoomNow() : Math.min(uiZoomNow(), Math.max(lw + rw, W * .6) / Math.max(1, lw + rw));   // the software's zoom widens the panels with their text, as far as the drawing keeps 40 % of the width
+  app.style.gridTemplateColumns = drw ? "minmax(0,1fr)" : wide ? `${Math.round(lw * k)}px minmax(0,1fr) ${Math.round(rw * k)}px` : "";
+  lp.style.width = drw ? Math.round(Math.min(S.lw, W * .8 / k)) + "px" : ""; rp.style.width = drw ? Math.round(Math.min(S.rw, W * .8 / k)) + "px" : "";   // (a drawer's width is before the software's zoom, which its CSS zoom adds)
+  document.body.classList.toggle("lpn", wide && S.lw * k < 280); document.body.classList.toggle("lpn2", wide && S.lw * k < 230); document.body.classList.toggle("rpn", wide && S.rw * k < 330);   // narrow panels: their headers in short words
+  const dk = panDock();
+  pref("zdTakeoffPanels3", JSON.stringify({lw: Math.round(S.lw), rw: Math.round(S.rw), lHide: dk.l, rHide: dk.r, auto: !!S.pAuto}));
   if (S.page) { applyView(); renderHi(); }
 }
 function wirePanels(){
-  try { Object.assign(S, {lw: 260, rw: 360}, JSON.parse(pref("zdTakeoffPanels3") || "{}")); } catch (e) { S.lw = 260; S.rw = 360; }
+  let o = null; try { o = JSON.parse(pref("zdTakeoffPanels3") || "null"); } catch (e) { o = null; } o = o && typeof o === "object" ? o : {};
+  S.lw = +o.lw || 260; S.rw = +o.rw || 360; S.lHide = !!o.lHide; S.rHide = !!o.rHide;
+  S.pAuto = "auto" in o ? !!o.auto : !o.lw || (+o.lw === 260 && +o.rw === 360);   // never sized by hand (the old default saved): the widths follow the window
   const drag = (el, side) => el.addEventListener("pointerdown", e => {
     e.preventDefault(); el.setPointerCapture(e.pointerId); const x0 = e.clientX, w0 = side === "l" ? S.lw : S.rw;
-    const mv = ev => { const d = (ev.clientX - x0) / (S.pk || 1); if (side === "l") S.lw = Math.max(160, Math.min(520, w0 + d)); else S.rw = Math.max(260, Math.min(820, w0 - d)); setPanels(); };
+    const mv = ev => { const d = (ev.clientX - x0) / (S.pk || 1); S.pAuto = false; if (side === "l") S.lw = Math.max(160, Math.min(520, w0 + d)); else S.rw = Math.max(260, Math.min(820, w0 - d)); setPanels(); };
     const up = () => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); };
     el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); });
   drag($("rzL"), "l"); drag($("rzR"), "r");
   $("hideL").onclick = () => { S.lHide = true; setPanels(); }; $("hideR").onclick = () => { S.rHide = true; setPanels(); };
-  $("openL").onclick = () => { S.lHide = false; setPanels(); }; $("openR").onclick = () => { S.rHide = false; setPanels(); };
+  $("openL").onclick = () => { S.lHide = false; if (S.drw) S.rHide = true; setPanels(); }; $("openR").onclick = () => { S.rHide = false; if (S.drw) S.lHide = true; setPanels(); };   // one drawer at a time
+  document.addEventListener("pointerdown", e => {   // a drawer open: the drawing, the ribbon, the top bar or the status bar clicked closes it (a click on the drawing does only that)
+    if (!S.drw || (S.lHide && S.rHide)) return; const t = e.target;
+    if (!(t instanceof Element) || t.closest(".app > aside.panel, .openp, #dlgBack, #ctx, #pop, #aiPanel") || !t.closest(".app, #tools, header, #sBar")) return;
+    S.lHide = S.rHide = true; setPanels();
+    if (t.closest("#panes")) { e.preventDefault(); e.stopPropagation(); S.drwEat = Date.now(); }
+  }, true);
+  document.addEventListener("click", e => { if (S.drwEat && Date.now() - S.drwEat < 900 && e.target instanceof Element && e.target.closest("#panes")) { e.preventDefault(); e.stopPropagation(); } S.drwEat = 0; }, true);
   window.addEventListener("resize", () => setPanels());
   setPanels();
 }
@@ -20028,7 +20167,8 @@ function setDim(on){   // on = true/false, or a dimming level 0-90 %
   S.dim = typeof on === "number" ? on > 0 : on;
   const d = S.dim ? S.dimPct / 100 : 0, c = 1 - d, b = 1 / (0.5 + 0.5 * c);
   PANES.forEach(pn => pn.el.stage.style.setProperty("--dimf", d ? `contrast(${c.toFixed(3)}) brightness(${b.toFixed(3)})` : "none"));
-  $("bDim").classList.toggle("on", S.dim); $("dimPct").value = S.dimPct || 50; $("dimLbl").textContent = (S.dim ? S.dimPct : 0) + "%"; const _rp = $("ribDimPct"); if (_rp) _rp.value = S.dimPct || 50; const _rl = $("ribDimLbl"); if (_rl) _rl.textContent = (S.dim ? S.dimPct : 0) + "%";
+  const dv = S.dim ? S.dimPct || 0 : 0;   // the slider sits where its label says: at 0 while the dimmer is off (the level is kept for the next time it is on)
+  $("bDim").classList.toggle("on", S.dim); $("dimPct").value = dv; $("dimLbl").textContent = dv + "%"; const _rp = $("ribDimPct"); if (_rp) _rp.value = dv; const _rl = $("ribDimLbl"); if (_rl) _rl.textContent = dv + "%";
   pref("zdTakeoffDim", S.dim ? String(S.dimPct) : "0"); viewMark();
 }
 function setThin(on){ S.thin = on; pref("zdTakeoffThin", on ? "1" : "0"); lwMark(); viewMark(); renderAll(); }
@@ -21736,12 +21876,12 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   try { DB = await openDB(); } catch (e) { $("drop").innerHTML = '<div class="box">This browser blocks local storage (private window?) — projects cannot be saved here.</div>'; return; }
   trashPurge().catch(() => {});   // drawings of projects deleted more than 30 days ago
   if (location.protocol !== "file:") learnSeedLoad().finally(() => learnTeamLoad());   // the reference method, then the team's learned method, added to this browser's
-  window.zdTakeoff = {boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
+  window.zdTakeoff = {ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
     mkStyle, mkClean, mkSanitize, mkFit, mkWrap, stampSub, assetRec, mkAssetsFor, mkMenu, exportPdf, exportBundle, importBundle, exportAll, exportAllDialog, importAll, bundleHead, bundleStore, migrate, mlToggle, mlRows, mkLayers, mkSpaceOf, mlSummary, recoverDialog, orphanBackups, backupPids, squareToWalls, squareUpSel, autoAreaWindow, rasterRooms, parsePitch, pitchOf, slopeF, pitchIn, pitchText, dimText, rowDesc, measText, cornerDeg, exportExcel, exportCsv, itemTotalsList, condTotalsList, backupsDialog, showStart, dmyHm, mergeFile, mergeBuf, mergeProject, bundleUnpack, verCheck, verReload, autoUpd, APP_V, trashProject, trashBack, trashPurge, liveKeys, TRASH_DAYS, unmeasured, unmToggle, unmHit, roomKind, kindNamer, nameRooms, colVals, colsDialog, colXl, colKey, colsOf, copyToPagesDialog, dupOnPage, polyBool, boolArea, floorFin, overlapCheck, overlapFix, overlapDialog, combineAreas, unmergeAreas, zoomTo, pdfPreview, prevAlways, pdfMerge, expSave, plotTkOpts, plotShow, plotInfo, PLOT_LBL, plotPref, reportBuild, reportHtml, reportDialog, reportExcel, reportCsv, repPref, xlCol, setMag, magDraw, MAG, rotSync, rotOf, vpOf, ovPlan, unmAuto, unmAt, unmGeo, pvSig,
-    settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow,
+    settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow, ribFollow, AUTO_RUN, TB_MOVED, tbMigrate, tbAll, uiZoom, levelsMenu,
     cmdSpy: (f, pass) => { CMD_SPY = typeof f === "function" ? f : null; CMD_SPY_PASS = !!pass; }, cmdSuggest, cmdName, cmdPick, cmdTypeHere, keyScheme, keyChip, palHead, PAL_ALIAS, aliasDialog, aliasAdd, aliasUser, aliasRemove, cmdLayer, cmdLayers, cmdErase, cmdProps, cmdRegen,
     floorsOf, floorAt, floorOf, floorTotals, floorAdd, floorMove, floorRename, floorDelete, floorSetBox, floorOrder, floorSplitCounts, floorSplitConds, floorShareSet, condShort, floorTitleName, floorDetect, floorRank, keyOf, mutate, renderConds,
     floorsDialog, floorAddMany, floorNext, floorTitleIn, floorZoom, floorMenu, floorBoxStart, floorNewAsk, floorLegends, floorLegendSplit, legendFloorSet, legendFit, legendTitle, floorTitleOf,

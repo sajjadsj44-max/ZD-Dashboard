@@ -80,6 +80,7 @@ function makePdf(){
   const conds = () => txt("#condList");
   let cl = await conds();
   ok(/120\.000/.test(cl) && /\bSft\b/.test(cl) && !/m²/.test(cl), "the conditions list in Sft");
+  await page.setViewportSize({width: 1920, height: 1000}); await wait(400);   // (a narrow drawing bar folds the units chip away — the scale window has the units too, checked below)
   ok(/ft · Sft · cft/.test(await txt("#unitChip")) && await page.isVisible("#unitChip"), "the units chip by the scale reads ft · Sft · cft");
   const sh0 = await txt("#sheet");
   ok(/1 × 12\.000 × 10\.000/.test(sh0) && /120\.000 Sft/.test(sh0), "the sheet: 1 × 12.000 × 10.000 = 120.000 Sft");
@@ -88,6 +89,11 @@ function makePdf(){
   await page.click("#unitChip"); await wait(400);
   ok((await T(() => zdTakeoff.P.proj.units)) === "m" && await T(() => zdTakeoff.isM()), "one click on the chip: the project is in metres");
   ok(/m · m² · m³/.test(await txt("#unitChip")), "the chip reads m · m² · m³");
+  await page.setViewportSize({width: 1440, height: 900}); await wait(400);
+  ok(!(await page.isVisible("#unitChip")), "a narrower drawing bar folds the units chip away");
+  await page.click("#scaleChip"); await page.waitForSelector('#dlgB [data-units="m"]', {timeout: 5000}); await wait(150);
+  ok(await T(() => { const m = document.querySelector('#dlgB [data-units="m"]'), f = document.querySelector('#dlgB [data-units="ft"]'); return m.classList.contains("on") && !f.classList.contains("on"); }), "…the scale window (the scale chip) carries the units: m · m² · m³ chosen");
+  await T(() => document.getElementById("dlgCancel").click()); await wait(200);
   ok(await T(() => zdTakeoff.P.proj.items.every(i => i.pts.length)) && near(await T(() => zdTakeoff.P.proj.conds.find(c => c.name === "Wall plaster").h), 10), "the measurements themselves are unchanged (kept in feet)");
   cl = await conds();
   ok(/11\.150/.test(cl) && /m²/.test(cl) && /1\.695/.test(cl) && /m³/.test(cl) && /18\.581/.test(cl) && !/120\.000/.test(cl), "the conditions list: 11.150 m², 1.695 m³, 18.581 m² (Sft and cft gone)");
