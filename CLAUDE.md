@@ -46,6 +46,8 @@
   loads its `dotnet.js` with takeoff.js's `?v=`, so bump that `?v=` after a rebuild. It runs in a sandboxed frame of the page,
   never in a worker (Chrome 156 crashes a worker that starts .NET); the frame loads it across origins (Pages sends
   `Access-Control-Allow-Origin: *`; tests add that header). Every DWG LibreDWG reads wrong or in part goes to it.
+  `takeoff/clean.js` is loaded with that same `?v=` too (**Clean drawing**, on the bar over the drawing: tells what each CAD object is — grid, dimension, light,
+  sofa, wall … — and what each job hides; the agents always read the whole drawing). `tools/test_takeoff_clean.js` checks it.
 - When a `takeoff/cad.js` change alters how a DWG / DXF is read or drawn (text placement, geometry,
   layers), raise `CAD_VER` in cad.js too. Each browser keeps the drawing as it was first read and
   only reads it again from the DWG when `CAD_VER` changes, so without it drawings already added keep
