@@ -265,8 +265,8 @@ PARTS.again = async browser => {
   ok(wo.n > 0 && wo.n2 === wo.n && wo.oh === 6.5 && near(wo.v, wo.v0) && wo.conds === 1, "an opening you gave its height keeps it, and is deducted once (" + JSON.stringify(wo) + ")");
   console.log("block masonry");
   const bl = await T(async () => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj, o = {floor: 10, slab: 6, tags: {D1: {w: 3, h: 7, at: [Z.S.texts[Z.S.key].find(t => /^D1$/.test(String(t.s).trim()))].map(t => [t.x + (t.w || 0) / 2, t.y])}}, page: true}; Z.blockMasonryAgent(o);
-    const S = () => P.items.filter(i => i.kind === "shape"), O = () => P.items.filter(i => i.kind === "open"), L = () => +H.len(() => true).toFixed(3), n = P.items.length, l0 = L(); H.mine(S().filter(i => i.pts.length === 2), H.k); const d = O()[0]; if (d) d.ow = 4; const ded = P.conds.reduce((a, c) => a + Z.condTotals(c).ded, 0); const r = Z.blockMasonryAgent(o);
-    return {n, n2: P.items.length, l0, l2: L(), kept: H.kept(), k: r.kept, door: O().length === 1 && O()[0].id === d.id && O()[0].ow === 4, ded: +(P.conds.reduce((a, c) => a + Z.condTotals(c).ded, 0) - ded).toFixed(4)}; });
+    const S = () => P.items.filter(i => i.kind === "shape"), O = () => P.items.filter(i => i.kind === "open"), L = () => +H.len(() => true).toFixed(3), n = P.items.length, l0 = L(); H.mine(S().filter(i => i.pts.length === 2), H.k); const nO = O().length, d = O().find(i => /D1/.test(i.label)); if (d) d.ow = 4; const ded = P.conds.reduce((a, c) => a + Z.condTotals(c).ded, 0); const r = Z.blockMasonryAgent(o);
+    return {n, n2: P.items.length, l0, l2: L(), kept: H.kept(), k: r.kept, nO, door: O().length === nO && O().some(i => i.id === d.id && i.ow === 4) && O().filter(i => /D1/.test(i.label)).length === 1, ded: +(P.conds.reduce((a, c) => a + Z.condTotals(c).ded, 0) - ded).toFixed(4)}; });
   ok(bl.kept && bl.n2 === bl.n && near(bl.l2, bl.l0 - 2, 0.02) && bl.door && bl.ded === 0 && bl.k === 4, "a checked, a locked and a shortened wall and a door you resized stay, nothing on top (" + JSON.stringify(bl) + ")");
   console.log("finishes");
   const f = await T(async () => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj; await Z.agentMeasure("BED ROOM"); const o = {H: 10, DH: 7}; Z.finishesRun(o); const F = () => P.items.filter(i => i.finAuto), n = F().length, tot = () => +P.conds.filter(c => c.type === "linear").reduce((a, c) => a + Z.condTotals(c).net, 0).toFixed(3), q0 = tot(), s = F().find(i => i.kind === "shape"), d = F().find(i => i.kind === "open"); s.qa = "checked"; d.ow = +d.ow + 1; const q1 = tot(), r = Z.finishesRun(o);
@@ -352,10 +352,10 @@ const PDF1 = (name, W, Ht, lines) => { const st = "0.7 w\n" + lines.map(l => `${
   let b = "%PDF-1.4\n"; const at = o.map((x, i) => { const p = b.length; b += `${i + 1} 0 obj\n${x}\nendobj\n`; return p; }), x0 = b.length; b += `xref\n0 5\n0000000000 65535 f \n${at.map(p => String(p).padStart(10, "0") + " 00000 n \n").join("")}trailer << /Size 5 /Root 1 0 R >>\nstartxref\n${x0}\n%%EOF`; return {name, mimeType: "application/pdf", buffer: Buffer.from(b, "latin1")}; };
 /* a 40 × 30 ft plan (outside size, 10 pt = 1 ft) with a wall across at mid-length; o: {out, cross (ft thick), gap: the bottom wall open 8 ft in each room, side: the whole right side open} */
 const PLAN = o => { const T1 = o.out, h = o.cross / 2, L = [], s = (x0, y0, x1, y1) => L.push([200 + x0 * 10, 150 + y0 * 10, 200 + x1 * 10, 150 + y1 * 10]), W = o.side ? 40 : 40 - T1;
-  const bot = (y, a, b) => { const cut = o.gap ? [[6, 14], [26, 34]] : []; let x = a; cut.forEach(([p, q]) => { if (q <= a || p >= b) return; s(x, y, p, y); x = q; }); s(x, y, b, y); };
+  const bot = (y, a, b) => { const cut = o.gap ? [[6, 14], [26, 34]] : o.doors || []; let x = a; cut.forEach(([p, q]) => { if (q <= a || p >= b) return; s(x, y, p, y); x = q; }); s(x, y, b, y); };
   s(0, 0, 40, 0); if (!o.side) s(40, 0, 40, 30); else { s(40, 0, 40, T1); s(40, 30 - T1, 40, 30); } bot(30, 0, 40); s(0, 30, 0, 0);
   [[T1, 20 - h], [20 + h, W]].forEach(([a, b], i) => { s(a, T1, b, T1); s(a, T1, a, 30 - T1); if (!(i && o.side)) s(b, T1, b, 30 - T1); bot(30 - T1, a, b); });
-  if (o.gap) [6, 14, 26, 34].forEach(x => s(x, 30 - T1, x, 30)); return PDF1("plan.pdf", 800, 600, L); };
+  if (o.gap || o.doors) (o.gap ? [6, 14, 26, 34] : o.doors.flat()).forEach(x => s(x, 30 - T1, x, 30)); return PDF1("plan.pdf", 800, 600, L); };
 PARTS.blocks = async browser => {
   const run = async (name, o, fn) => { const A = await open(browser, name, PLAN(o)); await A.T(AH); await A.T(() => { H.clean(); zdTakeoff.refresh(); }); const r = await A.T(async f => { const Z = zdTakeoff, P = Z.P.proj, o = {floor: 12, slab: 7.5, tags: {}, page: true}, r = Z.blockMasonryAgent(o), q = {err: r.error, other: r.other, left: r.left, open: r.open, rows: {}}; (r.rows || []).forEach(x => { q.rows[x.type] = [+H.len((i, c) => c.name === x.type).toFixed(2), x.net_cft, x.blocks]; });
       if (f === "floors") { const n = () => P.conds.filter(c => c.blockKey === "8e").map(c => [c.name, +c.h, +Z.condTotals(c).net.toFixed(2)]); const a = n(); P.items.forEach(i => { i.page = 2; }); P.scales[Z.S.key.replace(/1$/, "2")] = P.scales[Z.S.key]; Z.blockMasonryAgent(Object.assign({}, o, {floor: 14})); Z.blockMasonryAgent(Object.assign({}, o, {floor: 14})); q.floors = [a, n(), P.items.length]; } return q; }, fn || ""); await A.close(); return r; };
@@ -367,6 +367,18 @@ PARTS.blocks = async browser => {
   ok(!s6.err && near(s6.rows[S6][0], 28.66, 0.1) && near(s6.rows[S6][1], 28.66 * 0.5 * 11.375, 0.6) && s6.rows[S6][2] === null && s6.rows[I][0] === 0 && near(s6.rows[E][0], 137.32, 0.1), "a 6\" wall across: its own item, 28.66 × 0.5 × 11.375 = 163.00 cft, no number of blocks (" + JSON.stringify(s6.err || s6.rows) + ")");
   ok(!op.err && Object.values(op.rows).reduce((a, x) => a + x[0], 0) > 100, "one whole side open: its walls are taken or listed, never “no walls found” (" + JSON.stringify([op.err || op.rows, op.left, op.open]) + ")");
   ok(g.floors[1].length === 2 && JSON.stringify(g.floors[1][0]) === JSON.stringify(g.floors[0][0]) && near(g.floors[1][1][1], 13.375) && near(g.floors[1][1][2], 121.32 * 0.67 * 13.375, 1), "a second floor 14 ft high: its walls go into a condition of their own, and the first floor's quantity stays (" + JSON.stringify(g.floors) + ")");
+};
+/* doorways drawn 4 ft and 3 ft wide in the bottom wall, no tag; then a tag D2 (its size 3.5 × 7) written by the first, and one, D9, far from any wall */
+PARTS.openings = async browser => {
+  const A = await open(browser, "Doors", PLAN({out: 0.67, cross: 0.67, doors: [[6, 10], [26, 29]]})); await A.T(AH);
+  const run = o => A.T(o => { H.clean(); zdTakeoff.refresh(); const Z = zdTakeoff, P = Z.P.proj, k = P.scales[Z.S.key].ptPerFt, at = p => [200 + p[0] * 10, 150 + p[1] * 10]; Object.values(o.tags || {}).forEach(t => { t.at = t.at.map(at); });
+    const r = Z.blockMasonryAgent(Object.assign({floor: 12, slab: 7.5, tags: {}, page: true}, o)); return {err: r.error, k, ops: r.ops, lost: r.lost, ded: +(r.rows || []).reduce((a, x) => a + x.ded_cft, 0).toFixed(2), run: +(r.rows || []).reduce((a, x) => a + x.run_ft, 0).toFixed(1), items: P.items.filter(i => i.kind === "open").map(i => [i.label, i.ow, i.oh])}; }, o);
+  const a = await run({dh: 7, wh: 8.5}), n = await run({}), t = await run({dh: 7, tags: {D2: {w: 3.5, h: 7, at: [[8, 28.5]]}, D9: {w: 3, h: 7, at: [[30, 15]]}}}), b = await run({dh: 7, tags: {D2: {w: NaN, h: 7, at: [[8, 28.5]]}}});
+  ok(!a.err && a.ops.door === 2 && a.ops.win === 0 && near(a.run, 137.3 + 28.7, 0.5) && near(a.ded, 7 * 0.67 * 7, 0.1), "two doorways with no tag, 4 and 3 ft wide: the walls run through them and 7 × 0.67 × 7 = 32.83 cft comes off (" + JSON.stringify(a) + ")");
+  ok(n.ops.noH === 2 && n.ded === 0 && n.items.length === 2, "…with no height given they are listed, not deducted (" + JSON.stringify([n.ops, n.items]) + ")");
+  ok(t.ops.tag === 1 && t.ops.door === 1 && t.lost.D9 === 1 && t.items.some(i => i[0] === "d/d of D2" && i[1] === 3.5) && near(t.ded, (3.5 + 3) * 0.67 * 7, 0.1), "a tag D2 beside the first gives its own size, 3.5 × 7; D9, 10 ft from any wall, is listed as not deducted (" + JSON.stringify(t) + ")");
+  ok(b.items.some(i => i[0] === "d/d of D2" && near(i[1], 4, 0.05)), "a mark with no width takes the width drawn, 4 ft (" + JSON.stringify(b.items) + ")");
+  await A.close();
 };
 PARTS.price = async browser => {
   const A = await open(browser, "Price", PDF1("plan.pdf", 800, 600, [[100, 100, 300, 100], [100, 107.5, 300, 107.5]])), {T} = A; await T(AH);

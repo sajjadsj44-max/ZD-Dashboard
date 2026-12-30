@@ -71,6 +71,9 @@ function ok(cond, msg){ if (cond) { passes++; console.log("  ✓ " + msg); } els
   ok(near(row('4"x8"x12"').run_ft, B.part, 0.08), "the 4\" partition on 4\"x8\"x12\", carried through its door, the parapet left out: " + row('4"x8"x12"').run_ft + " ft (expected " + B.part.toFixed(2) + ")");
   ok(Math.abs(row('4"x8"x12"').ded_cft - B.doorW * 0.33 * 7) < 0.05, "the D2 door deducted from the 4\" wall: 3.5 × 0.33 × 7 = 8.085 cft (" + row('4"x8"x12"').ded_cft + ")");
   ok(row('4"x8"x12"').blocks === Math.round(row('4"x8"x12"').net_cft * 0.9 / (0.33 * 0.67)), "blocks = net cft × 0.9 ÷ 0.33 × 0.67 × 1 (" + row('4"x8"x12"').blocks + ")");
+  // the balcony's parapet: 16 ft along the front and 4 ft back on each side, on its centre lines, in an item of its own by the running foot
+  const par = await T(() => { const Z = zdTakeoff, c = Z.P.proj.conds.find(x => x.blockKey === "p4"); return c ? {unit: c.unit, h: +c.h || 0, n: Z.P.proj.items.filter(i => i.cond === c.id).length} : null; }), pr = (r.parapets || [])[0] || {};
+  ok(par && par.unit === "ft" && par.h === 0 && par.n >= 1 && near(pr.run_ft, 16 + 2 * 4, 0.06), "the parapet in its own item, by its running length only: " + pr.run_ft + " ft (expected 24 less the corners) " + JSON.stringify(par));
   const sheet = await T(() => { const Z = zdTakeoff, c = Z.P.proj.conds.find(x => x.name === 'Block masonry 4"x8"x12"'), it = Z.P.proj.items.find(i => i.cond === c.id && i.kind === "open");
     return it ? Z.rowsOf(it, Z.P.proj.scales[it.file + ":" + it.page].ptPerFt).map(x => [x.nos, x.L, x.W, x.H, x.qty]) : null; });
   ok(sheet && sheet[0][1] === 3.5 && sheet[0][2] === 0.33 && sheet[0][3] === 7, "the door's sheet row is Nos × width × wall thickness × door height (" + JSON.stringify(sheet) + ")");

@@ -37,6 +37,7 @@ jobs:
       - name: The measuring engines give their known figures (nothing is published if one is wrong)
         run: |
           node tools/test_takeoff_measure.js
+          node tools/test_takeoff_wallspaces.js
           node tools/test_takeoff_scanlines.js
           node tools/test_trace_engine.js
           node tools/test_trace_cad.js
