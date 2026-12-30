@@ -18,7 +18,7 @@
       it is open to (Bed room + Dress) is split on the written size when the walls fit it, else kept as one (open plan)
 
    Units: page points (y down) in, the page's scale k (pt per ft). */
-export const TRACE_VER = 4;   // 4: a wall end the drawing leaves open closed; tags and names written twice no longer split a room; kitchen + lounge one floor whatever else is open to them; opt.open "floor": one floor where there is no door; a wing at its own angle. 3: a plan drawn at an angle to the page traced along its own walls; a room the trace split by itself is “to check”. 2: plans of an AutoCAD sheet one by one at 9 pt per ft, solid fills as hatch, open plans split on wall lines, foyers
+export const TRACE_VER = 4;   // 4: fences; the floor balance; the room each door opens into; a wall end the drawing leaves open closed; tags and names written twice no longer split a room; kitchen + lounge one floor whatever else is open to them; opt.open "floor": one floor where there is no door; a wing at its own angle. 3: a plan drawn at an angle to the page traced along its own walls; a room the trace split by itself is “to check”. 2: plans of an AutoCAD sheet one by one at 9 pt per ft, solid fills as hatch, open plans split on wall lines, foyers
 
 const NOTE_RX = /Ø|\bT\s*\/\s*B\b|\bRWP\b|\bF\s*\/\s*B\b|\b[SWVB]\.\s*[SDF]\b|VALVE|BREECH|\bRISER\b|\bPIPES?\b|\bGAS\b|\bFHC\b|SPRINKL|HYDRANT|\bC\.?\s*H\s*=|F\.?F\.?L\b|^LEV\b|\bRATIO\b|^TYPE\s*[-–]|\bS\.?\s*FT\b|\bSQ\.?\s*FT\b|FIRE\s+DEPART|WALK\s+THROUGH|ENTRANCE\s+GATE|PLOT\s+LINE|TALL\s+UNIT|^\(?TYPICAL\)?$|OPENING\s+IN\b|^SIZE\s*:|\bSLAB\b|\bCOUNTER\b|\bSINK\b|FRIDGE|\bW\s*\/\s*M\b|VANITY|\bHOB\b|CUPBOARD|\bABOVE\b|SKY\s*-?\s*LIGHT|\bOVER\s*-?\s*HEAD\b|^LINE\s+OF\b|\bTO\s+D\.?\s*B[A-Z]?\b|^(?:E\.?\s?P|P|D\.?\s?B[A-Z]?|S\.?\s?D?B|L\.?\s?P|J\.?\s?B|F\.?\s?P|C\.?\s?P)\s*-?\s*\d{1,3}[A-Z]?$/i;   // notes in a space, never its name (an electrical tag — "TO DB-203", "EP1" — names no room: Phoenix) (what is above it — a skylight, a beam, a loft — is no floor space)
 // what stands beside a name on the drawing and is no part of it: a dimension (8" ENTRANCE …, BATH 4'-0 1/2"), an electrical tag (P7 STUDY,
@@ -209,7 +209,8 @@ export function traceFloor(inp, opt){
     const segs = inp.segs.filter(s => inB(s[0], s[1]) || inB(s[2], s[3])).map(s => [sc(s[0]), sc(s[1]), sc(s[2]), sc(s[3]), s[4], s[5], s[6]]);
     const lines = (inp.lines || []).filter(t => inB(t.cx != null ? t.cx : t.x, t.cy != null ? t.cy : t.y)).map(t => Object.assign({}, t, {x: sc(t.x), y: sc(t.y), w: sc(t.w || 0), h: sc(t.h || 0), cx: t.cx != null ? sc(t.cx) : t.cx, cy: t.cy != null ? sc(t.cy) : t.cy}));
     const o2 = Object.assign({}, opt || {}); if (o2.debug) o2.debug = o2.debug.map(([x, y]) => [sc(x), sc(y)]); delete o2.crop;
-    const r = tracePlan(Object.assign({}, inp, {segs, lines, k: 9, regionMap: false}), o2);
+    const fences = (inp.fences || []).map(F => F.map(q => [sc(q[0]), sc(q[1])]));
+    const r = tracePlan(Object.assign({}, inp, {segs, lines, fences, k: 9, regionMap: false}), o2);
     if (r.err) { if (boxes.length <= 1) return r; continue; }
     parts.push(unscale(r, 1 / f));
   }
@@ -268,8 +269,7 @@ export function planWings(segs, names, k){
 /* a plan with a wing at its own angle: traced once along each direction; a room is taken from the run its walls stand square in, a room
    between the two from the run that has more of its walls. Doors go with their rooms */
 function traceWings(inp, opt, dirs){
-  const t0 = Date.now(), runs = dirs.map(a => traceTurned(inp, opt, a)).map((r, i) => ({r, a: dirs[i]})).filter(q => !q.r.err); if (!runs.length) return traceTurned(inp, opt);
-  if (runs.length === 1) return runs[0].r;
+  const t0 = Date.now(), runs = dirs.map((a, i) => traceTurned(inp, Object.assign({}, opt || {}, i ? {} : {bal: true}), a)).map((r, i) => ({r, a: dirs[i]})).filter(q => !q.r.err); if (runs.length < 2) return traceTurned(inp, opt);
   const share = (s, a) => { let on = 0, all = 0; s.outer.forEach(P => P.forEach((p, i) => { const q = P[(i + 1) % P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.3 * inp.k) return; all += L; const d = (((Math.atan2(q[1] - p[1], q[0] - p[0]) - a) * 180 / Math.PI) % 90 + 90) % 90; if (Math.min(d, 90 - d) < 1) on += L; })); return all ? on / all : 0; };
   const bx = s => { const P = s.outer.flat(); return [Math.min(...P.map(q => q[0])), Math.min(...P.map(q => q[1])), Math.max(...P.map(q => q[0])), Math.max(...P.map(q => q[1]))]; };
   const inS = (p, s) => s.outer.some(P => inPoly(p, P)) && !(s.holes || []).some(P => inPoly(p, P));
@@ -284,10 +284,11 @@ function traceWings(inp, opt, dirs){
   const mid = t => { const b = t.bounds || bx(t); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
   runs.forEach((q, n) => { const mine = i => i >= 0 && kept.some(c => c.n === n && c.i === i);
     q.r.thresholds.forEach(t => { if (!t.between.some(mine)) return; const m = mid(t); if (out.thresholds.some(o => { const d = mid(o); return Math.hypot(d[0] - m[0], d[1] - m[1]) < 1.5 * inp.k; })) return;
-      const b = t.between.map(i => to(n, i)); if (b.some(v => v == null)) return; out.thresholds.push(Object.assign({}, t, {between: b})); });
-    q.r.ducts.forEach(d => { if (!out.ducts.some(o => o.box[0] < d.box[2] && d.box[0] < o.box[2] && o.box[1] < d.box[3] && d.box[1] < o.box[3])) out.ducts.push(d); });
+      const b = t.between.map(i => to(n, i)); if (b.some(v => v == null)) return; out.thresholds.push(Object.assign({}, t, {between: b}, t.into >= 0 ? {into: b[t.between.indexOf(t.into)]} : {})); });
+    q.r.ducts.forEach(d => { const j = out.ducts.findIndex(o => o.box[0] < d.box[2] && d.box[0] < o.box[2] && o.box[1] < d.box[3] && d.box[1] < o.box[3]); if (j < 0) out.ducts.push(d); else if (d.sft < out.ducts[j].sft) out.ducts[j] = d; });   // (a box read slanted is the bigger one)
     q.r.splits.forEach(x => { const m = [(x.line[0][0] + x.line[1][0]) / 2, (x.line[0][1] + x.line[1][1]) / 2]; if (kept.some(c => c.n === n && m[0] >= c.bx[0] && m[0] <= c.bx[2] && m[1] >= c.bx[1] && m[1] <= c.bx[3])) out.splits.push(x); });
     if (!n) out.repairs.push(...q.r.repairs); out.log.push(...q.r.log.map(x => "direction " + (n + 1) + ": " + x)); });
+  const f0 = runs[0].r.balanceOf; delete out.balanceOf; out.balance = f0 ? f0(out.spaces, out.thresholds, out.ducts) : null;
   out.wings = runs.map(q => q.a * 180 / Math.PI); out.ms = Date.now() - t0; delete out.tilt;
   out.log.push("the plan's walls run in " + runs.length + " directions (" + out.wings.map(v => v.toFixed(1) + "°").join(", ") + "): each room traced along its own walls");
   return out;
@@ -308,13 +309,15 @@ function traceTurned(inp, opt, dir){
     if (Math.abs(e - Math.round(e)) * 90 > 3) { L.gx = m[0]; L.gy = m[1]; L.gr = t.r || 0; } return L; });   // (names written level on the page: which line is under which is read there)
   if (o.debug) o.debug = o.debug.map(p => to(p[0], p[1])); delete o.crop;
   o.nudge = 0.12;   // (a quarter pixel: turned, a line that stood exactly between two pixels falls on either, and a wall's two faces no longer match)
-  const r = traceOne(Object.assign({}, inp, {segs, lines, regionMap: false}), o); if (r.err) return r;
+  const r = traceOne(Object.assign({}, inp, {segs, lines, fences: (inp.fences || []).map(F => F.map(q => to(q[0], q[1]))), regionMap: false}), o); if (r.err) return r;
   const PP = A => A.map(back), box = A => { const xs = A.flatMap(p => p.map(q => q[0])), ys = A.flatMap(p => p.map(q => q[1])); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   const geo = g => { if (!g) return; if (g.outer) { g.outer = g.outer.map(PP); if (g.outer.length) g.bounds = box(g.outer); } if (g.holes) g.holes = g.holes.map(PP);
     if (g.lx != null) [g.lx, g.ly] = back([g.lx, g.ly]); if (g.centre) g.centre = PP(g.centre); if (g.unsnE) g.unsnE = g.unsnE.map(PP); if (g.closedBox) g.closedBox = PP(g.closedBox);
     if (g.edges) g.edges.forEach(e => { e.p = back(e.p); e.q = back(e.q); e.n = [e.n[0] * c - e.n[1] * s, e.n[0] * s + e.n[1] * c]; }); };
   r.spaces.forEach(geo); r.thresholds.forEach(geo); geo(r.overall); r.ducts.forEach(d => { d.outer = d.outer.map(PP); d.box = box(d.outer); });
   r.repairs = r.repairs.map(q => [...back([q[0], q[1]]), ...back([q[2], q[3]])]); r.splits.forEach(x => { x.line = PP(x.line); });
+  if (r.balance) r.balance.left.forEach(q => { [q.x, q.y] = back([q.x, q.y]); });
+  if (r.balanceOf) { const f0 = r.balanceOf, TT = q => Object.assign({}, q, {outer: q.outer.map(A => A.map(p => to(p[0], p[1]))), holes: (q.holes || []).map(A => A.map(p => to(p[0], p[1])))}); r.balanceOf = (S, T, D) => { const b = f0(S.map(TT), T.map(TT), D.map(TT)); if (b) b.left.forEach(q => { [q.x, q.y] = back([q.x, q.y]); }); return b; }; }
   r.tilt = a * 180 / Math.PI; r.log.push("the plan stands " + Math.abs(r.tilt).toFixed(2) + "° off the page: traced along its own walls");
   return r;
 }
@@ -327,6 +330,7 @@ function unscale(r, f){
     return o; };
   r.spaces.forEach(geo); r.thresholds.forEach(geo); geo(r.overall);
   r.ducts.forEach(d => { d.box = d.box.map(v => v * f); d.outer = d.outer.map(PP); });
+  if (r.balance) r.balance.left.forEach(q => { q.x *= f; q.y *= f; });
   r.repairs = r.repairs.map(x => x.map(v => v * f)); r.splits.forEach(x => { x.line = PP(x.line); });
   if (r.debug) r.debug.forEach(d => { d.scaled = f; });
   return r;
@@ -335,9 +339,10 @@ export function traceMerge(parts){ return mergeParts(parts, parts.reduce((a, r) 
 function mergeParts(parts, ms, nPlans){
   const out = {ver: TRACE_VER, ms, R: parts[0].R, plans: nPlans, prof: parts.map(r => r.prof), spaces: [], thresholds: [], ducts: [], overall: null, repairs: [], splits: [], log: [], layers: parts[0].layers};
   parts.forEach((r, n) => { const off = out.spaces.length;
-    out.spaces.push(...r.spaces); out.thresholds.push(...r.thresholds.map(t => Object.assign({}, t, {between: t.between.map(i => i < 0 ? i : i + off)})));
+    out.spaces.push(...r.spaces); out.thresholds.push(...r.thresholds.map(t => Object.assign({}, t, {between: t.between.map(i => i < 0 ? i : i + off)}, t.into >= 0 ? {into: t.into + off} : {})));
     out.ducts.push(...r.ducts); out.repairs.push(...r.repairs); out.splits.push(...r.splits); out.log.push(...r.log.map(x => (nPlans > 1 ? "plan " + (n + 1) + ": " : "") + x));
     if (r.overall) { if (!out.overall) out.overall = Object.assign({}, r.overall, {outer: [], holes: [], notes: r.overall.notes}); out.overall.outer.push(...r.overall.outer); out.overall.holes.push(...r.overall.holes); }
+    if (r.balance) { const b = out.balance || (out.balance = {overall: 0, rooms: 0, shafts: 0, thresholds: 0, walls: 0, unexplained: 0, twice: 0, left: []}); Object.keys(b).forEach(q => { if (q === "left") b.left.push(...r.balance.left); else b[q] = +(b[q] + r.balance[q]).toFixed(2); }); }
     if (r.debug) out.debug = (out.debug || []).concat(r.debug); });
   if (out.overall) { const xs = out.overall.outer.flatMap(p => p.map(q => q[0])), ys = out.overall.outer.flatMap(p => p.map(q => q[1])); out.overall.bounds = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
   return out;
@@ -397,6 +402,9 @@ function traceOne(inp, opt){
       const sd = L.o === "V" ? [hatchNear(L.c - 3, mid, 2.5), hatchNear(L.c + 3, mid, 2.5)] : [hatchNear(mid, L.c - 3, 2.5), hatchNear(mid, L.c + 3, 2.5)];
       if (sd[0] !== sd[1]) repairs.push(L.o === "V" ? [L.c, m[i][1], L.c, m[i + 1][0], 0, -2] : [m[i][1], L.c, m[i + 1][0], L.c, 0, -2]); } });
   OUT = OUT.concat(repairs);
+  // the user's fences (Fence tool, "Close here"): lines the drawing does not have, closed like a wall
+  (inp.fences || []).forEach(F => { for (let i = 0; i + 1 < F.length; i++) if (Math.hypot(F[i + 1][0] - F[i][0], F[i + 1][1] - F[i][1]) > 0.5) OUT.push([F[i][0], F[i][1], F[i + 1][0], F[i + 1][1], 0, -2]); });
+  if ((inp.fences || []).length) log.push(inp.fences.length + " fence" + (inp.fences.length > 1 ? "s" : "") + " drawn by hand taken as walls");
   // a wall's end the drawing leaves open (one face running a little past the other, no line across): closed square from the face's
   // loose end to the facing one, 2½" to 15" away, that ends within 5" of it
   { const SL = OUT.map(s => s.slice(0, 4)), WL = new Lines(SL), eps = ft(0.04), caps = [];
@@ -445,7 +453,7 @@ function traceOne(inp, opt){
       const res = P0.map(([x, y]) => Math.abs(Math.hypot(x - c.cx, y - c.cy) - c.r)); if (Math.max(...res) > 1.2 || c.r < 1.6 * k || c.r > 4.6 * k) return;
       const an = P0.map(([x, y]) => Math.atan2(y - c.cy, x - c.cx)), a0 = an[0], rel = an.map(v => { let d = v - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; });
       const lo = Math.min(...rel), hi = Math.max(...rel), sweep = (hi - lo) * 180 / Math.PI; if (sweep < 50 || sweep > 120) return;
-      swings.push({cx: c.cx, cy: c.cy, r: c.r});
+      swings.push({cx: c.cx, cy: c.cy, r: c.r, pts: P0});
       const end = t => [c.cx + c.r * Math.cos(a0 + t), c.cy + c.r * Math.sin(a0 + t)], E1 = end(lo), E2 = end(hi);
       // the leaf: a long door-layer line from near the hinge to one end of the swing — the other end is where it shuts
       const leafTo = E => lg.some(s => { const q = [[s[0], s[1]], [s[2], s[3]]]; return q.some(([x, y], i) => Math.hypot(x - E[0], y - E[1]) < 0.3 * c.r && Math.hypot(q[1 - i][0] - c.cx, q[1 - i][1] - c.cy) < 0.35 * c.r); });
@@ -587,6 +595,7 @@ function traceOne(inp, opt){
     const kinds = ns.map(kindOf), kd = kinds.includes("corridor") ? "corridor" : new Set(kinds).size === 1 ? kinds[0] : "room";
     const s = {regs: [r], names: ns, sizes: ss, kind: kd, lx: L[0].x, ly: L[0].y, labs: L, notes: [], how: "traced"}; spaces.push(s); r2s.set(r, s); done.add(r); });
   const nbS = (regs, thinDepth) => { const out = new Map(); regs.forEach(r => nbrs(r).forEach((v, o2) => { if (regs.includes(o2)) return; const s = r2s.get(o2); if (s) out.set(s, (out.get(s) || 0) + v); })); return [...out.entries()].sort((a, b) => b[1] - a[1]); };
+  const regAt0 = p => { const X = G.px(p[0]), Y = G.py(p[1]); if (X < 0 || Y < 0 || X >= W || Y >= H) return 0; const l = lab[Y * W + X]; return l && l !== out0 ? l : 0; };
   let ch = true;
   // a flat's entrance foyer: a small piece off the corridor (through its door, or an opening the drawing leaves without one) with doors
   // on into the flat's own rooms — the flat's floor, not the corridor's. A door: a swing hinged on the line between the two
@@ -939,12 +948,33 @@ function traceOne(inp, opt){
   if (o.debug) res0.debug = o.debug.map(([x, y]) => { const X = G.px(x), Y = G.py(y), r = X >= 0 && Y >= 0 && X < W && Y < H ? lab[Y * W + X] : -1; if (r <= 0) return {r, body: r === 0 ? body[Y * W + X] : null, B: r === 0 ? B[Y * W + X] : null};
     const sp = r2s.get(r), th = thresholds.find(t => t.regs.includes(r)); return {r, sft: sft(r), thin: thin(r), inDuct: inDuct(r), outside: isOutside(r), nbrs: [...nbrs(r)].map(([o2, v]) => [o2, +v.toFixed(2), r2s.get(o2) ? r2s.get(o2).names[0] : null]), group: gOf.get(r), owner: sp ? sp.names : th ? "threshold" : null}; });
   spaces.forEach(s => { delete s.labs; });
-  thresholds.forEach(t => { t.between = t.between.map(x => spaces.indexOf(x)); });
-  const res = {ver: TRACE_VER, ms: Date.now() - t0, R, spaces: spaces.map(s => { const c = Object.assign({}, s); c.regs = undefined; return c; }), thresholds: thresholds.map(t => Object.assign({}, t, {regs: undefined})),
+  thresholds.forEach(t => { const b = t.bounds, m = ft(1), w = swings.filter(q => q.cx > b[0] - m && q.cx < b[2] + m && q.cy > b[1] - m && q.cy < b[3] + m), n2 = [0, 0];   // (the swings hinged on this opening: whose room has the arc's points)
+    w.forEach(q => (q.pts || []).forEach(p => { const r = regAt0(p); if (r) t.between.forEach((s, j) => { if (s && r2s.get(r) === s) n2[j]++; }); }));
+    t.between = t.between.map(x => spaces.indexOf(x)); if (n2[0] !== n2[1]) t.into = t.between[n2[0] > n2[1] ? 0 : 1]; });
+  // ---- the floor balance: what is inside the floor's outline, piece by piece — rooms, door thresholds, shafts (lifts, stairs, ducts,
+  // voids), walls and columns — and what none of them takes (unexplained, with each piece of a square foot or more marked)
+  const balanceOf = (S, T, D, O) => { if (!O || !O.outer.length) return null; const C = new Uint8Array(N), M = new Uint8Array(N), c1 = k * k * R * R, tally = new Float64Array(7), sum = [0, 0, 0, 0, 0]; let twice = 0;
+    const paint = (q, f) => { let x0 = W, y0 = H, x1 = 0, y1 = 0; q.outer.forEach(P => P.forEach(p => { const X = G.px(p[0]), Y = G.py(p[1]); x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y); }));
+      x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W - 1, x1); y1 = Math.min(H - 1, y1); const xsAt = Y => { const y = G.y0 + (Y + 0.5) / G.R, xs = []; q.outer.concat(q.holes || []).forEach(P => { for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); } }); return xs.sort((u, v) => u - v); };
+      for (let Y = y0; Y <= y1; Y++) { const xs = xsAt(Y); for (let i = 0; i + 1 < xs.length; i += 2) { const a = Math.max(0, Math.ceil((xs[i] - G.x0) * G.R - 0.5)), b = Math.min(W - 1, Math.floor((xs[i + 1] - G.x0) * G.R - 0.5)); for (let X = a; X <= b; X++) f(Y * W + X); } } };   // (a pixel counts by its middle)
+    paint(O, i => { M[i] = 1; }); for (let i = 0; i < N; i++) if (M[i]) C[i] = body[i] || hatchM[i] ? 5 : 6;
+    const take = (q, c, f) => { let on = 0, all = 0; const a = q.outer.reduce((v, P) => v + area(P), 0) - (q.holes || []).reduce((v, P) => v + area(P), 0); paint(q, i => { all++; if (M[i]) { on++; f(i); C[i] = c; } }); if (all) sum[c] += a / k / k * on / all; };   // (its own area, the share of it inside the outline)
+    D.forEach(d => take(d, 4, () => {})); T.forEach(t => take(t, 3, () => {}));
+    S.forEach(q => take(q, ["lift", "stair", "chute", "void"].includes(q.kind) ? 2 : 1, i => { if (C[i] === 1 || C[i] === 2) twice++; }));
+    for (let i = 0; i < N; i++) if (M[i] && C[i] === 6) { let near = 0; for (const j of [i - 1, i + 1, i - W, i + W]) if (C[j] && C[j] !== 6) near = 1; tally[near ? 0 : 6]++; if (near) M[i] = 2; } else if (M[i]) tally[C[i]]++;   // (a pixel on the line between two pieces belongs to neither)
+    const F = new Uint8Array(N); for (let i = 0; i < N; i++) F[i] = M[i] === 1 && C[i] === 6 ? 1 : 0;
+    const {lab: fl, n: fn} = label4(G, F), P = Array.from({length: fn + 1}, () => [0, 0, 0]); for (let i = 0; i < N; i++) if (fl[i]) { const q = P[fl[i]]; q[0]++; q[1] += i % W; q[2] += Math.floor(i / W); }
+    const v = n => +(n / c1).toFixed(2), r2 = n => +n.toFixed(2), whole = O.outer.reduce((a, P) => a + area(P), 0) / k / k - (O.holes || []).reduce((a, P) => a + area(P), 0) / k / k;
+    return {overall: r2(whole), rooms: r2(sum[1]), shafts: r2(sum[2] + sum[4]), thresholds: r2(sum[3]), walls: r2(whole - sum[1] - sum[2] - sum[3] - sum[4] - (tally[6] - twice) / c1), unexplained: v(tally[6]), twice: v(twice),
+      left: P.slice(1).filter(q => q[0] / c1 >= 1).sort((a, b) => b[0] - a[0]).slice(0, 40).map(q => ({x: G.x0 + (q[1] / q[0] + 0.5) / G.R, y: G.y0 + (q[2] / q[0] + 0.5) / G.R, sft: v(q[0])}))}; };
+  const DU = ducts.map(d => ({outer: [[[d.box[0], d.box[1]], [d.box[2], d.box[1]], [d.box[2], d.box[3]], [d.box[0], d.box[3]]]]}));
+  const res = {ver: TRACE_VER, ms: Date.now() - t0, R, balance: o.bal ? null : balanceOf(spaces, thresholds, DU, overall), spaces: spaces.map(s => { const c = Object.assign({}, s); c.regs = undefined; return c; }), thresholds: thresholds.map(t => Object.assign({}, t, {regs: undefined})),
     ducts: ducts.map(d => ({box: d.box, outer: [[[d.box[0], d.box[1]], [d.box[2], d.box[1]], [d.box[2], d.box[3]], [d.box[0], d.box[3]]]], sft: (d.box[2] - d.box[0]) * (d.box[3] - d.box[1]) / k / k})),
     overall, repairs: repairs.map(s => [s[0], s[1], s[2], s[3]]), splits, log, layers: {outline: [...outlineL].map(nm), hatch: [...hatchL].map(nm)}};
   mark("end"); res.prof = prof;
   if (res0.debug) res.debug = res0.debug;
+  const O0 = overall && {outer: overall.outer.map(P => P.map(q => q.slice())), holes: (overall.holes || []).map(P => P.map(q => q.slice()))};
+  if (o.bal) res.balanceOf = (S, T, D) => balanceOf(S, T, D, O0);   // (a plan with wings: its rooms come from several runs)
   if (o.crop) { const [a, b, c, d] = o.crop, X0 = G.px(a), Y0 = G.py(b), X1 = G.px(c), Y1 = G.py(d), rows = [];
     for (let y = Y0; y <= Y1; y++) { let r = ""; for (let x = X0; x <= X1; x++) { const i = y * W + x; r += lines[i] ? "#" : body[i] ? "+" : B[i] ? "B" : lab[i] ? String.fromCharCode(97 + lab[i] % 26) : " "; } rows.push(r); } res.crop = rows; }
   if (inp.regionMap) res.map = {lab, W, H, R, x0: bx0, y0: by0, r2s: spaces.map(s => s.regs)};

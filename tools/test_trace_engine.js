@@ -41,6 +41,11 @@ const {K, segs, text, LAYERS, WALL} = require("./takeoff_trace_fixture");   // t
   const sum = res.spaces.reduce((a, s) => a + s.sft, 0) + res.thresholds.reduce((a, t) => a + t.sft, 0);
   const walls = 600 - 28.5 * 18.5 + 0.375 * (18.5 - 3) + 0.375 * (13.875 - 2.5) + 3;
   ok(near(600 - sum, walls, 0.05), `floor − rooms − thresholds = walls + duct: ${(600 - sum).toFixed(3)} = ${walls.toFixed(3)} Sft`);
+  { const b = res.balance; ok(b && near(b.overall, 600) && near(b.rooms, 512.11) && near(b.thresholds, 2.0625) && near(b.shafts, 3) && near(b.walls, 82.83, 0.05) && near(b.unexplained, 0, 0.05) && b.twice < 0.05,
+    "the floor balance: 600 = rooms 512.11 + thresholds 2.06 + the duct 3 + walls 82.83 + 0 unexplained (" + JSON.stringify(b && Object.assign({}, b, {left: b.left.length})) + ")");
+    // the bath's name taken off and its door drawn open to the outside: the piece of floor no room takes is said, with its place
+    const f1 = E.traceFloor({segs, layers: LAYERS, lines: text, k: K, fences: [[[100 + 15.375 * K, 100 + 15 * K], [100 + 29.25 * K, 100 + 15 * K]]]}, {}), L1 = f1.spaces.filter(s => s.sft > 50 && s.bounds[1] > 100 + 9 * K && s.bounds[0] > 100 + 15 * K);
+    ok(L1.every(s => s.sft < 123) || L1.length === 1, "a fence across the lounge is kept as a line of the trace (" + f1.spaces.map(s => s.names.join("+") + " " + s.sft.toFixed(2)).join(", ") + ")"); }
   const big = E.traceFloor({segs: segs.filter(s => s[5] !== WALL), layers: LAYERS, lines: text, k: K}, {});
   ok(!!big.err || !big.spaces.length, "a page with no wall layer is not traced (" + (big.err || "no spaces") + ")");
   console.log("B. a plan plotted without its wall hatch (takeoff_trace_fixture.js plan B)");
@@ -81,6 +86,7 @@ const {K, segs, text, LAYERS, WALL} = require("./takeoff_trace_fixture");   // t
       return E.traceFloor({segs: sg, layers: LAYERS, lines: T0, k: K}, {}); };
     [[30, 0], [-40, 0], [15, 1]].forEach(([d, f]) => { const r = two(d, f), miss = r.err ? [r.err] : W.concat(W.map(([n, v]) => [NW[n], v])).filter(([n, v]) => { const q = r.spaces.filter(z => z.names.join("+") === n); return q.length !== 1 || !near(q[0].sft, v, 0.05); }).map(([n]) => n + " " + r.spaces.filter(z => z.names.includes(n)).map(z => z.sft.toFixed(2)).join("/"));
       ok(!miss.length && r.spaces.length === 6 && r.thresholds.length === 4 && r.ducts.length === 2, "wing at " + d + "°" + (f ? ", its walls the longer" : "") + ": all six rooms within 0.05 Sft, 4 doors, 2 ducts (" + (miss.join(", ") || "none wrong") + (r.err ? "" : "; " + r.spaces.length + " spaces, " + r.thresholds.length + " doors, " + r.ducts.length + " ducts") + ")");
-      ok(!r.err && r.thresholds.every(t => t.between.every(i => i < 0 || r.spaces[i])) && r.thresholds.some(t => t.between.map(i => i >= 0 && r.spaces[i].names[0]).sort().join("|") === "FAMILY|STUDY"), "…and each door still between its own two rooms"); }); }
+      ok(!r.err && r.thresholds.every(t => t.between.every(i => i < 0 || r.spaces[i])) && r.thresholds.some(t => t.between.map(i => i >= 0 && r.spaces[i].names[0]).sort().join("|") === "FAMILY|STUDY"), "…and each door still between its own two rooms");
+      const b = r.balance; ok(b && near(b.overall, 1200, 3) && near(b.rooms, 1024.22, 0.1) && near(b.shafts, 6, 0.05) && near(b.unexplained, 0, 0.3), "…the balance over both directions: 1,200 = rooms 1,024.22 + the rest, nothing unexplained (" + JSON.stringify(b && Object.assign({}, b, {left: b.left.length})) + ")"); }); }
   console.log(fails ? fails + " failed" : "all passed"); process.exit(fails ? 1 : 0);
 })();

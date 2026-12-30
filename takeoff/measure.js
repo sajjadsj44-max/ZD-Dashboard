@@ -31,6 +31,30 @@ export function signedArea(P){ let a = 0; for (let i = 0; i < P.length; i++) { c
 export const polyArea = P => Math.abs(signedArea(P));
 export const perimeter = P => P.reduce((s, p, i) => s + dist(p, P[(i + 1) % P.length]), 0);
 export const polylineLength = P => P.slice(1).reduce((s, p, i) => s + dist(P[i], p), 0);
+/* a polygon cut along a drawn line (two points or more) -> its pieces, or [the polygon] when the line does not go right across it.
+   An end left inside is carried on, up to `reach` (pt), to the side in front of it; what the line does outside the polygon does not
+   matter. The pieces add up to the polygon: the cut takes nothing */
+export function splitRing(P, line, reach = 0){
+  const E = 1e-7, inP = (p, Q) => { let c = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const a = Q[i], b = Q[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const L = (line || []).filter((p, i) => !i || dist(p, line[i - 1]) > 1e-6).map(p => [p[0], p[1]]); if (L.length < 2 || !P || P.length < 3) return [P];
+  const on = p => P.some((a, i) => { const b = P[(i + 1) % P.length], l = dist(a, b); if (l < E) return false; const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l / l)); return Math.hypot(a[0] + t * (b[0] - a[0]) - p[0], a[1] + t * (b[1] - a[1]) - p[1]) < 1e-4; });
+  const carry = (e, prev) => { if (!(reach > 0) || !inP(e, P) || on(e)) return e; const l = dist(prev, e), u = [(e[0] - prev[0]) / l, (e[1] - prev[1]) / l]; let best = null;
+    P.forEach((a, i) => { const b = P[(i + 1) % P.length], v = [b[0] - a[0], b[1] - a[1]], d = u[0] * v[1] - u[1] * v[0]; if (Math.abs(d) < 1e-12) return; const t = ((a[0] - e[0]) * v[1] - (a[1] - e[1]) * v[0]) / d, w = ((a[0] - e[0]) * u[1] - (a[1] - e[1]) * u[0]) / d; if (t > 0 && t <= reach && w >= -E && w <= 1 + E && (best == null || t < best)) best = t; });
+    return best == null ? e : [e[0] + u[0] * (best + 1e-3), e[1] + u[1] * (best + 1e-3)]; };
+  const M = L.map(p => p.slice()); M[0] = carry(L[0], L[1]); M[M.length - 1] = carry(L[L.length - 1], L[L.length - 2]);
+  const X = []; for (let i = 0; i + 1 < M.length; i++) { const a = M[i], b = M[i + 1], u = [b[0] - a[0], b[1] - a[1]];
+    P.forEach((p, j) => { const q = P[(j + 1) % P.length], v = [q[0] - p[0], q[1] - p[1]], d = u[0] * v[1] - u[1] * v[0]; if (Math.abs(d) < 1e-12) return; const t = ((p[0] - a[0]) * v[1] - (p[1] - a[1]) * v[0]) / d, w = ((p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0]) / d;
+      if (t >= -E && t <= 1 + E && w >= -E && w <= 1 + E) X.push({s: i + t, j, w: Math.max(0, Math.min(1, w)), p: [a[0] + t * u[0], a[1] + t * u[1]]}); }); }
+  X.sort((a, b) => a.s - b.s); const K = X.filter((x, i) => !i || dist(x.p, X[i - 1].p) > 1e-5);
+  const at = s0 => { const i = Math.min(M.length - 2, Math.floor(s0)), t = s0 - i; return [M[i][0] + t * (M[i + 1][0] - M[i][0]), M[i][1] + t * (M[i + 1][1] - M[i][1])]; };
+  for (let n = 0; n + 1 < K.length; n++) { const a = K[n], b = K[n + 1], bends = []; for (let i = Math.floor(a.s) + 1; i < b.s - E; i++) if (i > a.s + E) bends.push(i);
+    const st = [a.s, ...bends, b.s], mids = st.slice(1).map((v, i) => at((v + st[i]) / 2)); if (!mids.every(m => inP(m, P) && !on(m))) continue;   // (outside, or along a side: no cut)
+    const mid = bends.map(at), walk = (f, g) => { const out = []; let j = f.j, first = true; if (f.j === g.j && g.w > f.w) return out; for (let q = 0; q <= P.length; q++) { if (!first && j === g.j) break; first = false; j = (j + 1) % P.length; out.push(P[j]); if (j === g.j) break; } return out; };
+    const tidy = Q => Q.filter((p, i) => dist(p, Q[(i + 1) % Q.length]) > 1e-5), A = tidy([a.p, ...walk(a, b), b.p, ...mid.slice().reverse()]), B = tidy([b.p, ...walk(b, a), a.p, ...mid]);
+    if (A.length < 3 || B.length < 3 || polyArea(A) < 1e-6 || polyArea(B) < 1e-6) continue;
+    return splitRing(A, line, reach).concat(splitRing(B, line, reach)); }
+  return [P];
+}
 /* each side's length (closed: n sides; open: n - 1 legs) */
 export const sides = (P, closed) => (closed ? P : P.slice(0, -1)).map((p, i) => dist(p, P[(i + 1) % P.length]));
 function segInter(a, b, c, d, eps){   // -> "cross" (proper), "touch" (an end on the other, or collinear overlap), or null

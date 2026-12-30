@@ -125,6 +125,16 @@ function cmp(msg, ref, got, tol, unit){   // tol: absolute, in the unit
   r = M.cutFill({outline: P([[0, 0], [100, 50], [100, 0], [0, 40]]), k, formation: 99, levels: lv4}); ok(r.value === null && r.cut === undefined && /do not cross/.test(r.missing.join()), "a site outline that crosses itself: no cut or fill (“" + (r.missing[0] || "") + "”)");
   r = M.cutFill({outline: site.concat([site[0]]), k, formation: 100.5, levels: lv4}); cmp("the site outline closed on its first corner again: same cut", 625, r.cut, 2, "Cft");
 
+  console.log("an outline cut along a drawn line");
+  { const near0 = (a, b) => Math.abs(a - b) < 0.05, R0 = [[0, 0], [200, 0], [200, 100], [0, 100]], A = Q => Q.map(q => M.polyArea(q)).sort((a, b) => a - b), say = Q => A(Q).map(v => +v.toFixed(3)).join(" + ");
+    let q = M.splitRing(R0, [[50, -20], [50, 130]]); ok(q.length === 2 && A(q)[0] === 5000 && A(q)[1] === 15000, "a line right across 200 × 100: 50 × 100 and 150 × 100 (" + say(q) + ")");
+    q = M.splitRing(R0, [[50, 5], [50, 95]], 10); ok(q.length === 2 && near0(A(q)[0], 5000), "its ends 5 pt short of the sides: carried on to them (" + say(q) + ")");
+    q = M.splitRing(R0, [[50, 30], [50, 95]], 10); ok(q.length === 1 && A(q)[0] === 20000, "…but not 30 pt: the line does not go across, the outline stays whole");
+    q = M.splitRing(R0, [[50, -10], [50, 40], [120, 40], [120, 110]]); ok(q.length === 2 && near0(A(q)[0], 50 * 100 + 70 * 60), "a line with two bends: 50 × 100 + 70 × 60 = 9,200 and the rest (" + say(q) + ")");
+    q = M.splitRing([[0, 0], [300, 0], [300, 100], [200, 100], [200, 40], [100, 40], [100, 100], [0, 100]], [[-10, 70], [310, 70]]); ok(q.length === 3 && near0(A(q)[0], 3000) && near0(A(q)[1], 3000) && near0(A(q)[2], 24000 - 6000), "across both legs of a U: three pieces, 3,000 + 3,000 + 18,000 (" + say(q) + ")");
+    q = M.splitRing(R0, [[-10, 0], [210, 0]]); ok(q.length === 1, "a line along a side cuts nothing");
+    q = M.splitRing(R0, [[0, 0], [200, 100]]); ok(q.length === 2 && near0(A(q)[0], 10000) && near0(A(q)[1], 10000), "corner to corner: two halves (" + say(q) + ")"); }
+
   console.log("beam labels: the mark and the size, as written");
   const lb = {"B1": "B1", "RB-1": "RB-1", "B 12": "B12", "B1A": "B1A", "2B1": "2B1", "1B-02": "1B-02", "B1/B2": "B1/B2", "B1/2": "B1/B2", "RCC BEAM 3": "BEAM3", "G1": "G1", "B1 [12x24]": "B1 12x24", "B1-12x18": "B1 12x18", "B1 12x24": "B1 12x24", "B12 (9\"x18\")": "B12 9x18", "B3 9\"x18\")": "B3 9x18", "B4 9''x18''": "B4 9x18",
     "B1 (1'-0\"x2'-0\")": "B1 12x24", "B1 (1'x2')": "B1 12x24", "B1 (0.75x1.5)": "B1 9x18", "B1 (300x600)": "B1 11.81x23.62", "B1 230 X 600 mm": "B1 9.06x23.62", "B2 (4 1/2\"x12\")": "B2 4.5x12", "FB-3 (12x24) TYP.": "FB-3 12x24", "B7 (12x30) INVERTED": "B7 12x30", "LG2 (12x24)": "LG2 12x24",

@@ -2331,7 +2331,7 @@ async function typeDialog(){
    (the room's core). The core is grown back out over the thin lines to the wall faces, pockets narrower than the
    furniture setting are filled (furniture against a wall), and the outline is traced, squared up when the room is
    rectilinear (the bulge through a door opening is dropped there) and snapped onto the wall lines. */
-const AUTO_DEF = {src: "image", gap: 4, minLen: 0.5, pocket: 7, skipDoors: true, dashBound: true, wall: null, show: false, layers: true, confirm: false, square: true, trace: true};
+const AUTO_DEF = {src: "image", gap: 4, minLen: 0.5, pocket: 7, skipDoors: true, dashBound: true, wall: null, show: false, layers: true, confirm: false, square: true, trace: true, open: "name"};
 const autoOpt = () => Object.assign({}, AUTO_DEF, (P.proj && P.proj.auto) || {});
 function segsIn(g, x0, y0, x1, y1){   // lines in a box — not those on PDF layers switched off
   const c = g.cell, ids = new Set(), off = layerOffIx(g);
@@ -3232,6 +3232,7 @@ async function autoAt(p, nc){   // nc: a new area condition, added with the outl
   if (res.short && !res.leak) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — " + res.short + ".", 9000);
   if (res.leak) { if (!autoOpt().show) { P.proj.auto = Object.assign({}, P.proj.auto || {}, {show: true}); save(); }
     return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — it still leaks (" + res.leak + "). The pink lines show the walls found: draw a Fence (orange) across the gap where it escapes, Ctrl+Z, and click again.", 9000); }
+  if (res.wallOff) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — " + res.wallOff + ".", 9000);
   if (res.warn) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — " + res.warn + ".", 9000);
   toast((nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + ((res.holes || []).length ? " less " + res.holes.map(h => h.name + " " + fq(polyArea(h.pts) / k / k, "Sft")).join(", ") + " " + uL("Sft") + " (deducted)" : "") + (res.note ? " · " + res.note : "") + (res.rect ? "" : " (not square — check the outline)") + " — Select (V) and drag points to adjust", 4200);
 }
@@ -3325,7 +3326,7 @@ async function autoRoomGuarded(p){ return squareTrace(await autoRoomRetried(p), 
    every space, threshold, shaft and washroom / corridor wall run into their own conditions in one step. A page with no layers
    (a scan, a PDF printed without them) keeps the trace from the drawing image. */
 const trSrc = () => (S.geo[S.key] && S.geo[S.key].cad ? "AutoCAD layers" : "PDF wall layers") + " (vector trace)";   // where a traced outline came from
-const TRC = {}, TRACE_SIG = "3";   // page key (an AutoCAD sheet: key#plan) -> {sig, res} | {sig, wait}
+const TRC = {}, TRACE_SIG = "4";   // page key (an AutoCAD sheet: key#plan) -> {sig, res} | {sig, wait}
 let trW = null, trN = 0; const trWait = new Map();
 function traceWorker(){
   if (trW === false) return null; if (trW) return trW;
@@ -3339,7 +3340,7 @@ async function traceRun(inp, opt){   // in the worker; on the page's thread if w
   const T = await import("./trace.js" + CADV); return T.traceFloor(inp, opt);
 }
 const TIX = new Map();   // an AutoCAD page's index with its hatches' pattern lines (the trace's, not snapping's), made again when the drawing is edited
-async function traceInput(key, box){   // box: only what is in it (one plan of an AutoCAD sheet)
+async function traceInput(key, box, FE){   // box: only what is in it (one plan of an AutoCAD sheet); FE: fences to close it with
   const g = S.geo[key], [fid, pg] = [key.slice(0, key.lastIndexOf(":")), +key.slice(key.lastIndexOf(":") + 1)], off = layerOffIx(g), segs = [];
   const inB = box ? (x, y) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3] : null;
   let layers, src = g.segs;
@@ -3351,18 +3352,22 @@ async function traceInput(key, box){   // box: only what is in it (one plan of a
   for (const s of src) { if (off && off.has(s[7])) continue; if (inB && !inB(s[0], s[1]) && !inB(s[2], s[3])) continue; segs.push([s[0], s[1], s[2], s[3], s[4], s[7], s[5]]); }   // (layers switched off are left out, as everywhere; s[5]: the subpath — a fill's outline is one)
   let lines = textLines(await pageTexts(fid, pg)).map(l => ({s: l.s, x: l.x, y: l.y, w: l.w, h: l.h, r: l.r || 0, cx: l.cx, cy: l.cy}));
   if (inB) lines = lines.filter(l => inB(l.cx, l.cy));
-  return {segs, layers, lines};
+  const wallOff = []; if (off) { const n = new Map(); for (const s of src) if (off.has(s[7]) && (!inB || inB(s[0], s[1]))) n.set(s[7], (n.get(s[7]) || 0) + 1); n.forEach((v, i) => { const l = layers[i]; if (v >= 12 && l && ["wall", "column", "window"].includes(l.role)) wallOff.push(l.name); }); }   // walls or columns of this plan on a layer switched off: said with the result, never a silent leak
+  return {segs, layers, lines, wallOff, fences: (FE || []).filter(F => !inB || F.some(q => inB(q[0], q[1]))).map(F => F.map(q => [q[0], q[1]]))};
 }
-async function traceGet(key, quiet, at){   // -> the page's trace, or null (no lines, no layers, no scale); at: on an AutoCAD sheet, the point / box worked at
+const pageFences = () => (P.proj && P.proj.marks || []).filter(m => m.type === "fence" && m.file === S.fileId && m.page === S.pageNo && m.pts && m.pts.length > 1).map(m => m.pts);   // the lines the user closed openings with on this page
+const traceOpt = () => ({open: autoOpt().open === "floor" ? "floor" : "name"});
+const feSig = FE => FE && FE.length ? "|f" + FE.map(F => F.map(q => Math.round(q[0] * 10) + "," + Math.round(q[1] * 10)).join(" ")).join(";") : "";
+async function traceGet(key, quiet, at, FE){   // -> the page's trace, or null (no lines, no layers, no scale); at: on an AutoCAD sheet, the point / box worked at; FE: the page's fences taken as walls (kept beside the plain trace)
   key = key || S.key; const g = S.geo[key], sc = P.proj && P.proj.scales[key], k = sc && +sc.ptPerFt;
   if (!g || !g.segs || g.segs.length < 50 || !(k > 0)) return null;
-  if (g.cad) return traceGetCad(key, quiet, at, k);
+  FE = FE && FE.length ? FE : null; if (g.cad) return traceGetCad(key, quiet, at, k, FE);
   if (!g.layerIds || !g.layerIds.some(Boolean)) return null;
-  const off = layerOffIx(g), sig = [TRACE_SIG, g.segs.length, k.toFixed(5), off ? [...off].sort((a, b) => a - b).join(".") : "", (S.texts[key] || []).length].join("|");
-  const c = TRC[key]; if (c && c.sig === sig) return c.wait ? await c.wait : c.res;
+  const off = layerOffIx(g), sig = [TRACE_SIG, traceOpt().open, g.segs.length, k.toFixed(5), off ? [...off].sort((a, b) => a - b).join(".") : "", (S.texts[key] || []).length].join("|") + feSig(FE), slot = key + (FE ? "~f" : "");
+  const c = TRC[slot]; if (c && c.sig === sig) return c.wait ? await c.wait : c.res;
   const run = (async () => { if (!quiet) busy("Reading the whole floor from the drawing's wall layers (once for this page)…");
-    try { const inp = await traceInput(key); inp.k = k; return await traceRun(inp, {}); } catch (e) { return {err: String(e.message || e)}; } finally { if (!quiet) busy(""); } })();
-  TRC[key] = {sig, wait: run}; const res = await run; TRC[key] = {sig, res}; return res;
+    try { const inp = await traceInput(key, null, FE); inp.k = k; const r = await traceRun(inp, traceOpt()); if (r) r.wallOff = inp.wallOff; return r; } catch (e) { return {err: String(e.message || e)}; } finally { if (!quiet) busy(""); } })();
+  TRC[slot] = {sig, wait: run}; const res = await run; TRC[slot] = {sig, res}; return res;
 }
 /* an AutoCAD drawing's model space holds every plan of the job side by side (floors, basements, the site plan): its plans are found
    once (clusters of wall lines with names in them) and each one is traced on its own when it is first worked on — the one clicked
@@ -3374,7 +3379,7 @@ async function trbGet(key, k){   // an AutoCAD page's plan boxes (found once, ag
   if (!B || B.sig !== sig) { const inp = await traceInput(key); if (!inp) return null; inp.k = k; const T = await import("./trace.js" + CADV); B = TRB[key] = {sig, boxes: T.planBoxes(inp), T}; }
   return B;
 }
-async function traceGetCad(key, quiet, at, k){
+async function traceGetCad(key, quiet, at, k, FE){
   const B = await trbGet(key, k); if (!B) return null; const sig = B.sig;
   if (!B.boxes.length) return {err: "no wall layers", why: "no floor plan with wall lines and room names was found in the drawing"};
   const all = B.boxes.map((b, i) => i), inBox = (p, b) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
@@ -3385,13 +3390,30 @@ async function traceGetCad(key, quiet, at, k){
   if (!pick.length) return null;   // (no plan there)
   const parts = [];
   for (const i of pick) {
-    const ck = key + "#" + i, s2 = sig + "|" + B.boxes[i].map(v => Math.round(v)).join(","), c = TRC[ck];
+    const inF = FE && FE.filter(F => F.some(q => inBox(q, B.boxes[i]))), ck = key + "#" + i + (inF && inF.length ? "~f" : ""), s2 = sig + "|" + traceOpt().open + "|" + B.boxes[i].map(v => Math.round(v)).join(",") + feSig(inF), c = TRC[ck];
     if (c && c.sig === s2) { parts.push(c.wait ? await c.wait : c.res); continue; }
     const run = (async () => { if (!quiet) busy("Reading " + (B.boxes.length > 1 ? "plan " + (i + 1) + " of " + B.boxes.length + " on this drawing" : "the floor") + " from its wall layers (once)…");
-      try { const inp = await traceInput(key, B.boxes[i]); if (!inp) return null; inp.k = k; const r = await traceRun(inp, {}); if (r && !r.err) r.box = B.boxes[i]; return r; } catch (e) { return {err: String(e.message || e)}; } finally { if (!quiet) busy(""); } })();
+      try { const inp = await traceInput(key, B.boxes[i], inF); if (!inp) return null; inp.k = k; const r = await traceRun(inp, traceOpt()); if (r && !r.err) { r.box = B.boxes[i]; r.wallOff = inp.wallOff; } return r; } catch (e) { return {err: String(e.message || e)}; } finally { if (!quiet) busy(""); } })();
     TRC[ck] = {sig: s2, wait: run}; const res = await run; TRC[ck] = {sig: s2, res}; parts.push(res); }
   const ok = parts.filter(r => r && !r.err); if (!ok.length) return parts[0] || null;
-  return ok.length === 1 ? ok[0] : B.T.traceMerge(ok);
+  if (ok.length === 1) return ok[0];
+  const M = B.T.traceMerge(ok); M.wallOff = [...new Set(ok.flatMap(r => r.wallOff || []))]; return M;
+}
+function wallOffNote(T){   // walls or columns on a layer that is switched off: said once a page
+  const L = T && T.wallOff || []; if (!L.length || (S.wallOffSaid && S.wallOffSaid.has(S.key))) return ""; (S.wallOffSaid = S.wallOffSaid || new Set()).add(S.key);
+  return layersOffText(L);
+}
+function layersOffText(L){
+  return "The layer" + (L.length > 1 ? "s " : " ") + L.slice(0, 4).join(", ") + (L.length > 1 ? " are" : " is") + " switched off, so " + (L.length > 1 ? "their" : "its") + " walls or columns do not bound the rooms — switch " + (L.length > 1 ? "them" : "it") + " on (Layers) for the right areas";
+}
+/* the user's fences on a traced room: the room cut along each one that goes right across it (its ends carried on up to 1'-6" to the
+   wall in front of them), the part the point is in kept. Holes (a column, a shaft) go with their part; one the fence crosses is cut too */
+function fenceParts(pts, holes, FE, k){
+  if (!MEAS || !FE.length) return [{pts, holes: holes || [], cut: false}];
+  let A = [{pts, holes: holes || [], cut: false}];
+  FE.forEach(F => { A = A.flatMap(a => { const R0 = MEAS.splitRing(a.pts, F, 1.5 * k); if (R0.length < 2) return [a];
+    const H = a.holes.flatMap(h => MEAS.splitRing(h.pts, F, 0).map(q => ({pts: q, name: h.name}))); return R0.map(q => ({pts: q, cut: true, holes: H.filter(h => pointInPoly(polyCentroid(h.pts), q))})); }); });
+  return A;
 }
 // a plan the trace reads: the rooms named in the page's text, and the walls' hatch on a layer (it tells a 9" wall from a 9" gap) —
 // or, for a drawing plotted without its wall hatch, rooms the trace found at their written size. Else (single-line boxes, no
@@ -3414,21 +3436,23 @@ function traceOne(s, p, thr){   // a traced space as autoRoom's result (the part
 async function traceAt(seed){   // the traced space at a point of this page, as autoRoom's result — or null (no trace here)
   if (autoOpt().trace === false) return null;
   if (!trScaleOk(seed)) return null;
-  const T = await traceGet(null, false, seed); if (!traceUsable(T)) return null;
-  const s = T.spaces.find(x => trInside(seed, x)); if (s) return traceOne(s, seed, false);
-  const t = T.thresholds.find(x => trInside(seed, x)); if (t) return traceOne(t, seed, true);
-  return null;
+  const FE = pageFences(); if (FE.length) await measReady;
+  const take = T => { const s = T.spaces.find(x => trInside(seed, x)), t = s ? null : T.thresholds.find(x => trInside(seed, x)); if (!s && !t) return null;
+    const r = traceOne(s || t, seed, !s); if (FE.length && s) { const A = fenceParts(r.pts, r.holes, FE, hereScale(seed)), a = A.find(q => pointInPoly(seed, q.pts)); if (a && a.cut) { r.pts = a.pts; r.holes = a.holes; r.ver.st = "manual"; r.ver.note = ["closed at a fence drawn by hand", r.ver.note].filter(Boolean).join("; "); r.note += " — closed at your fence"; } }
+    r.wallOff = wallOffNote(T); return r; };
+  const T = await traceGet(null, false, seed), a = traceUsable(T) ? take(T) : null; if (a || !FE.length) return a;
+  const TF = await traceGet(null, false, seed, FE); return traceUsable(TF) ? take(TF) : null;   // (a space open to the outside, closed only by a fence: the floor read again with it)
 }
 async function traceWindow(win, c){   // every traced floor space whose middle is in the window, into condition c -> autoAreaWindow's result, or null
   if (autoOpt().trace === false) return null;
   const x0 = Math.min(win[0], win[2]), y0 = Math.min(win[1], win[3]), x1 = Math.max(win[0], win[2]), y1 = Math.max(win[1], win[3]);
-  const T = await traceGet(null, false, [x0, y0, x1, y1]); if (!traceUsable(T)) return null;
+  const FE = pageFences(); if (FE.length) await measReady; const T = await traceGet(null, false, [x0, y0, x1, y1], FE); if (!traceUsable(T)) return null;
   const have = P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.kind === "shape" && (cond(i.cond) || {}).type === "area" && !hiddenItem(i)), cand = [], skipped = {failed: 0, existing: 0, overlap: 0, large: 0, small: 0, thin: 0};
-  T.spaces.filter(s => !["lift", "stair", "chute", "void"].includes(s.kind)).forEach(s => s.outer.forEach(P0 => {
+  T.spaces.filter(s => !["lift", "stair", "chute", "void"].includes(s.kind)).forEach(s => s.outer.forEach(P1 => fenceParts(P1, s.holes.filter(h => pointInPoly(h[0], P1)).map(h => ({pts: h, name: "column / shaft"})), FE, hereScale(P1[0]) || curScale()).forEach(part => { const P0 = part.pts;
     const m = polyCentroid(P0); if (!(m[0] >= x0 && m[0] <= x1 && m[1] >= y0 && m[1] <= y1) || !trScaleOk(m)) return;
     if (have.some(i => pointInPoly(m, i.pts))) { skipped.existing++; return; }
-    const r = traceOne(s, m, false), kk = hereScale(m) || curScale();
-    cand.push({name: s.names.join(" + ").slice(0, 60), pts: r.pts, holes: r.holes, flag: r.warn, gap: 8.6, note: r.note, ver: r.ver, sft: polyArea(r.pts) / kk / kk}); }));
+    const r = traceOne(s, m, false), kk = hereScale(m) || curScale(); if (part.cut) { r.pts = part.pts; r.holes = part.holes; r.ver.st = "manual"; r.note += " — closed at your fence"; }
+    cand.push({name: s.names.join(" + ").slice(0, 60), pts: r.pts, holes: r.holes, flag: r.warn, gap: 8.6, note: r.note, ver: r.ver, sft: polyArea(r.pts) / kk / kk}); })));
   if (!cand.length) return Object.values(skipped).some(Boolean) ? {added: 0, sft: 0, cond: null, skipped, gap: 8.6} : null;   // (no traced room in the window: the scan from the image)
   autoAreaAdd(cand, c, "vector trace (window)");
   return {added: cand.length, sft: +cand.reduce((a, x) => a + x.sft, 0).toFixed(2), cond: c.name, skipped, gap: 8.6, flagged: cand.filter(x => x.flag).length};
@@ -3462,7 +3486,7 @@ async function traceFloorTakeoff(o){
   o = o || {}; if (!P.proj || !S.page) return {err: "Open a page first."};
   const key = S.key, k = curScale(); if (!k) return {err: "Set the page scale first (K) — the trace works in feet."};
   if (scaleDoubt()) return {err: "The page scale is doubtful (the drawing measures " + scaleDoubt().label + ") — settle it first (scale chip)."};
-  const T = await traceGet(key); if (!T) return {err: S.geo[key] && S.geo[key].cad ? "No floor plan of this drawing is on screen — zoom to the plan to trace." : "This page has no PDF layers to read the walls from — use Auto area (it reads the drawing image) or the window scan."};
+  const FE = pageFences(); await measReady; const T = await traceGet(key, false, null, FE); if (!T) return {err: S.geo[key] && S.geo[key].cad ? "No floor plan of this drawing is on screen — zoom to the plan to trace." : "This page has no PDF layers to read the walls from — use Auto area (it reads the drawing image) or the window scan."};
   if (T.err) return {err: "Vector trace: " + (T.why || T.err)}; if (!traceUsable(T)) return {err: "The vector trace can't read this page: " + traceWhyNot(T) + " — use Auto area (it reads the drawing image) or the window scan."};
   if (S.key !== key) return {err: "The page changed while the floor was read — nothing added."};
   // an earlier trace of this page (in the trace's own layers, or one imported from a traced takeoff file) is replaced, never doubled
@@ -3494,7 +3518,7 @@ async function traceFloorTakeoff(o){
   if (T.overall) { T.overall.outer.forEach(R0 => put("L-01", cw(R0), "FLOOR — OVERALL (external face of external walls, balconies out)", {zone: "Whole floor", st: "walls", note: T.overall.notes.join("; ")}));
     T.overall.holes.forEach(H0 => put("L-01", cw(H0), "Opening in the floor outline", {kind: "ded", st: "walls"})); }
   sp.forEach(s => { const code = layerOf(s), nm = nameOf(s), note = (s.notes || []).join("; "), flag = s.status === "auto" ? ((s.notes || []).filter(n => /not found|traced where|check/.test(n)).join("; ") || "check against the drawing") : "";
-    s.outer.forEach(R0 => put(code, cw(R0), s.sid + " " + nm, {room: nm, zone: zoneOf(s), st: s.status, note, flag}));
+    s.outer.flatMap(R0 => fenceParts(R0, [], FE, k)).forEach(q => put(code, cw(q.pts), s.sid + " " + nm, {room: nm, zone: zoneOf(s), st: q.cut ? "manual" : s.status, note: (q.cut ? "closed at a fence drawn by hand" + (note ? "; " : "") : "") + note, flag}));
     s.holes.forEach(H0 => put(code, cw(H0), s.sid + " column / shaft inside " + s.names[0], {kind: "ded", room: nm, zone: zoneOf(s), st: s.status})); });
   T.thresholds.forEach((t, i) => { if (!here(t)) return; const a = T.spaces[t.between[0]], b = T.spaces[t.between[1]], w = Math.max(t.bw, t.bh);
     t.outer.forEach(R0 => put("L-04T", cw(R0), "TH-" + String(i + 1).padStart(3, "0") + " THRESHOLD " + apFtIn(w, 2) + " (" + (a ? a.names[0] : "?") + " | " + (b ? b.names[0] : "?") + ")", {room: "Threshold", zone: a && a.unit ? "Unit " + a.unit : "Core / common", st: t.status, note: (t.notes || []).join("; ") || "opening between two rooms, closed on both wall faces"})); });
@@ -3516,6 +3540,7 @@ async function traceFloorTakeoff(o){
     if (bath && s.centre && s.centre.length > 2) put("L-07", s.centre, s.sid + " " + nm + " — wall centreline", {room: nm, zone: zoneOf(s), st: "walls", closed: true, note: "each wall face moved out by half its measured thickness; reference only, not billable"}); });
   (T.splits || []).forEach(x => put("L-09", x.line, "Split line (no wall on the drawing): " + x.what, {zone: "Corrections", st: "auto", note: "a room open to the one it is named with, split on the written size where the walls fit it"}));
   (T.repairs || []).forEach(x => put("L-09", [[x[0], x[1]], [x[2], x[3]]], "Wall face carried across a duct box (" + f2(Math.hypot(x[2] - x[0], x[3] - x[1]) / k * 12) + "\")", {zone: "Corrections", st: "auto", note: "the drawing leaves the wall face out where a duct box meets the wall; the face was carried straight across so the room stays closed"}));
+  (T.balance ? T.balance.left : []).forEach(q => put("L-09", [[q.x - k, q.y], [q.x + k, q.y]], "Not explained: " + uArea2(q.sft) + " of floor that no room, door, shaft or wall takes", {zone: "Corrections", st: "auto", note: "inside the floor's outline, with no name and no wall in it: look at it and measure it if it is floor"}));
   const oldIds = new Set(old.map(i => i.id)), cur = new Set(TRACE_LAYERS.map(x => x[1].toLowerCase()));
   mutate(() => { const kept = agentClear(i => oldIds.has(i.id), true); P.proj.conds.push(...conds);
     if (kept.length) { const on = items.filter(it => { const f = famIds(cond(it.cond)); return onTop(it, kept.filter(i => f.has(i.cond)), k); }); on.forEach(it => items.splice(items.indexOf(it), 1)); }
@@ -3530,19 +3555,25 @@ async function traceFloorTakeoff(o){
     passages_sft: +sum("L-04P").toFixed(2), balcony_sft: +sum("L-04B").toFixed(2), thresholds_sft: +sum("L-04T").toFixed(2), other_sft: +(sum("L-04") + sum("L-04K") + sum("L-04P") + sum("L-04B")).toFixed(2),
     floor_tile_sft: +(sum("L-04") + sum("L-04K") + sum("L-04P") + sum("L-03")).toFixed(2),   // (rooms, kitchen + lounge, passages, corridors — baths and balconies apart, thresholds apart)
     washroom_walls_ft: +wr.toFixed(2), washroom_openings_ft: +wo.toFixed(2), corridor_walls_ft: +cr.toFixed(2), corridor_openings_ft: +co.toFixed(2),
+    balance: T.balance ? {overall_sft: T.balance.overall, rooms_sft: T.balance.rooms, thresholds_sft: T.balance.thresholds, shafts_ducts_voids_sft: T.balance.shafts, walls_columns_sft: T.balance.walls, not_explained_sft: T.balance.unexplained, counted_twice_sft: T.balance.twice, not_explained_places: T.balance.left.length} : null, layers_off: T.wallOff && T.wallOff.length ? T.wallOff : undefined,
     verified_dims: cnt.dims || 0, verified_walls: cnt.walls || 0, manual: cnt.manual || 0, review: cnt.auto || 0,
     to_review: T.spaces.filter(s => s.status === "auto").map(s => s.sid + " " + s.names.join(" + ") + ": " + ((s.notes || []).filter(n => /not found|traced where|check/.test(n)).join("; ") || "check"))}};
+}
+/* the floor balance in one line: the floor's outline = rooms + door thresholds + shafts + walls and columns + what nothing explains */
+function balanceLine(b){
+  if (!b) return ""; const share = b.overall_sft > 0 ? 100 * b.not_explained_sft / b.overall_sft : 0;
+  return `floor ${uArea(b.overall_sft)} = rooms ${fq(b.rooms_sft)} + thresholds ${fq(b.thresholds_sft)} + lifts, stairs, ducts, voids ${fq(b.shafts_ducts_voids_sft)} + walls and columns ${fq(b.walls_columns_sft)} + not explained <b>${fq(b.not_explained_sft)}</b> (${share.toFixed(2)} %${b.not_explained_places ? ", " + b.not_explained_places + " place" + (b.not_explained_places > 1 ? "s" : "") + " marked in L-09" : ""})${b.counted_twice_sft >= 1 ? ` · ⚠ ${uArea(b.counted_twice_sft)} taken by two rooms` : ""}`;
 }
 async function agentTraceFloor(){   // the agent's "trace the whole floor": the result in the panel
   aiLog("bot", "Reading the whole floor from the drawing's wall layers…");
   const r = await traceFloorTakeoff({}); if (r.err) { aiLog("err", esc(r.err)); return {error: r.err}; }
   const x = r.ok;
-  aiLog("bot", `Traced <b>${x.spaces}</b> spaces and <b>${x.thresholds}</b> door thresholds in ${f2(x.ms / 1000)} s${x.replaced ? ` (replacing ${x.replaced} from the last trace)` : ""}:<br>floor <b>${uArea(x.overall_sft)}</b> · rooms <b>${fq(x.rooms_sft)}</b> · kitchen + lounge <b>${fq(x.kitchen_lounge_sft)}</b> · passages / entrances ${fq(x.passages_sft)} · corridors <b>${fq(x.corridor_sft)}</b> · baths <b>${fq(x.washroom_sft)}</b> · balconies <b>${fq(x.balcony_sft)}</b> · thresholds ${uArea(x.thresholds_sft)}<br>floor tile (rooms, kitchen + lounge, passages, corridors) <b>${uArea(x.floor_tile_sft)}</b><br>washroom walls ${uLen2(x.washroom_walls_ft)} (openings ${uLen2(x.washroom_openings_ft)}) · corridor walls ${uLen2(x.corridor_walls_ft)}<br>${x.verified_dims} match their written size, ${x.verified_walls} follow the drawn walls, ${x.manual} split on a written size${x.review ? `, <b>${x.review} to review</b>: ${x.to_review.slice(0, 8).map(esc).join("; ")}` : ""}.`);
+  aiLog("bot", `Traced <b>${x.spaces}</b> spaces and <b>${x.thresholds}</b> door thresholds in ${f2(x.ms / 1000)} s${x.replaced ? ` (replacing ${x.replaced} from the last trace)` : ""}:<br>floor <b>${uArea(x.overall_sft)}</b> · rooms <b>${fq(x.rooms_sft)}</b> · kitchen + lounge <b>${fq(x.kitchen_lounge_sft)}</b> · passages / entrances ${fq(x.passages_sft)} · corridors <b>${fq(x.corridor_sft)}</b> · baths <b>${fq(x.washroom_sft)}</b> · balconies <b>${fq(x.balcony_sft)}</b> · thresholds ${uArea(x.thresholds_sft)}<br>floor tile (rooms, kitchen + lounge, passages, corridors) <b>${uArea(x.floor_tile_sft)}</b><br>washroom walls ${uLen2(x.washroom_walls_ft)} (openings ${uLen2(x.washroom_openings_ft)}) · corridor walls ${uLen2(x.corridor_walls_ft)}<br>${x.verified_dims} match their written size, ${x.verified_walls} follow the drawn walls, ${x.manual} split on a written size${x.review ? `, <b>${x.review} to review</b>: ${x.to_review.slice(0, 8).map(esc).join("; ")}` : ""}.${x.balance ? `<br><span class="small">Floor balance: ${balanceLine(x.balance)}</span>` : ""}${x.layers_off ? `<br>⚠ ${esc(layersOffText(x.layers_off))}` : ""}`);
   return x;
 }
 async function traceFloorUI(){
   const r = await traceFloorTakeoff(); if (r.err) { if (r.err !== "cancelled") toast(r.err, 7000); return r; }
-  const x = r.ok; toast(`Whole floor traced: ${x.spaces} spaces, ${x.thresholds} thresholds — rooms ${fq(x.rooms_sft)}, kitchen + lounge ${fq(x.kitchen_lounge_sft)}, passages ${fq(x.passages_sft)}, corridors ${fq(x.corridor_sft)}, baths ${fq(x.washroom_sft)}, balconies ${uArea(x.balcony_sft)} (floor tile ${uArea(x.floor_tile_sft)}). ${x.verified_dims} match their written size${x.review ? `, <b>${x.review} to review</b> (Review list)` : ""}.`, 12000);
+  const x = r.ok; toast(`Whole floor traced: ${x.spaces} spaces, ${x.thresholds} thresholds — rooms ${fq(x.rooms_sft)}, kitchen + lounge ${fq(x.kitchen_lounge_sft)}, passages ${fq(x.passages_sft)}, corridors ${fq(x.corridor_sft)}, baths ${fq(x.washroom_sft)}, balconies ${uArea(x.balcony_sft)} (floor tile ${uArea(x.floor_tile_sft)}). ${x.verified_dims} match their written size${x.review ? `, <b>${x.review} to review</b> (Review list)` : ""}.${x.balance ? " Balance: " + balanceLine(x.balance) + "." : ""}${x.layers_off ? " ⚠ " + esc(layersOffText(x.layers_off)) + "." : ""}`, 14000);
   return r;
 }
 async function autoSettings(){
@@ -3557,6 +3588,7 @@ async function autoSettings(){
       <button class="btn sm" id="aoPick" type="button">Pick a wall…</button>${o.wall ? '<button class="btn sm" id="aoClr" type="button">Any line</button>' : ""}</div></div>
     <div class="fg w2"><label><input type="checkbox" id="aoTrace" style="width:auto"${o.trace !== false ? " checked" : ""}> Read the whole floor from the drawing's wall layers when it has them — a CAD PDF that keeps its layers, or an AutoCAD drawing (DWG / DXF: each plan of its model space on its own) — vector trace: each room on its wall faces, doors closed at both faces, an open plan split on its wall lines, checked against its written size</label>
       <div style="margin-top:4px"><button class="btn sm" id="aoTraceAll" type="button" title="Every room, washroom, corridor, threshold and wall run of this page in their own conditions">Trace the whole floor now…</button></div></div>
+    <div class="fg w2"><label>Rooms open to each other, with no door between</label><select id="aoOpen"><option value="name"${o.open !== "floor" ? " selected" : ""}>Each named room on its own (kitchen + lounge together)</option><option value="floor"${o.open === "floor" ? " selected" : ""}>One floor as far as the next door (lounge + kitchen + study, bed + dress)</option></select><span class="small">baths, balconies, stairs, corridors, stores and the entrance lobby always stay apart</span></div>
     <div class="fg w2"><label><input type="checkbox" id="aoLay" style="width:auto"${o.layers ? " checked" : ""}> Use the PDF's layers: only walls, doors / windows, columns and railings bound a room (furniture, fixtures, glass screens, hatch, text and clouds ignored) — when the PDF has them</label></div>
     <div class="fg w2"><label><input type="checkbox" id="aoDoor" style="width:auto"${o.skipDoors ? " checked" : ""}> Ignore door swings and door leaves</label></div>
     <div class="fg w2"><label><input type="checkbox" id="aoDash" style="width:auto"${o.dashBound ? " checked" : ""}> Straight dashed lines bound a room (e.g. an open dress / wardrobe area) — untick if dashed lines on your drawings are beams overhead</label></div>
@@ -3567,7 +3599,7 @@ async function autoSettings(){
       const gap = parseFt($("aoGap").value), pocket = parseFt($("aoPk").value || "0"), minLen = parseFt($("aoMin").value || "0");
       if (!(gap > 0.2 && gap < 30)) return "Close gaps: a width in ft, e.g. 4";
       if (isNaN(pocket) || isNaN(minLen)) return "Enter decimal feet";
-      return {src: $("aoSrc").value, gap, pocket: Math.max(0, pocket), minLen: Math.max(0, minLen), skipDoors: $("aoDoor").checked, layers: $("aoLay").checked, dashBound: $("aoDash").checked, show: $("aoShow").checked, confirm: $("aoConfirm").checked, square: $("aoSquare").checked, trace: $("aoTrace").checked}; }, "aoGap");
+      return {src: $("aoSrc").value, gap, pocket: Math.max(0, pocket), minLen: Math.max(0, minLen), skipDoors: $("aoDoor").checked, layers: $("aoLay").checked, dashBound: $("aoDash").checked, show: $("aoShow").checked, confirm: $("aoConfirm").checked, square: $("aoSquare").checked, trace: $("aoTrace").checked, open: $("aoOpen").value}; }, "aoGap");
   if (v) { P.proj.auto = Object.assign({}, P.proj.auto || {}, v); if (!v.show) S.autoShow = null; save(); draw(); toast("Auto area settings saved"); }
   if (autoSettings.traceNow) { autoSettings.traceNow = false; await traceFloorUI(); }
 }
