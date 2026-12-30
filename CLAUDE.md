@@ -50,7 +50,7 @@
   sofa, wall … — and what each job hides; the agents always read the whole drawing). `tools/test_takeoff_clean.js` checks it.
 - **Columns** (Auto tab, `columnsAgent` in takeoff.js, outlines read by `rccFaces` / `rccRuns` in walls.js): columns by size in cft
   (T = the height), RCC walls on their centre lines, caps (beam depth − slab) as their own rows. A condition name must not hold the
-  word "slab" unless it is one: `slabHere` and others go by the name. `tools/test_takeoff_columns.js` checks it.
+  word "slab" unless it is one: `slabHere` and others go by the name. `tools/test_takeoff_rcccolumns.js` checks it.
 - When a `takeoff/cad.js` change alters how a DWG / DXF is read or drawn (text placement, geometry,
   layers), raise `CAD_VER` in cad.js too. Each browser keeps the drawing as it was first read and
   only reads it again from the DWG when `CAD_VER` changes, so without it drawings already added keep
