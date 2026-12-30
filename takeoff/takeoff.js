@@ -10778,7 +10778,7 @@ async function ocrDialog(keys, pre){
     <div class="grid" style="margin-top:8px"><div class="fg"><label>Pages</label><select id="ocP">${keys ? `<option value="keys">The ${keys.length} page${keys.length > 1 ? "s" : ""} chosen</option>` : ""}${S.page ? '<option value="page">This page</option>' : ""}<option value="scan">Pages with no text layer (scans)</option><option value="pdf">Every page of this PDF</option><option value="all">Every page of the project</option></select></div>
     <div class="fg"><label>Detail</label><select id="ocD"><option value="200">Normal — 200 DPI</option><option value="300">Fine print, thin walls at 1:200 — 300 DPI (slower)</option><option value="150">Fast — 150 DPI</option></select></div></div>
     <label class="pk" style="margin-top:6px"><input type="checkbox" id="ocRe"> Read again pages that were read before</label>
-    <p class="small" style="margin-top:6px">OCR reads level text best: vertical labels and handwriting may be missed, and a misread is possible — check what the agents find. The lines are read square to the sheet (a scan fed askew is turned straight), letters and specks left out, filled columns and walls read by their outline. A page with a PDF text layer gains only the words missing from it. Words about 20–60 s a page, lines 5–30 s.</p>`, "Read the drawing", () => { const w = $("ocW").checked, l = $("ocL").checked; if (!w && !l) return "Tick words, lines or both"; return {p: $("ocP").value, dpi: +$("ocD").value, re: $("ocRe").checked, words: w, lines: l}; });
+    <p class="small" style="margin-top:6px">OCR reads level text best: vertical labels and handwriting may be missed, and a misread is possible — check what the agents find. The lines are read square to the sheet (a scan fed askew is turned straight, a wing standing at an angle is read at its own), letters and specks left out, filled columns and walls read by their outline. A page with a PDF text layer gains only the words missing from it. Words about 20–60 s a page, lines 5–30 s (a big sheet is read in parts: 1–2 minutes).</p>`, "Read the drawing", () => { const w = $("ocW").checked, l = $("ocL").checked; if (!w && !l) return "Tick words, lines or both"; return {p: $("ocP").value, dpi: +$("ocD").value, re: $("ocRe").checked, words: w, lines: l}; });
   if (!v) return;
   let L = v.p === "keys" ? keys : v.p === "page" ? [S.key] : v.p === "pdf" ? allPages().filter(o => o.f.id === S.fileId).map(o => o.key) : allPages().map(o => o.key);
   if (v.p === "scan") { const o = []; for (const [n, x] of allPages().entries()) { busy("Finding pages with no text… " + (n + 1)); const T = await pageTexts(x.f.id, x.i); if (T.filter(t => !t.ocr).length < 3) o.push(x.key); } busy(""); L = o; if (!L.length) return toast("Every page has a text layer — no OCR needed", 4000); }
@@ -10863,20 +10863,21 @@ function ocrLines(d){   // tesseract.js result -> lines of words, from whichever
    Kept with the project — P.proj.vec[key]: {at, dpi, n, skew, rot, sz, d} with d the lines packed as one base64 string of float32s
    (x0, y0, x1, y1 page points as read, flags + 32 × thickness in 0.1 pt; flag 16 a pattern line: tile grid, hatch, treads), so a page of 20,000 lines saves as one string — and added to
    the page's own lines when it is opened (indexPage), turned with the page as OCR words are. */
-const VEC_MAXPX = 28e6;
-let vecWk = null, vecSeq = 0; const vecWait = new Map(), VEC_CACHE = new WeakMap();
-function vecWorker(){
-  if (vecWk) return vecWk;
-  try { vecWk = new Worker(new URL("./scanlines.js" + CADV, import.meta.url), {type: "module"});
-    vecWk.onmessage = e => { const d = e.data || {}, f = vecWait.get(d.id); if (f) { vecWait.delete(d.id); f(d.res); } };
-    vecWk.onerror = () => { vecWait.forEach(f => f({segs: [], err: "the line reader stopped (out of memory?) — try Normal or Fast detail"})); vecWait.clear(); try { vecWk.terminate(); } catch (e) {} vecWk = null; };
-  } catch (e) { vecWk = null; }
-  return vecWk;
+const VEC_ONE = 28e6, VEC_TILE = 12e6, VEC_ALL = 260e6;   // pixels: a page read in one piece up to; a bigger one in tiles of; and the most a page is read at
+let vecSeq = 0; const vecWks = [], vecWait = new Map(), VEC_CACHE = new WeakMap();
+const vecHands = () => Math.max(1, Math.min(3, Math.floor((navigator.hardwareConcurrency || 4) / 4)));   // tiles read at the same time
+function vecWorker(i){
+  if (vecWks[i]) return vecWks[i];
+  try { const w = vecWks[i] = new Worker(new URL("./scanlines.js" + CADV, import.meta.url), {type: "module"});
+    w.onmessage = e => { const d = e.data || {}, f = vecWait.get(d.id); if (f) { vecWait.delete(d.id); f.ok(d.res); } };
+    w.onerror = () => { vecWait.forEach((f, id) => { if (f.w === w) { vecWait.delete(id); f.ok({segs: [], err: "the line reader stopped (out of memory?) — try Normal or Fast detail"}); } }); try { w.terminate(); } catch (e) {} vecWks[i] = null; };
+  } catch (e) { vecWks[i] = null; }
+  return vecWks[i];
 }
-async function vecRead(gray, W, H, o){   // -> scanlines.js readLines(): {segs: [[x0, y0, x1, y1, flags, w]] px, skew…}
-  const w = vecWorker();
+async function vecRead(gray, W, H, o, hand){   // -> scanlines.js readLines(): {segs: [[x0, y0, x1, y1, flags, w]] px, skew…}
+  const w = vecWorker(hand || 0);
   if (!w) { const M = await import("./scanlines.js" + CADV); return M.readLines(gray, W, H, o); }   // (no module workers: read here, the page waits)
-  return new Promise(ok => { const id = ++vecSeq; vecWait.set(id, ok); w.postMessage({id, gray, W, H, o}, [gray.buffer]); });
+  return new Promise(ok => { const id = ++vecSeq; vecWait.set(id, {ok, w}); w.postMessage({id, gray, W, H, o}, [gray.buffer]); });
 }
 function vecPack(L){ const f = new Float32Array(L.length * 5); L.forEach((q, i) => { f[i * 5] = q[0]; f[i * 5 + 1] = q[1]; f[i * 5 + 2] = q[2]; f[i * 5 + 3] = q[3]; f[i * 5 + 4] = (q[4] & 31) + 32 * Math.max(0, Math.min(9000, Math.round((+q[5] || 0) * 10))); });
   const b = new Uint8Array(f.buffer); let bin = ""; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(bin); }
@@ -10889,37 +10890,48 @@ function vecSegs(key){   // the lines read off this page's picture, in page poin
   return d ? L.map(q => { const a = rotPt([q[0], q[1]], d, sz[0], sz[1]), b = rotPt([q[2], q[3]], d, sz[0], sz[1]); return [a[0], a[1], b[0], b[1], q[4], q[5]]; }) : L;
 }
 async function vecPage(key, o, pr){   // read one page's lines and keep them -> {n, skew} | {err} | null (stopped)
-  const [f, p] = key.split(":"), pg = await (await doc(f)).getPage(+p), base = pg.getViewport({scale: 1});
-  const sc = Math.min((+o.dpi || 200) / 72, Math.sqrt(VEC_MAXPX / (base.width * base.height)), 12000 / Math.max(base.width, base.height));
-  const W = Math.ceil(base.width * sc), H = Math.ceil(base.height * sc), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-  const ctx = cv.getContext("2d", {willReadFrequently: true}); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
-  if (pr) pr.sub(keyName(key) + " — the lines: drawing the page…");
-  await loadLayers(f); await sliced(pg.render({...lay(f), canvasContext: ctx, viewport: pg.getViewport({scale: sc})})).promise;
-  if (pr && pr.stop) { cv.width = 0; return null; }
-  const gray = new Uint8Array(W * H);   // (darkest of red, green, blue: a line drawn in colour is ink too)
-  for (let y0 = 0; y0 < H; y0 += 256) { const h = Math.min(256, H - y0), d = ctx.getImageData(0, y0, W, h).data; for (let i = 0, j = y0 * W; i < d.length; i += 4, j++) gray[j] = Math.min(d[i], d[i + 1], d[i + 2]); await breathe(); }
-  cv.width = 0;
+  const [f, p] = key.split(":"), pg = await (await doc(f)).getPage(+p), base = pg.getViewport({scale: 1}), M = await import("./scanlines.js" + CADV);
+  const sc = Math.min((+o.dpi || 200) / 72, Math.sqrt(VEC_ALL / (base.width * base.height))), W = Math.ceil(base.width * sc), H = Math.ceil(base.height * sc), one = W * H <= VEC_ONE;
+  /* a big sheet is read in tiles, so its lines keep the detail asked for: in one piece a 66" sheet came down to 95 DPI, where a 4" wall at 1/8" = 1'-0" is two lines 4 px apart */
+  const T = M.tilesOf(W, H, one ? VEC_ONE : VEC_TILE, Math.round(0.6 * sc * 72)), name = keyName(key) + " — the lines: ";
+  const halt = () => !!(pr && pr.stop), say = t => { if (pr) pr.sub(name + t); };
+  say("drawing the page…"); await loadLayers(f);
   const words = []; try { (await pageTexts(f, +p)).forEach(t => { const h = +t.h || 0, w = +t.w || 0; if (!(h > 0 && w > 0) || w * h > 0.05 * base.width * base.height) return;
     const r = +t.r || 0, u = [Math.cos(r), Math.sin(r)], up = [Math.sin(r), -Math.cos(r)], b = [t.x - 0.25 * h * up[0], t.y - 0.25 * h * up[1]];   // the word's box, turned with it: from just under its baseline to its cap height
     const Q = [b, [b[0] + w * u[0], b[1] + w * u[1]], [b[0] + w * u[0] + 1.25 * h * up[0], b[1] + w * u[1] + 1.25 * h * up[1]], [b[0] + 1.25 * h * up[0], b[1] + 1.25 * h * up[1]]];
     words.push([Math.min(...Q.map(q => q[0])) * sc, Math.min(...Q.map(q => q[1])) * sc, Math.max(...Q.map(q => q[0])) * sc, Math.max(...Q.map(q => q[1])) * sc]); }); } catch (e) {}
-  if (pr) pr.sub(keyName(key) + " — the lines: reading " + W + " × " + H + " px…");
-  const r = await vecRead(gray, W, H, {dpi: sc * 72, words});
-  if (!r || r.err) return {err: (r && r.err) || "no result"};
-  const L = r.segs.map(q => [q[0] / sc, q[1] / sc, q[2] / sc, q[3] / sc, q[4], q[5] / sc]);
-  P.proj.vec = P.proj.vec || {}; P.proj.vec[key] = {at: new Date().toISOString(), dpi: Math.round(sc * 72), n: L.length, skew: r.skew || 0, rot: xRot(key), sz: [base.width, base.height], d: vecPack(L)};
-  return {n: L.length, skew: r.skew || 0};
+  const shot = async t => {   // one tile of the page as a grey picture (darkest of red, green, blue: a line drawn in colour is ink too)
+    if (halt()) return null; const cv = document.createElement("canvas"); cv.width = t.w; cv.height = t.h; const ctx = cv.getContext("2d", {willReadFrequently: true}); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, t.w, t.h);
+    await sliced(pg.render({...lay(f), canvasContext: ctx, viewport: pg.getViewport({scale: sc, offsetX: -t.x0, offsetY: -t.y0})})).promise; if (halt()) { cv.width = 0; return null; }
+    const gray = new Uint8Array(t.w * t.h); for (let y0 = 0; y0 < t.h; y0 += 256) { const h = Math.min(256, t.h - y0), d = ctx.getImageData(0, y0, t.w, h).data; for (let i = 0, j = y0 * t.w; i < d.length; i += 4, j++) gray[j] = Math.min(d[i], d[i + 1], d[i + 2]); await breathe(); }
+    cv.width = 0; return gray; };
+  const R = new Array(T.length); let draw1 = Promise.resolve(), err = "", done = 0;
+  const pass = async (list, skew) => { let nx = 0; done = 0; if (T.length === 1) say("reading " + W + " × " + H + " px…");   // the tiles are drawn one at a time and read a few at once
+    await Promise.all(Array.from({length: Math.min(list.length, T.length > 1 ? vecHands() : 1)}, async (_, hand) => { while (nx < list.length && !err && !halt()) { const i = list[nx++], t = T[i];
+      const g = draw1.then(() => shot(t)); draw1 = g.catch(() => {}); const gray = await g.catch(e => { err = err || String((e && e.message) || e); return null; }); if (!gray) return;
+      const near = words.filter(q => q[2] > t.x0 && q[0] < t.x0 + t.w && q[3] > t.y0 && q[1] < t.y0 + t.h).map(q => [q[0] - t.x0, q[1] - t.y0, q[2] - t.x0, q[3] - t.y0]);
+      const r = await vecRead(gray, t.w, t.h, {dpi: sc * 72, words: near, ...(skew != null ? {skew} : {})}, hand); if (!r || r.err) { err = err || (r && r.err) || "no result"; return; }
+      R[i] = {segs: r.segs, n: r.segs.length, skew: r.skew || 0}; done++; if (T.length > 1) say((skew != null ? "straightening — part " : "part ") + done + " of " + list.length + " read…"); } })); };
+  await pass(T.map((_, i) => i)); if (halt()) return null; if (err) return {err};
+  const sk = M.skewOf(R); if (sk.again.length) { await pass(sk.again, sk.skew); if (halt()) return null; if (err) return {err}; }
+  if (T.length > 1) { while (vecWks.length > 1) { const w = vecWks.pop(); try { if (w) w.terminate(); } catch (e) {} } say("joining the parts…"); await breathe(); }
+  const px = T.length === 1 ? R[0].segs : M.stitch(T.map((t, i) => ({core: t.core, segs: R[i].segs.map(q => [q[0] + t.x0, q[1] + t.y0, q[2] + t.x0, q[3] + t.y0, q[4], q[5]])})), W, H);
+  const L = px.map(q => [q[0] / sc, q[1] / sc, q[2] / sc, q[3] / sc, q[4], q[5] / sc]), skew = T.length === 1 ? R[0].skew : sk.skew;
+  P.proj.vec = P.proj.vec || {}; P.proj.vec[key] = {at: new Date().toISOString(), dpi: Math.round(sc * 72), n: L.length, skew, rot: xRot(key), sz: [base.width, base.height], d: vecPack(L)};
+  return {n: L.length, skew};
 }
 /* an agent that works on the drawing's lines, on a page that is a picture with no lines read yet: read them first -> false to stop */
 async function scanLinesFirst(what){
   if (!S.page || cadPage() || !P.proj) return true;
-  const g = S.geo[S.key]; if (!g || g.vec || !g.images || g.segs.length >= 1500) return true;   // (a CAD PDF with a picture in it — a logo, a key plan — has its lines)
+  const g = S.geo[S.key], was = g && g.vec && P.proj.vec && P.proj.vec[S.key]; if (!g || (g.vec && !was) || (!was && (!g.images || g.segs.length >= 1500))) return true;   // (a CAD PDF with a picture in it — a logo, a key plan — has its lines)
+  let big = false; try { const [f, p] = S.key.split(":"), vp = (await (await doc(f)).getPage(+p)).getViewport({scale: 1}), A = vp.width * vp.height; big = A * (200 / 72) ** 2 > VEC_ONE;
+    if (was && (!big || was.kept || !(+was.dpi > 0) || was.dpi >= 0.75 * Math.min(200, 72 * Math.sqrt(VEC_ALL / A)))) return true; } catch (e) { if (was) return true; }   // (a big sheet read before it was read in tiles: too coarse for its thin walls)
   const noText = (S.texts[S.key] || []).filter(t => !t.ocr).length < 3 && !(P.proj.ocr && P.proj.ocr[S.key]);
-  const v = await ask("Read the drawing's lines first?", `<p>This page is a picture (a scan or a photo): it has ${g.segs.length ? "only " + g.segs.length + " drawn line" + (g.segs.length === 1 ? "" : "s") : "no drawn lines"}, so the ${esc(what)} has nothing to work on yet.</p>
-    <p>Read its lines now — free, in this browser, about 5–30 s. They are kept with the project; the agents, snapping and Trace use them.</p>
-    <div class="grid" style="margin-top:8px"><div class="fg"><label>Detail</label><select id="vlD"><option value="200">Normal — 200 DPI</option><option value="300">Fine — 300 DPI (thin walls at 1:200, slower)</option></select></div></div>
+  const v = await ask(was ? "Read this sheet's lines again?" : "Read the drawing's lines first?", (was ? `<p>The lines of this big sheet were read at ${Math.round(was.dpi)} DPI by an earlier version, too coarse for its thinner walls. It can now be read in parts, at the full detail.</p>` : `<p>This page is a picture (a scan or a photo): it has ${g.segs.length ? "only " + g.segs.length + " drawn line" + (g.segs.length === 1 ? "" : "s") : "no drawn lines"}, so the ${esc(what)} has nothing to work on yet.</p>`) + `
+    <p>Read its lines now — free, in this browser, about ${big ? "1–2 minutes for a sheet this big" : "5–30 s"}. They are kept with the project; the agents, snapping and Trace use them.</p>
+    <div class="grid" style="margin-top:8px"><div class="fg"><label>Detail</label><select id="vlD"><option value="200">Normal — 200 DPI</option><option value="300">Fine — 300 DPI (thin walls at 1:200, slower)</option>${was ? `<option value="0">Keep the lines read before (${Math.round(was.dpi)} DPI)</option>` : ""}</select></div></div>
     <label class="pk" style="margin-top:6px"><input type="checkbox" id="vlW"${noText ? " checked" : ""}> Read the words too (OCR) — room names, door / window tags, beam marks${noText ? " — this page has no text layer" : ""}</label>`, "Read the lines", () => ({dpi: +$("vlD").value, words: $("vlW").checked}));
-  if (!v) return false;
+  if (!v) return false; if (!v.dpi) { was.kept = 1; save(); return true; }
   const r = await ocrPages([S.key], {dpi: v.dpi, words: v.words, lines: true});
   return !!(r && r.linePages);
 }
@@ -18420,7 +18432,8 @@ function faceLines(rect, k, only, join, minFt){   // straight drawing lines in r
   [...byBin.keys()].sort((p, q) => W[q] - W[p] || p - q).forEach(b => { if (own[b]) return; let sw = 0, sa = 0; for (let i = b - 2; i <= b + 2; i++) (byBin.get(i) || []).forEach(l => { const w = l.L * l.L; sw += w; sa += w * l.a; });
     let a = sa / sw; if (Math.abs(a - Math.PI / 2) < 0.0004) a = Math.PI / 2; else if (Math.abs(a) < 0.0004) a = 0;   // (a vertical wall stays vertical, so pieces of one face line up)
     const G = {a, u: [Math.cos(a), Math.sin(a)], L: []}; if (a === Math.PI / 2) G.u = [Math.cos(a), 1]; G.n = [-G.u[1], G.u[0]]; out.push(G); for (let i = Math.max(0, b - 9); i <= b + 9 && i < own.length; i++) if (!own[i]) own[i] = G; });
-  A.forEach(l => { let G = null, d = 0.0131; out.forEach(q => { const e = Math.abs(q.a - l.a); if (e < d) { d = e; G = q; } }); if (!G) G = own[l.b]; const s = l.s, t0 = G.u[0] * s[0] + G.u[1] * s[1], t1 = G.u[0] * s[2] + G.u[1] * s[3];
+  const an = Float64Array.from(out, q => q.a);
+  A.forEach(l => { let G = null, d = 0.0131, x = -1; for (let i = 0; i < an.length; i++) { const e = Math.abs(an[i] - l.a); if (e < d) { d = e; x = i; } } if (x >= 0) G = out[x]; if (!G) G = own[l.b]; const s = l.s, t0 = G.u[0] * s[0] + G.u[1] * s[1], t1 = G.u[0] * s[2] + G.u[1] * s[3];
     G.L.push({o: (G.n[0] * (s[0] + s[2]) + G.n[1] * (s[1] + s[3])) / 2, t0: Math.min(t0, t1), t1: Math.max(t0, t1)}); });
   for (let i = out.length - 1; i >= 0; i--) if (!out[i].L.length) out.splice(i, 1);
   if (join) out.forEach(G => {   // one face of a wall broken where a cross wall meets it: one line again
@@ -18491,12 +18504,15 @@ function pairInWall(g, k, F1, F2, t0, t1){
     if (inner.length && inner.every(X => X.t0 >= Math.max(A.t0, B.t0) + run && X.t1 <= Math.min(A.t1, B.t1) - run)) return true; }
   return false;
 }
+/* a scan's lines are known to a pixel only: how far two faces may be out (ft); 0 on a drawing with lines of its own */
+const scanSlack = (g, k) => { if (!g || !g.vec || g.vec0 > 0.2 * g.segs.length || !WL) return 0; const v = P.proj.vec && P.proj.vec[S.key]; const ppf = ((v && +v.dpi) || 95) / 72 * k; return ppf >= 18 ? 0 : Math.min(0.1, 0.6 / ppf); };   // (18 dots to the foot: a 4" wall's faces stand 6 apart, and are told as on a drawing)
 /* the wall thicknesses drawn (ft), for findWalls: the same for every thickness looked for on a page, so worked out once for the same lines */
 const pageTh = new WeakMap();
 function pageThicknesses(gg, G, k, ids){
   let h = ids.length; for (let i = 0; i < ids.length; i++) h = (h * 31 + ids[i]) | 0;
   const key = k + "|" + ids.length + "|" + h, was = pageTh.get(gg); if (was && was.key === key) return was.TH;
   const TH = [], H = new Map(); G.forEach(g => facePairs(g, 0.3 * k, 2 * k, 1.5 * k, (d, o, t0, t1, F1, F2) => { if (pairInWall(g, k, F1, F2, t0, t1)) return; const b = Math.round(d / k * 48); H.set(b, (H.get(b) || 0) + (t1 - t0) / k); }));
+  if (scanSlack(gg, k)) { WL.scanPeaks(H).forEach(q => TH.push(q.b / 48)); pageTh.set(gg, {key, TH}); return TH; }
   const tot = [...H.values()].reduce((a, v) => a + v, 0); [...H.entries()].sort((a, b) => b[1] - a[1]).forEach(([b, len]) => { if (len >= 0.04 * tot && len >= 6 && !TH.some(t => Math.abs(t * 48 - b) <= 1)) TH.push(b / 48); });
   pageTh.set(gg, {key, TH}); return TH;
 }
@@ -18504,6 +18520,7 @@ function wallThicknesses(rect){   // the wall thicknesses drawn here, most wall 
   const k = curScale(), ids = k && wallLineIds(rect, k), G = ids && faceLines(null, k, ids); if (!k || !G) return [];
   const H = new Map();
   G.forEach(g => facePairs(g, 0.3 * k, 2 * k, 1.5 * k, (d, o, t0, t1, F1, F2) => { if (pairInWall(g, k, F1, F2, t0, t1)) return; const b = Math.round(d / k * 48); H.set(b, (H.get(b) || 0) + (t1 - t0) / k); }));   // (not a window's glass inside a wall)
+  if (scanSlack(S.geo[S.key], k)) return WL.scanPeaks(H).slice(0, 5).map(q => ({t: q.b / 48, len: q.len}));
   const tot = [...H.values()].reduce((a, v) => a + v, 0), out = [];
   [...H.entries()].sort((a, b) => b[1] - a[1]).forEach(([b, len]) => { const o0 = out.find(o => Math.abs(o.b - b) <= 1 || Math.abs(o.t - b / 48) <= Math.max(0.04, 0.08 * o.t));   // (within the walls agent's tolerance of a stronger one: the same walls, never taken twice)
     if (o0 || len < 0.04 * tot || len < 6) return; out.push({b, t: b / 48, len}); });
@@ -18512,7 +18529,7 @@ function wallThicknesses(rect){   // the wall thicknesses drawn here, most wall 
 function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-line runs, page units
   const k = curScale(), ids = k && wallLineIds(rect, k), G = ids && faceLines(null, k, ids, 0, 0.2); if (!k || !G) return null;   // (short lines too: a nib at a door jamb)
   const rej = [], turned = (g, o, t0, t1, why) => { if (t1 - t0 >= 1.5 * k) rej.push({a: [g.u[0] * t0 + g.n[0] * o, g.u[1] * t0 + g.n[1] * o], b: [g.u[0] * t1 + g.n[0] * o, g.u[1] * t1 + g.n[1] * o], why}); };   // pairs a wall's width apart that were not taken, and why (WALL_WHY): offered as "missed wall?"
-  const tol = Math.max(0.04, 0.08 * T) * k, bridge = Math.max(1.6 * T, bridgeFt || 0) * k, runs = [], gg = S.geo[S.key], gaps = [];   // gaps: the openings bridged
+  const tol = Math.max(0.04, 0.08 * T, scanSlack(S.geo[S.key], k)) * k, bridge = Math.max(1.6 * T, bridgeFt || 0) * k, runs = [], gg = S.geo[S.key], gaps = [];   // gaps: the openings bridged
   /* a gap is bridged (a door or window opening) only if no other line crosses the wall's band inside it: a cross wall,
      a corridor's partition — then the two pieces are separate walls with a room or passage between them */
   const crossed = (g, o, ta, tb, longOnly) => { const u = g.u, n = g.n, hw = 0.4 * T * k, P = (t, oo) => [u[0] * t + n[0] * oo, u[1] * t + n[1] * oo], a = P(ta, o - hw), b = P(tb, o + hw), c2 = P(ta, o + hw), d2 = P(tb, o - hw);
@@ -18565,7 +18582,7 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
       if (Math.abs(t2 - t1) > 0.3 * Math.abs(o2 - o1) || Math.min(o1, o2) > o - hw || Math.max(o1, o2) < o + hw) return;
       const d = (t1 + (t2 - t1) * (o - o1) / ((o2 - o1) || 1e-9) - te) * sg; if (d >= -0.05 * k && d < e) e = d; });
     if (!(e > 0.05 * k && e <= far)) return te;
-    const a = Math.min(te, te + sg * e) + 0.05 * k, b = Math.max(te, te + sg * e) - 0.05 * k, on = s => g.L.some(l => Math.abs(l.o - (o + s * T * k / 2)) <= tol && l.t0 <= a && l.t1 >= b);
+    const a = Math.min(te, te + sg * e) + 0.05 * k, b = Math.max(te, te + sg * e) - 0.05 * k, on = s => { let hit = false; near(g, o + s * T * k / 2 - tol - 1e-6, o + s * T * k / 2 + tol + 1e-6, l => { if (Math.abs(l.o - (o + s * T * k / 2)) <= tol && l.t0 <= a && l.t1 >= b) { hit = true; return false; } }); return hit; };
     return on(1) !== on(-1) ? te + sg * e : te; };
   /* a window at a wall's end — between a wall and a corner, or a cross wall's face — has no wall piece beyond it to be
      bridged to: on the drawing's window / glazing layers, three or more lines of one length, the outer two this wall's
@@ -18685,21 +18702,24 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
   // L corners: two runs ending within ~T/2 of where their centre lines cross are both taken to that point
   for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length; j++) {
     const A = runs[i], B = runs[j], sn = sinOf(A, B); if (sn < SIN) continue;
-    const X = segXInf(A.a, A.b, B.a, B.b); if (!X) continue; const rc = reach / sn;
+    const rc = reach / sn, r2c = 2 * rc, by = (p, q) => Math.abs(p[0] - q[0]) <= r2c && Math.abs(p[1] - q[1]) <= r2c; if (!by(A.a, B.a) && !by(A.a, B.b) && !by(A.b, B.a) && !by(A.b, B.b)) continue;   // (no two ends close enough to meet)
+    const X = segXInf(A.a, A.b, B.a, B.b); if (!X) continue;
     const ea = dist(A.a, X) <= rc ? "a" : dist(A.b, X) <= rc ? "b" : null, eb = dist(B.a, X) <= rc ? "a" : dist(B.b, X) <= rc ? "b" : null;
     if (ea && eb) { A[ea] = X.slice(); B[eb] = X.slice(); }
   }
   /* + junctions: two runs crossing in their middles — the longer goes through, the shorter is cut at its faces, so the
      square where they cross is counted once */
-  for (let changed = true, guard = 0; changed && guard < 500; guard++) { changed = false;
-    for (let i = 0; i < runs.length && !changed; i++) for (let j = 0; j < runs.length && !changed; j++) {
-      const A = runs[i], B = runs[j]; if (i === j || Math.abs(A.u[0] * B.u[0] + A.u[1] * B.u[1]) > 0.2) continue;
-      const LA = dist(A.a, A.b), LB = dist(B.a, B.b); if (LA > LB || (LA === LB && i > j)) continue;   // A, the shorter, is cut
-      const X = segXInf(A.a, A.b, B.a, B.b), h = T * k / 2; if (!X) continue;
+  /* (after a cut it goes on with the same run: the pieces are parts of it, so they cross no run before it that it did not cross) */
+  const lenR = runs.map(r => dist(r.a, r.b)), hX = T * k / 2;
+  for (let i = 0, cuts = 0; i < runs.length && cuts < 20000; i++) { const A = runs[i], LA = lenR[i], x0 = Math.min(A.a[0], A.b[0]) - 1, x1 = Math.max(A.a[0], A.b[0]) + 1, y0 = Math.min(A.a[1], A.b[1]) - 1, y1 = Math.max(A.a[1], A.b[1]) + 1;
+    for (let j = 0; j < runs.length; j++) {
+      const B = runs[j], LB = lenR[j]; if (i === j || LA > LB || (LA === LB && i > j) || Math.abs(A.u[0] * B.u[0] + A.u[1] * B.u[1]) > 0.2) continue;   // A, the shorter, is cut
+      if (Math.max(B.a[0], B.b[0]) < x0 || Math.min(B.a[0], B.b[0]) > x1 || Math.max(B.a[1], B.b[1]) < y0 || Math.min(B.a[1], B.b[1]) > y1) continue;
+      const X = segXInf(A.a, A.b, B.a, B.b), h = hX; if (!X) continue;
       const inA = dist(A.a, X) + dist(X, A.b) - LA < 0.01 * k, inB = dist(B.a, X) + dist(X, B.b) - LB < 0.01 * k;
       if (!inA || !inB || dist(A.a, X) <= h + 0.05 * k || dist(X, A.b) <= h + 0.05 * k || dist(B.a, X) <= h || dist(X, B.b) <= h) continue;
-      const v = [(A.b[0] - A.a[0]) / LA, (A.b[1] - A.a[1]) / LA];
-      runs.splice(i, 1, Object.assign({}, A, {b: [X[0] - v[0] * h, X[1] - v[1] * h]}), Object.assign({}, A, {a: [X[0] + v[0] * h, X[1] + v[1] * h]})); changed = true; } }
+      const v = [(A.b[0] - A.a[0]) / LA, (A.b[1] - A.a[1]) / LA], P1 = Object.assign({}, A, {b: [X[0] - v[0] * h, X[1] - v[1] * h]}), P2 = Object.assign({}, A, {a: [X[0] + v[0] * h, X[1] + v[1] * h]});
+      runs.splice(i, 1, P1, P2); lenR.splice(i, 1, dist(P1.a, P1.b), dist(P2.a, P2.b)); cuts++; i--; break; } }
   const out = runs.filter(r => dist(r.a, r.b) >= (r.short ? 0.2 : 0.6) * k); out.rej = rej; out.G = G;
   out.gaps = gaps.filter(gp => { const mid = [(gp.a[0] + gp.b[0]) / 2, (gp.a[1] + gp.b[1]) / 2]; return out.some(r => distSeg(mid, r.a, r.b) <= 0.15 * k); });   // (on a wall kept)
   /* a window drawn with the wall's faces running through it: its glass (and frame) lines inside the wall's band, along it, 1 ft or
@@ -19590,15 +19610,17 @@ function blockRuns(rect, mat){   // mat: null (block) or a test of a run -> "bri
   [4, 6, 8].forEach(b => { if (ths.length && !ths.some(w => Math.abs(w.t * 12 - b) <= 0.75)) ths.push({t: b / 12, len: 0, few: true}); });
   ths.forEach(({t, few}) => { if (t < 0.25 || t > 1.6) return; const F = findWalls(t, rect, 6) || []; G = G || F.G; if (t <= 0.85) (F.gaps || []).forEach(q => gaps.push({t, a: q.a, b: q.b, win: !!q.win})); if (t <= 0.85) (F.rej || []).forEach(q => no.push(Object.assign({t}, q))); F.forEach(r => { if (few && dist(r.a, r.b) < 2 * k) return; if (t <= 0.85) runs.push({t, a: r.a, b: r.b}); else if (dist(r.a, r.b) >= 3 * k) thick.push({t, a: r.a, b: r.b}); }); });
   { const cand = runs.concat(thick), all = WL.oneFaceOnce(cand, k); cand.forEach(r => { if (r.t <= 0.85 && !all.includes(r)) no.push({t: r.t, a: r.a, b: r.b, why: "face"}); }); runs = all.filter(r => r.t <= 0.85); thick.splice(0, thick.length, ...all.filter(r => r.t > 0.85 && dist(r.a, r.b) >= 3 * k)); }
+  const trellis = []; { const all = runs.concat(thick), off = WL.pergolas(all, k); if (off.size) { off.forEach(i => trellis.push(all[i])); const on = r => !off.has(all.indexOf(r)); runs = runs.filter(on); thick.splice(0, thick.length, ...thick.filter(on)); } }   // (a pergola: not walls, though it closes the rooms behind it as they do)
+  if (g.vec && g.vec0 <= 0.2 * g.segs.length) { const all = runs.concat(thick), off = WL.looseOnScan(all, k); if (off.size) { off.forEach(i => { if (all[i].t <= 0.85) no.push({t: all[i].t, a: all[i].a, b: all[i].b, why: "set"}); }); const on = r => !off.has(all.indexOf(r)); runs = runs.filter(on); thick.splice(0, thick.length, ...thick.filter(on)); } }   // (a scan: furniture beside the walls, to be asked)
   const dirOf = r => { const L = dist(r.a, r.b) || 1; return [(r.b[0] - r.a[0]) / L, (r.b[1] - r.a[1]) / L]; }, onLine = (p, r) => { const u = dirOf(r); return Math.abs((p[1] - r.a[1]) * u[0] - (p[0] - r.a[0]) * u[1]); };
   /* walls thicker than a block (12", 13.5"): not block work, and said so — but they close the rooms as much as any other wall does (without
      them every room inside was taken for the open, and its walls left out). Two lines beside a thinner wall (a plinth, a cladding line) are that wall */
   const other = new Map(); thick.forEach(r => { const u = dirOf(r), m = [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2]; if (runs.some(q => { const v = dirOf(q); return Math.abs(u[0] * v[1] - u[1] * v[0]) < 0.05 && onLine(m, q) < (r.t + q.t) / 2 * k && distSeg(m, q.a, q.b) < (r.t + q.t) / 2 * k; })) return; const kk = Math.round(r.t * 24) / 2; other.set(kk, (other.get(kk) || 0) + dist(r.a, r.b) / k); });
-  const done = L => Object.assign(L, {other: [...other.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})), left: [], open: 0});
+  const done = L => Object.assign(L, {trellis: +(trellis.reduce((a, r) => a + dist(r.a, r.b), 0) / k).toFixed(1), other: [...other.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})), left: [], open: 0});
   if (!runs.length) return done([]);
   /* an opening wider than findWalls bridges (6 ft: a garage door, a shop front) is no way out for the room behind it: two pieces of one
      wall line, up to 12 ft apart, are closed when both ends are free. With a wall turning in at an end it is a recess (a court, a balcony): left open */
-  const walls = runs.concat(thick), shut = [], freeEnd = (p, r, q) => !walls.some(z => { if (z === r || z === q) return false; const u = dirOf(r), v = dirOf(z); return Math.abs(u[0] * v[1] - u[1] * v[0]) > 0.2 && distSeg(p, z.a, z.b) <= ((r.t + z.t) / 2 + 0.3) * k; });
+  const walls = runs.concat(thick, trellis), shut = [], freeEnd = (p, r, q) => !walls.some(z => { if (z === r || z === q) return false; const u = dirOf(r), v = dirOf(z); return Math.abs(u[0] * v[1] - u[1] * v[0]) > 0.2 && distSeg(p, z.a, z.b) <= ((r.t + z.t) / 2 + 0.3) * k; });
   walls.forEach((r, i) => [["a", -1], ["b", 1]].forEach(([e, s]) => { const u = dirOf(r), E = r[e]; let near = null;
     walls.forEach((q, j) => { if (j === i || Math.abs(q.t - r.t) > 0.1) return; const v = dirOf(q); if (Math.abs(u[0] * v[1] - u[1] * v[0]) > 0.03 || onLine(q.a, r) > 0.2 * k || onLine(q.b, r) > 0.2 * k) return;
       ["a", "b"].forEach(f => { const g = s * ((q[f][0] - E[0]) * u[0] + (q[f][1] - E[1]) * u[1]) / k; if (g > 0.3 && (!near || g < near.g)) near = {g, q, p: q[f], j}; }); });
@@ -19656,7 +19678,7 @@ function blockRuns(rect, mat){   // mat: null (block) or a test of a run -> "bri
   if (mat) { thick.forEach(r => { if (Math.abs(r.t * 12 - 13.5) <= 0.5 && mat(r, k) === "brick") put(r, "b13"); }); if (out.some(r => r.type === "b13")) out.other = out.other.filter(x => Math.abs(x.t_in - 13.5) > 0.5); }   // (13½" is no block, but it is a brick wall)
   out.cut = +cutFt.toFixed(2);
   /* the openings on the walls kept: the middle of each on a run of its own thickness */
-  out.missed = WL.missedWalls(no.concat(G ? WL.loosePairs(G, k) : []).flatMap(q => WL.cutAt(q, conc, k, 2).map(p => Object.assign({}, q, p))), out.concat(thick), k);   // (a column or an RCC wall is no missed wall)
+  out.missed = WL.missedWalls(no.concat(G ? WL.loosePairs(G, k) : []).flatMap(q => WL.cutAt(q, conc, k, 2).map(p => Object.assign({}, q, p))), out.concat(thick, trellis), k);   // (a column or an RCC wall is no missed wall)
   out.missed.forEach(m => { const L = dist(m.a, m.b), side = sideOf(m, -(m.b[1] - m.a[1]) / L, (m.b[0] - m.a[0]) / L), c = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2]; m.type = m.t >= 0.42 && m.t < 0.585 && !(m.t < 0.475 && mat && mat(m, k) === "brick") ? "6" : typeOf(m, side(c, 1) === 1 || side(c, -1) === 1); });   // (the block it would be)
   out.gaps = gaps.filter((q, i) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return out.some(r => r.t === q.t && !/^p/.test(r.type) && distSeg(m, r.a, r.b) <= 0.15 * k) && !gaps.some((z, j) => j < i && Math.abs(z.t - q.t) < 0.2 && distSeg(m, z.a, z.b) <= 0.3 * k); });
   return out;
@@ -19786,7 +19808,7 @@ function blockMasonryAgent(o){
   const parapets = TY.filter(b => b.par && sum[b.key] > 0).map(b => ({type: conds[b.key].name, t_in: Math.round(b.t * 12), run_ft: +sum[b.key].toFixed(1)}));
   const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null, brick: !!b.brick}; });
   const asB = new Map(); pieces.forEach(p => { const b = BLOCK_TYPES.find(x => x.key === p.type); if (Math.abs(p.t - b.t) <= 0.06) return; const kk = Math.round(p.t * 24) / 2 + "|" + b.key; asB.set(kk, (asB.get(kk) || 0) + dist(p.a, p.b) / k); });
-  return {height_ft: H, mat: matN, said: said && said.why === "said" ? said.s : "", rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, missed: miss, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
+  return {height_ft: H, mat: matN, said: said && said.why === "said" ? said.s : "", rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, missed: miss, trellis: pieces.trellis || 0, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
 }
 function blockLeftSay(r){   // what the block agent saw and did not take, or took for something near it
   const L = [], w = x => `${x.t_in}" walls, ${uLenT(x.ft)}`;
@@ -19795,6 +19817,7 @@ function blockLeftSay(r){   // what the block agent saw and did not take, or too
   (r.other || []).forEach(x => L.push(`${pg}<b>${w(x)}: not block masonry, not taken</b> — take them with 🧱 Walls`));
   (r.parapets || []).forEach(x => L.push(`<b>${esc(x.type)}</b>: ${uLenT(x.run_ft)} run, open on both sides — by the running length only, not in the masonry: give it its height, or select a run and move it to its block if it goes up to the slab`));
   (r.left || []).forEach(x => L.push(`${pg}${uLenT(x.ft)} of double lines ${x.t_in}" apart, left out: in the open with lines between them (a railing, glass)`));
+  if (r.trellis) L.push(`${pg}a pergola left out: ${uLenT(r.trellis)} of members drawn as pairs of lines, evenly spaced across their rails`);
   (r.drawn || []).forEach(x => L.push(`${w(x)}, are drawn that thick but taken as ${esc(x.as)}: check`));
   const o = r.ops, marks = m => Object.entries(m).map(([k2, n]) => esc(k2) + " × " + n).join(", "), noTag = o ? o.door + o.win : 0;
   if (o && o.tag + noTag) L.push(`Openings the walls run through: <b>${o.tag + noTag}</b> — ${o.tag} by the tag beside them` + (noTag ? `, <b>${noTag} with no tag</b> (${o.door} doorways, ${o.win} windows) at the width drawn` + (o.noH ? `: <b>${o.noH} have no height and are not deducted</b> — give it in Bill → Opening schedule` : `, ${[o.door ? "doorways " + uLenT(o.dh) : "", o.win ? "windows " + uLenT(o.wh) : ""].filter(Boolean).join(" and ")} high: check these heights`) : ""));
