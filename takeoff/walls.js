@@ -317,3 +317,53 @@ export function pergolas(all, k){
   for (let more = out.size > 0; more;) { more = false; X.forEach((L, i) => { if (out.has(i)) return; if (L.some(([, j]) => rail.has(j)) || L.filter(([, j]) => out.has(j)).length >= 2 || near[i].filter(j => out.has(j) && !rail.has(j)).length >= 4) { out.add(i); more = true; } }); }
   return new Set([...out].flatMap(i => of[i]));
 }
+/* the columns and RCC walls of a structural plan from the lines of their own layers. rccFaces: every closed outline those lines make, whoever drew it —
+   one polyline, four loose lines, walls sharing a side, a lift core with its shafts inside it -> [{P: outline, holes: [outline], A (plan area), per (all its
+   sides), T (its thickness: the plan area over its centre line's length)}], page units. Lines drawn twice count once; a line that closes nothing is left out
+   (open: their length). tol: how far apart two ends may be and still meet */
+export function rccFaces(segs, k, tol){
+  const tv = Math.max(tol || 0, 0.02 * k), V = [], grid = new Map(), cell = 4 * tv, D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const vert = p => { const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell); let best = -1, bd = tv; for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) (grid.get(x + "," + y) || []).forEach(i => { const d = D(V[i], p); if (d <= bd) { bd = d; best = i; } });
+    if (best < 0) { best = V.length; V.push([p[0], p[1]]); const q = cx + "," + cy; if (!grid.has(q)) grid.set(q, []); grid.get(q).push(best); } return best; };
+  const S0 = segs.map(s => [vert([s[0], s[1]]), vert([s[2], s[3]])]).filter(e => e[0] !== e[1]).map(e => ({e, x0: Math.min(V[e[0]][0], V[e[1]][0]) - tv, x1: Math.max(V[e[0]][0], V[e[1]][0]) + tv, y0: Math.min(V[e[0]][1], V[e[1]][1]) - tv, y1: Math.max(V[e[0]][1], V[e[1]][1]) + tv, on: []})).sort((a, b) => a.x0 - b.x0);
+  for (let i = 0; i < S0.length; i++) for (let j = i + 1; j < S0.length && S0[j].x0 <= S0[i].x1; j++) { const a = S0[i], b = S0[j]; if (a.y1 < b.y0 || b.y1 < a.y0) continue;   // where two lines cross
+    const [p, q] = a.e.map(v => V[v]), [r, s] = b.e.map(v => V[v]), d1 = [q[0] - p[0], q[1] - p[1]], d2 = [s[0] - r[0], s[1] - r[1]], det = d1[0] * d2[1] - d1[1] * d2[0]; if (Math.abs(det) < 1e-3 * D(p, q) * D(r, s)) continue;
+    const t = ((r[0] - p[0]) * d2[1] - (r[1] - p[1]) * d2[0]) / det, u = ((r[0] - p[0]) * d1[1] - (r[1] - p[1]) * d1[0]) / det, et = tv / D(p, q), eu = tv / D(r, s); if (t < -et || t > 1 + et || u < -eu || u > 1 + eu) continue;
+    const v = vert([p[0] + d1[0] * t, p[1] + d1[1] * t]); a.on.push(v); b.on.push(v); }
+  const E = new Set(), VX = V.map((_, i) => i).sort((a, b) => V[a][0] - V[b][0]);
+  S0.forEach(o => { const [a, b] = o.e, A = V[a], B = V[b], L = D(A, B), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], on = [[0, a], [L, b]];   // every corner lying on a line cuts it: a line drawn over another becomes the same piece
+    const near = new Set(o.on); let lo = 0, hi = VX.length; while (lo < hi) { const m = (lo + hi) >> 1; if (V[VX[m]][0] < o.x0) lo = m + 1; else hi = m; } for (; lo < VX.length && V[VX[lo]][0] <= o.x1; lo++) { const p = V[VX[lo]]; if (p[1] >= o.y0 && p[1] <= o.y1) near.add(VX[lo]); }
+    near.forEach(i => { if (i === a || i === b) return; const p = V[i], t = (p[0] - A[0]) * u[0] + (p[1] - A[1]) * u[1], d = Math.abs((p[1] - A[1]) * u[0] - (p[0] - A[0]) * u[1]); if (t > 0 && t < L && d <= tv) on.push([t, i]); });
+    on.sort((x, y) => x[0] - y[0]); for (let i = 1; i < on.length; i++) { const x = on[i - 1][1], y = on[i][1]; if (x !== y) E.add(Math.min(x, y) + "," + Math.max(x, y)); } });
+  const adj = V.map(() => new Set()); let open = 0; E.forEach(e => { const [a, b] = e.split(",").map(Number); adj[a].add(b); adj[b].add(a); });
+  const q = []; adj.forEach((s, i) => { if (s.size === 1) q.push(i); }); while (q.length) { const i = q.pop(); if (adj[i].size !== 1) continue; const j = [...adj[i]][0]; open += D(V[i], V[j]); adj[i].clear(); adj[j].delete(i); if (adj[j].size === 1) q.push(j); }
+  const ring = adj.map((s, i) => [...s].map(j => [Math.atan2(V[j][1] - V[i][1], V[j][0] - V[i][0]), j]).sort((a, b) => a[0] - b[0]).map(x => x[1])), seen = new Set(), loops = [];
+  ring.forEach((R, i) => R.forEach(j => { if (seen.has(i + "," + j)) return; const L = []; let a = i, b = j; for (let n = 0; n < 1e5 && !seen.has(a + "," + b); n++) { seen.add(a + "," + b); L.push(a); const r = ring[b], c = r[(r.indexOf(a) + r.length - 1) % r.length]; a = b; b = c; } if (L.length > 2) loops.push(L); }));
+  const area = P => { let s = 0; P.forEach((p, i) => { const r = P[(i + 1) % P.length]; s += p[0] * r[1] - r[0] * p[1]; }); return s / 2; }, per = P => P.reduce((s, p, i) => s + D(p, P[(i + 1) % P.length]), 0);
+  const inP = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const clean = P => { for (let ch = true; ch && P.length > 3;) { ch = false; for (let i = 0; i < P.length; i++) { const a = P[(i + P.length - 1) % P.length], b = P[i], c = P[(i + 1) % P.length], L = D(a, c); if (L > 0 && Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / L <= 0.25 * tv && (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) > 0) { P = P.filter((_, j) => j !== i); ch = true; break; } } } return P; };   // (corners on a straight side)
+  const F = [], out = []; loops.forEach(L => { const P = L.map(i => V[i]), a = area(P); if (a > 1e-4 * k * k) F.push({P, V: new Set(L), A0: a, holes: []}); else if (a < -1e-4 * k * k) out.push({P: P.slice().reverse(), V: new Set(L), A0: -a}); });
+  out.forEach(o => { let best = null; F.forEach(f => { if (f.A0 <= o.A0 || o.P.some((_, i) => i < 1 && !inP(o.P[0], f.P)) || [...o.V].some(v => f.V.has(v))) return; if (!best || f.A0 < best.A0) best = f; }); if (best) best.holes.push(o.P); });   // (what stands inside an outline, touching none of its sides, is a hole in it)
+  const mid = P => { const c = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0]); return c; };
+  return Object.assign(F.map(f => { const P = clean(f.P), holes = f.holes.map(clean), A = f.A0 - holes.reduce((s, h) => s + area(h), 0), pr = per(P) + holes.reduce((s, h) => s + per(h), 0), h = holes.length, B = pr / 2;
+    const T = h === 1 ? A / B : h ? (-B + Math.sqrt(B * B + 4 * (h - 1) * A)) / (2 * (h - 1)) : (B - Math.sqrt(Math.max(0, B * B - 4 * A))) / 2; return {P, holes, A, per: pr, T, at: mid(P)}; }), {open});
+}
+/* the centre lines of a wall's plan (one of rccFaces): the strips between its two faces, one through every junction and round every corner, so that length ×
+   thickness is its plan area -> [{a, b, t}], page units; least: the shortest one kept */
+export function rccRuns(f, k, max = 3){
+  const E = [], D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); [f.P, ...f.holes.map(h => h.slice().reverse())].forEach(P => P.forEach((p, i) => { const q = P[(i + 1) % P.length], L = D(p, q); if (L > 1e-9) E.push({p, q, L, u: [(q[0] - p[0]) / L, (q[1] - p[1]) / L]}); }));   // (the concrete on the left of every side)
+  const S = []; E.forEach((a, i) => { for (let j = i + 1; j < E.length; j++) { const b = E[j]; if (a.u[0] * b.u[0] + a.u[1] * b.u[1] > -0.9995) continue; const n = [-a.u[1], a.u[0]], d = (b.p[0] - a.p[0]) * n[0] + (b.p[1] - a.p[1]) * n[1]; if (!(d > 0.2 * k && d <= max * k)) continue;
+    const s0 = (b.q[0] - a.p[0]) * a.u[0] + (b.q[1] - a.p[1]) * a.u[1], s1 = (b.p[0] - a.p[0]) * a.u[0] + (b.p[1] - a.p[1]) * a.u[1], t0 = Math.max(0, s0), t1 = Math.min(a.L, s1); if (t1 - t0 < 0.05 * k) continue; const at = s => [a.p[0] + a.u[0] * s + n[0] * d / 2, a.p[1] + a.u[1] * s + n[1] * d / 2]; S.push({a: at(t0), b: at(t1), t: d, u: a.u, L: t1 - t0}); } });
+  const inside = p => { const inP = P => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }; return inP(f.P) && !f.holes.some(inP); };
+  S.sort((a, b) => a.t - b.t || b.L - a.L); const R = [], n = u => [-u[1], u[0]], loc = (r, p) => [(p[0] - r.a[0]) * r.u[0] + (p[1] - r.a[1]) * r.u[1], (p[0] - r.a[0]) * n(r.u)[0] + (p[1] - r.a[1]) * n(r.u)[1]];
+  S.forEach(s => { if (s.L < 0.999 * s.t && S.some(o => o !== s && o.t < s.t - 1e-6 && Math.abs(o.u[0] * s.u[0] + o.u[1] * s.u[1]) < 0.1)) { const m = [(s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2]; if (S.some(o => { if (o === s || o.L <= s.L) return false; const [x, y] = loc(o, m); return x > -1e-6 && x < o.L + 1e-6 && Math.abs(y) < o.t / 2; })) return; }   // (a strip across another, longer one)
+    R.push(s); });
+  for (let ch = true; ch;) { ch = false; for (let i = 0; i < R.length && !ch; i++) for (let j = 0; j < R.length && !ch; j++) { if (i === j) continue; const a = R[i], b = R[j]; if (Math.abs(a.t - b.t) > 0.03 * k || Math.abs(a.u[0] * b.u[1] - a.u[1] * b.u[0]) > 0.02) continue;   // through a junction: the wall goes on in line, and the gap is its own concrete
+    const L = [b.a, b.b].map(p => loc(a, p)).sort((x, y) => x[0] - y[0]); if (Math.abs(L[0][1]) > 0.05 * k || L[0][0] < a.L - 1e-6 || L[0][0] - a.L > max * k) continue; const g = a.L + (L[0][0] - a.L) / 2; if (L[0][0] - a.L > 1e-6 && ![-0.4, 0, 0.4].every(o => inside([a.a[0] + a.u[0] * g + n(a.u)[0] * o * a.t, a.a[1] + a.u[1] * g + n(a.u)[1] * o * a.t]))) continue;
+    const e = L[1][0]; R[i] = {a: a.a, b: [a.a[0] + a.u[0] * e, a.a[1] + a.u[1] * e], t: a.t, u: a.u, L: e}; R.splice(j, 1); ch = true; } }
+  R.sort((a, b) => b.L - a.L); const cov = p => R.some(r => { const [x, y] = loc(r, p); return x > 1e-6 && x < r.L - 1e-6 && Math.abs(y) < r.t / 2 - 1e-6; });
+  R.forEach(r => [[-1, "a"], [1, "b"]].forEach(([sg, e]) => { let w = 0; R.forEach(o => { if (o !== r && Math.abs(o.u[0] * r.u[0] + o.u[1] * r.u[1]) < 0.9) w = Math.max(w, o.t / Math.max(0.3, Math.abs(o.u[0] * r.u[1] - o.u[1] * r.u[0]))); }); if (!w) return;   // round a corner: the longer of the two takes its square
+    const at = d => [r[e][0] + sg * r.u[0] * d, r[e][1] + sg * r.u[1] * d]; if (![-0.4, 0, 0.4].every(o => { const m = at(w / 2), p = [m[0] + n(r.u)[0] * o * r.t, m[1] + n(r.u)[1] * o * r.t]; return inside(p) && !cov(p); }) || inside(at(w + 0.05 * k))) return;
+    const m = at(w); r[e] = m; r.L += w; if (e === "a") r.a = m; }));
+  return R.map(r => ({a: r.a, b: r.b, t: r.t, L: r.L})).filter(r => r.L >= 0.05 * k);
+}

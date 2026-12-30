@@ -115,5 +115,13 @@ let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) fails++; console.log((
     const hall = [r(0, 0, 100, 0, 0.67)].concat(Array.from({length: 7}, (_, i) => r(12 * i + 5, -14, 12 * i + 5, 14))); ok(M.pergolas(hall, k).size === 0, "rooms at 12 ft on both sides of a long wall are walls");
     const odd = [r(0, 0, 40, 0)].concat([2, 4.5, 6, 9.8, 11, 15.2].map(x => r(x, -3, x, 3))); ok(M.pergolas(odd, k).size === 0, "crossings at uneven spacing are walls");
     const pairs = [2, 3.6, 8.3, 9.9].map(x => r(x, -2, x, 14, 0.67)).concat([0, 3.9, 8.5].map(y => r(0, y, 12, y))); ok(M.pergolas(pairs, k).size === 7 && M.pergolas(pairs.slice(0, 6), k).size === 0, "beams in pairs over three rails are a pergola, whatever their spacing; over two rails nothing is said"); }
+  console.log("columns and RCC walls: outlines and centre lines");
+  { const k = 10, S = P => P.map((p, i) => { const q = P[(i + 1) % P.length]; return [p[0] * k, p[1] * k, q[0] * k, q[1] * k]; }), B = (x, y, w, h) => S([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]), nr = (a, b) => Math.abs(a - b) < 1e-6;
+    const F = s => M.rccFaces(s, k).map(f => ({A: f.A / k / k, T: f.T / k, h: f.holes.length, L: M.rccRuns(f, k).reduce((a, r) => a + r.L / k, 0)})).filter(f => f.T < 2.5), one = (s, A, L, h) => { const f = F(s); return f.length === 1 && nr(f[0].A, A) && nr(f[0].T, 1) && nr(f[0].L, L) && f[0].h === h; };
+    ok(one(S([[0, 0], [10, 0], [10, 1], [1, 1], [1, 8], [0, 8]]), 17, 17, 0), "an L wall 1 ft thick, 10 and 8 ft outside: 17 ft, its corner once");
+    ok(one([...B(0, 0, 23.5, 9), ...B(1, 1, 6.5, 7), ...B(8.5, 1, 6.5, 7), ...B(16, 1, 6.5, 7)], 75, 75, 3), "a lift core with three shafts: 23.5 × 9 − 3 × 6.5 × 7 = 75 Sft, 75 ft of 1 ft wall");
+    ok(one(S([[0, 0], [10, 0], [10, 1], [5.5, 1], [5.5, 6], [4.5, 6], [4.5, 1], [0, 1]]), 15, 15, 0), "a T: the through wall 10 ft, the other 5 ft from its face");
+    ok(one([...B(0, 0, 10, 1), ...B(0, 0, 10, 1), [20, 0, 70, 0]], 10, 10, 0), "drawn twice, counted once"); const two = F([...B(0, 0, 10, 1), ...B(10, 0, 1, 8)]); ok(two.length === 2 && nr(two[0].A + two[1].A, 18), "two walls sharing a side are two");
+    ok(M.rccFaces([[0, 0, 100, 0], [100, 0, 100, 50]], k).length === 0 && nr(M.rccFaces([[0, 0, 100, 0], [100, 0, 100, 50]], k).open, 150), "lines that close nothing are no wall, and their length is told"); }
   console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall ${n} passed`); process.exit(fails ? 1 : 0);
 })();

@@ -127,7 +127,7 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   ok(await T(() => { const b = document.getElementById("bCmd").querySelector("use"); return b && b.getAttribute("href") === "#i-cmdpal"; }), "Commands shows a command-palette icon");
 
   console.log("each Auto-tab button runs its Auto takeoff menu entry");
-  const MENU = {fulltakeoff: "Full takeoff — rooms", rooms: "Rooms — every named room", tracefloor: "Trace floor — the whole floor", apartment: "Apartment — one unit", walls: "Walls — from", beams: "Beams — centre", slabs: "Slabs — outline", blocks: "Block masonry —", lintels: "Lintels — ",
+  const MENU = {fulltakeoff: "Full takeoff — rooms", rooms: "Rooms — every named room", tracefloor: "Trace floor — the whole floor", apartment: "Apartment — one unit", walls: "Walls — from", beams: "Beams — centre", slabs: "Slabs — outline", columns: "Columns and RCC walls —", blocks: "Block masonry —", lintels: "Lintels — ",
     doorswin: "Doors / windows — tags", finishes: "Finishes — plaster", namerooms: "Name rooms by contents", learnapply: "Apply skills —", learned: "Learned skills — how", ocr: "Read (OCR) —", scanlines: "Scan lines — show the lines",
     details: "Drawing details", checktakeoff: "Check takeoff —", askagent: "Takeoff agent — ask"};
   const keys = await T(() => Object.keys(zdTakeoff.AUTO_RUN).sort().join());
@@ -147,7 +147,7 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   }
   await T(() => { const g = zdTakeoff.S.geo[zdTakeoff.S.key]; if (window.__vec == null) delete g.vec; });
   ok(!spyBad.length, "a spy in the shared table is called once from the Auto tab and once from the menu, for all " + Object.keys(MENU).length + " entries" + (spyBad.length ? " — wrong: " + spyBad.join(", ") : ""));
-  const AG = {fulltakeoff: "agFull", rooms: "agRooms", apartment: "agUnit", walls: "agWalls", beams: "agBeams", slabs: "agSlabs", blocks: "agBlock", doorswin: "agTags", finishes: "agFin", details: "aiDetails", checktakeoff: "agCheck"};
+  const AG = {fulltakeoff: "agFull", rooms: "agRooms", apartment: "agUnit", walls: "agWalls", beams: "agBeams", slabs: "agSlabs", columns: "agCols", blocks: "agBlock", doorswin: "agTags", finishes: "agFin", details: "aiDetails", checktakeoff: "agCheck"};
   const hits = await T(AG => { const ids = Object.values(AG), hit = []; const h = e => { const id = e.target && e.target.id; if (ids.includes(id)) { hit.push(id); e.stopImmediatePropagation(); e.preventDefault(); } };
     window.addEventListener("click", h, true); try { Object.keys(AG).forEach(k => zdTakeoff.AUTO_RUN[k]()); } finally { window.removeEventListener("click", h, true); } return hit.join(); }, AG);
   ok(hits === Object.values(AG).join(), "…and the table's entries press the same free agents as before (Full takeoff → agFull … Check → agCheck)");
@@ -293,6 +293,9 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   await T(() => zdTakeoff.autoMenu()); await wait(100);
   const pin = await T(() => { const m = document.getElementById("ctx"), K = [...m.children]; const last = K[K.length - 1], prev = K[K.length - 2]; return {last: last && last.textContent, sep: prev && prev.classList.contains("csep"), first: K[0] && K[0].textContent}; });
   ok(/Keep this menu open/.test(pin.last) && pin.sep && !/Keep/.test(pin.first), "📌 Keep this menu open is the last item, after a line (the menu starts with its title: " + (pin.first || "").slice(0, 20) + ")");
+  for (const h of [900, 620, 420]) { await page.setViewportSize({width: 1366, height: h}); await wait(120); await T(() => zdTakeoff.autoMenu()); await wait(100); await page.locator("#ctx .ci").last().scrollIntoViewIfNeeded();
+    const b = await T(() => { const m = document.getElementById("ctx").getBoundingClientRect(), l = document.querySelector("#ctx .ci:last-child").getBoundingClientRect(); return [m.top, m.bottom, l.bottom, innerHeight].map(Math.round); }); ok(b[0] >= 0 && b[1] <= b[3] && b[2] <= b[3], "the longest menu stays inside a window " + h + " px high, its last line in reach (" + b + ")"); }
+  await page.setViewportSize({width: 1366, height: 768}); await wait(120); await T(() => zdTakeoff.autoMenu()); await wait(100);
   await page.locator("#ctx .ci", {hasText: "Keep this menu open"}).click(); await wait(100);
   ok(await T(() => zdTakeoff.S.ctxPinned && document.getElementById("ctx").classList.contains("on") && /Unpin this menu/.test(document.getElementById("ctx").textContent)), "…and still pins the menu (Unpin this menu)");
   await page.locator("#ctx .ci", {hasText: "Unpin this menu"}).click(); await wait(100); await page.keyboard.press("Escape"); await page.mouse.click(700, 450); await wait(100);
