@@ -43,6 +43,7 @@ jobs:
           node tools/test_trace_cad.js
           node tools/test_takeoff_schedule.js
           node tools/test_takeoff_request.js
+          node tools/test_takeoff_floortable.js
 
       - name: Stamp each page's build (the pages load a new version by themselves)
         run: python3 tools/stamp_build.py

@@ -316,18 +316,19 @@ export function beamLabel(s0){
   if (!lt.every(l => IS_BEAM.test(l) || (z && !NOT_BEAM.test(l)))) return null;
   return Object.assign({mark: names.join("/"), names}, z || {size: null});
 }
-/* a beam schedule on the sheet: three or more marks one under the other, each with its size on the same line to the right — written as
+/* a beam schedule on the sheet: three or more marks one under the other (two under a heading "BEAM SCHEDULE"), each with its size on the same line to the right — written as
    one ("12x24"), or as two figures under WIDTH and DEPTH. texts: [{s, x, y, w, h}], x at the text's left, y its line.
    -> {sizes: Map mark -> [w, d] inches (a mark given two sizes: left out), used: Set of the texts read} */
 export function beamSchedule(texts){
   const L = texts.map(t => ({t, b: beamLabel(t.s)})), marks = L.filter(q => q.b && q.b.mark && !q.b.size), sizes = new Map(), used = new Set(), bad = new Set(), h0 = t => t.h || 6;
   const head = rx => texts.filter(t => rx.test(String(t.s || "").trim())), WD = head(/^(width|b|w|breadth)\b\.?(\s*\(?.{0,8}\)?)?$/i), DP = head(/^(depth|d|h|height)\b\.?(\s*\(?.{0,8}\)?)?$/i), cx = t => t.x + (t.w || 0) / 2;
   const col = []; marks.slice().sort((a, b) => a.t.x - b.t.x).forEach(q => { const c = col.find(c => Math.abs(c.x - q.t.x) <= 1.2 * h0(q.t) || Math.abs(c.cx - cx(q.t)) <= 0.8 * h0(q.t)); if (c) c.q.push(q); else col.push({x: q.t.x, cx: cx(q.t), q: [q]}); });
-  col.forEach(c => { if (c.q.length < 3) return; const rows = c.q.map(q => { const h = h0(q.t), right = L.filter(z => z.t !== q.t && z.t.x > q.t.x && z.t.x - q.t.x < 60 * h && Math.abs(z.t.y - q.t.y) <= 0.7 * h).sort((a, b) => a.t.x - b.t.x), one = right.find(z => z.b && z.b.size && !z.b.mark), stop = right.findIndex(z => z.b && z.b.mark), cells = stop < 0 ? right : right.slice(0, stop);
+  const HD = head(/^(RCC\s+|R\.C\.C\.?\s+)?(BEAMS?\s+(SIZE\s+)?SCHEDULE|SCHEDULE\s+OF\s+(THE\s+)?(RCC\s+|R\.C\.C\.?\s+)?BEAMS?)\b/i), dn = marks.length > 1 && HD.length;
+  col.forEach(c => { const t0 = c.q.reduce((a, q) => q.t.y < a.y ? q.t : a, c.q[0].t), least = dn && HD.some(t => t0.y > t.y && t0.y - t.y < 12 * h0(t0) && t0.x + 60 * h0(t0) > t.x && t0.x < t.x + (t.w || 0) + 10 * h0(t0)) ? 2 : 3; if (c.q.length < least) return; const rows = c.q.map(q => { const h = h0(q.t), right = L.filter(z => z.t !== q.t && z.t.x > q.t.x && z.t.x - q.t.x < 60 * h && Math.abs(z.t.y - q.t.y) <= 0.7 * h).sort((a, b) => a.t.x - b.t.x), one = right.find(z => z.b && z.b.size && !z.b.mark), stop = right.findIndex(z => z.b && z.b.mark), cells = stop < 0 ? right : right.slice(0, stop);
       if (one && cells.includes(one)) return {q, size: one.b.size, by: [one.t], dx: one.t.x - q.t.x};
       const under = H => cells.find(z => /^\d+(\.\d+)?\s*("|mm|')?$/.test(String(z.t.s).trim()) && H.some(t => Math.abs(cx(t) - cx(z.t)) <= Math.max(2.5 * h, (t.w || 0) / 2))), w = under(WD), d = under(DP); if (w && d && w !== d) { const z = sizeOf(String(w.t.s), String(d.t.s)); if (z) return {q, size: z.size, by: [w.t, d.t], dx: w.t.x - q.t.x}; }
       return null; }).filter(Boolean);
-    const dx = rows.map(r => r.dx).sort((a, b) => a - b)[rows.length >> 1], ok = rows.filter(r => Math.abs(r.dx - dx) <= 4 * h0(r.q.t)); if (ok.length < 3 || ok.length < 0.6 * c.q.length) return;   // (labels on a plan are not a table: their sizes stand anywhere)
+    const dx = rows.map(r => r.dx).sort((a, b) => a - b)[rows.length >> 1], ok = rows.filter(r => Math.abs(r.dx - dx) <= 4 * h0(r.q.t)); if (ok.length < least || ok.length < 0.6 * c.q.length) return;   // (labels on a plan are not a table: their sizes stand anywhere)
     ok.forEach(r => { used.add(r.q.t); r.by.forEach(t => used.add(t)); r.q.b.names.forEach(n => { const was = sizes.get(n); if (was && (was[0] !== r.size[0] || was[1] !== r.size[1])) bad.add(n); else sizes.set(n, r.size); }); }); });
   bad.forEach(n => sizes.delete(n)); return {sizes, used, twice: [...bad]};
 }
