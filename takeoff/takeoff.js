@@ -19300,7 +19300,7 @@ const BLOCK_DOOR_DEF = {D1: [4, 7], D1A: [4.17, 7], D2: [3.5, 7], D3: [3, 7], D4
    run keeps the user's choice for every piece lying on a corrected run. */
 function blockFixHtml(it){
   if (!it || !it.blockAuto || it.kind !== "shape") return "";
-  const c = cond(it.cond) || {}, opts = BLOCK_TYPES.filter(b => b.key !== c.blockKey);
+  const c = cond(it.cond) || {}, opts = BLOCK_TYPES.filter(b => b.key !== c.blockKey && !b.own);   // (the blocks: a 6" wall is told by its thickness on the drawing)
   return `<div class="row" style="margin-top:6px;gap:6px;align-items:center;flex-wrap:wrap"><span class="small"><b>🧱 Wrong block?</b> Move this run (and its openings) to:</span>${opts.map(b => `<button class="btn sm" data-act="blockFix" data-to="${b.key}">${esc(b.name.replace("Block masonry ", ""))}</button>`).join("")}</div>`;
 }
 function blockCond(b, H){   // a new condition for block b at wall height H (its name with the height when the plain name is taken)
