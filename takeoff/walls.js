@@ -241,3 +241,29 @@ export function connected(runs, i0, t, k){
   const r = runs[i0]; let first = r.a; const fw = walk(r.a, r.b); if (closed) return {pts: [fw.x].concat(fw.pts.slice(0, -1)), closed: true, of: [...used]};
   first = [NaN, NaN]; const bw = walk(r.b, r.a); return {pts: bw.pts.slice().reverse().concat(fw.pts), closed: false, of: [...used]};
 }
+/* what the drawing says its walls are made of. masonrySaid: the written lines (legend, notes) that call a wall brick or block, with the thickness in the
+   same line -> [{mat: "brick" | "block", t_in: inches or 0, s, l: the line}]. Paving, ballast, facing tiles and "BLOCK A" are not walls */
+export function masonrySaid(lines){
+  const brick = /\bbricks?\s*-?\s*(work|walls?|masonry|partitions?)\b|["”']\s*(thk\.?|thick)?\s*(burnt\s+(clay\s+)?|clay\s+|first\s+class\s+|1st\s+class\s+)?bricks?\b(?!\s*(ballast|sol+ing|pav\w*|tiles?|flat|on\s+(edge|end)|floor\w*|facing|cladding|bats?))/i;
+  const block = /\bblock\s*-?\s*(work|walls?|masonry|partitions?)\b|\b(solid|hollow|concrete|conc\.?|cement|c\.?c\.?|aac|cellular|light\s*-?\s*weight)\s+(concrete\s+|cement\s+)?blocks?\b(?!\s*(pav\w*|floor\w*|tiles?))|["”']\s*(thk\.?|thick)?\s*blocks?\b(?!\s*(pav\w*|floor\w*|tiles?|[a-z0-9]\b))/i;
+  return lines.flatMap(l => { const s = String(l.s || ""), a = brick.test(s), b = block.test(s), two = /\bbricks?\b/i.test(s) && /\bblocks?\b(?!\s*-?\s*[a-z0-9]\b)/i.test(s); return a === b || two ? [] : [{mat: a ? "brick" : "block", t_in: inchesSaid(s), s: s.trim(), l}]; });
+}
+export function inchesSaid(s){   // the first wall thickness written in a line: 9", 4½", 4 1/2", 4.5 inch, 230 mm -> inches, 0 when none (3" to 18")
+  for (const m of String(s).matchAll(/(\d+(?:\.\d+)?)(?:\s*(½|¼|¾)|[\s-]+([13])\/([24]))?\s*(?:("|”|''|in\b|inch(?:es)?\b)|(mm)\b)/gi)) { const v = (+m[1] + (m[2] ? {"½": 0.5, "¼": 0.25, "¾": 0.75}[m[2]] : m[3] ? +m[3] / +m[4] : 0)) / (m[6] ? 25.4 : 1); if (v >= 3 && v <= 18) return Math.round(v * 4) / 4; }
+  return 0;
+}
+/* said: masonrySaid, each with the look of the swatch beside it ("" an empty box, not given when there is no swatch); drawn: [[inches, ft]] of the walls -> {mat, why, s, of(t ft, look)}.
+   why "said": one material named, or two told apart by their thickness or their swatch; "drawn": nothing said, but the walls are drawn at brick sizes
+   (4½", 9", 13½") or at block sizes (4", 6", 8") for 80 % of their length: to be checked; "": not known, to be asked */
+export function masonryOf(said, drawn){
+  const mats = [...new Set(said.map(x => x.mat))], one = m => ({mat: m, of: () => m});
+  if (mats.length === 1) return Object.assign(one(mats[0]), {why: "said", s: said[0].s});
+  if (mats.length === 2) { const only = (key, L) => { const M = new Map(); L.forEach(x => { const v = key(x); if (v) M.set(v, M.has(v) && M.get(v) !== x.mat ? null : x.mat); }); return M; }, L = only(x => x.look == null ? null : x.look || "empty", said), T = only(x => x.t_in, said);
+    const n = m => said.filter(x => x.mat === m).length, more = n("brick") > n("block") ? "brick" : "block", okL = new Set([...L.values()].filter(Boolean)).size === 2, okT = new Set([...T.values()].filter(Boolean)).size === 2;
+    if (okL || okT) return {mat: "both", why: "said", s: said.filter((x, i) => said.findIndex(y => y.mat === x.mat) === i).map(x => x.s).join(" / "), of: (t, look) => { if (okL && look != null && L.get(look || "empty")) return L.get(look || "empty"); if (okT) { const c = [...T].filter(([v, m]) => m && Math.abs(v - t * 12) <= 0.5).sort((a, b) => Math.abs(a[0] - t * 12) - Math.abs(b[0] - t * 12))[0]; if (c) return c[1]; } return more; }};
+    return Object.assign(one(more), {why: "", s: "both brick and block are named"}); }
+  const near = L => drawn.reduce((a, [v, ft]) => a + (L.some(x => Math.abs(x - v) <= 0.2) ? ft : 0), 0), br = near([4.5, 9, 13.5]), bl = near([4, 6, 8]), all = drawn.reduce((a, d) => a + d[1], 0);
+  return Object.assign(one(br > bl ? "brick" : "block"), {why: all > 0 && Math.max(br, bl) >= 0.8 * all ? "drawn" : "", s: ""});
+}
+/* the look of a box: the pen of its fill ("s…") or of its hatch ("h…"), "" when it is empty. lines: those in it, P: its corners */
+export function lookOf(lines, P, k){ const f = lines.find(s => s[4] & 4); if (f) return "s" + f[6]; const h = hatchPen(lines, P, k); return h == null ? "" : "h" + h; }

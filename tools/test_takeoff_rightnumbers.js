@@ -12,6 +12,7 @@
      lintels one over every opening of the walls: length with its bearings, depth by the length, corrected in the list, run again
      wallpick  one click on either face of a wall: centre line, thickness, length, its doorway; Shift+click the walls joined to it
      concrete  a wall drawn through columns and RCC walls, solid, hatched or as an outline, is cut at them; a wall filled in its own way is not
+     brick   brick or block: from the legend's words, by thickness, by the hatch of its swatch; else asked once and kept for the project
      price   the report and the legend price a wall by what its rate is per (its cft), as the bill does
      detail  a detail at another scale beside the plan: the walls, block masonry, beams and slab agents leave it out, and say so
      gap     a short break in the perimeter beam: no bay lost; a wider one is said
@@ -352,7 +353,7 @@ PARTS.beams = async browser => {
   await B.close();
 };
 /* a one-page PDF of lines (points, y down from the top) */
-const PDF1 = (name, W, Ht, lines, more) => { const st = (more || "") + "0.7 w\n" + lines.map(l => `${l[0]} ${Ht - l[1]} m ${l[2]} ${Ht - l[3]} l S`).join("\n"), o = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${Ht}] /Resources << >> /Contents 4 0 R >>`, `<< /Length ${st.length} >>\nstream\n${st}\nendstream`];
+const PDF1 = (name, W, Ht, lines, more, words) => { const st = (more || "") + "0.7 w\n" + lines.map(l => `${l[0]} ${Ht - l[1]} m ${l[2]} ${Ht - l[3]} l S`).join("\n") + (words || []).map(([x, y, s]) => `\nBT /F1 9 Tf ${x} ${Ht - y} Td (${s}) Tj ET`).join(""), o = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${Ht}] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 4 0 R >>`, `<< /Length ${st.length} >>\nstream\n${st}\nendstream`];
   let b = "%PDF-1.4\n"; const at = o.map((x, i) => { const p = b.length; b += `${i + 1} 0 obj\n${x}\nendobj\n`; return p; }), x0 = b.length; b += `xref\n0 5\n0000000000 65535 f \n${at.map(p => String(p).padStart(10, "0") + " 00000 n \n").join("")}trailer << /Size 5 /Root 1 0 R >>\nstartxref\n${x0}\n%%EOF`; return {name, mimeType: "application/pdf", buffer: Buffer.from(b, "latin1")}; };
 /* a 40 × 30 ft plan (outside size, 10 pt = 1 ft) with a wall across at mid-length; o: {out, cross (ft thick), gap: the bottom wall open 8 ft in each room, side: the whole right side open} */
 const PLAN = o => { const T1 = o.out, h = o.cross / 2, L = [], s = (x0, y0, x1, y1) => L.push([200 + x0 * 10, 150 + y0 * 10, 200 + x1 * 10, 150 + y1 * 10]), W = o.side ? 40 : 40 - T1;
@@ -360,7 +361,7 @@ const PLAN = o => { const T1 = o.out, h = o.cross / 2, L = [], s = (x0, y0, x1, 
   s(0, 0, 40, 0); if (!o.side) s(40, 0, 40, 30); else { s(40, 0, 40, T1); s(40, 30 - T1, 40, 30); } bot(30, 0, 40); s(0, 30, 0, 0);
   [[T1, 20 - h], [20 + h, W]].forEach(([a, b], i) => { s(a, T1, b, T1); s(a, T1, a, 30 - T1); if (!(i && o.side)) s(b, T1, b, 30 - T1); bot(30 - T1, a, b); });
   if (o.odd) { s(T1, 15, T1 + 8, 15); s(T1, 15.58, T1 + 8, 15.58); s(T1 + 8, 15, T1 + 8, 15.58); }
-  if (o.gap || o.doors) (o.gap ? [6, 14, 26, 34] : o.doors.flat()).forEach(x => s(x, 30 - T1, x, 30)); return PDF1("plan.pdf", 800, 600, L); };
+  if (o.gap || o.doors) (o.gap ? [6, 14, 26, 34] : o.doors.flat()).forEach(x => s(x, 30 - T1, x, 30)); return PDF1("plan.pdf", 800, 600, L.concat(o.lines || []), "", o.words); };
 PARTS.blocks = async browser => {
   const run = async (name, o, fn) => { const A = await open(browser, name, PLAN(o)); await A.T(AH); await A.T(() => { H.clean(); zdTakeoff.refresh(); }); const r = await A.T(async f => { const Z = zdTakeoff, P = Z.P.proj, o = {floor: 12, slab: 7.5, tags: {}, page: true}, r = Z.blockMasonryAgent(o), q = {err: r.error, other: r.other, left: r.left, open: r.open, rows: {}}; (r.rows || []).forEach(x => { q.rows[x.type] = [+H.len((i, c) => c.name === x.type).toFixed(2), x.net_cft, x.blocks]; });
       if (f === "floors") { const n = () => P.conds.filter(c => c.blockKey === "8e").map(c => [c.name, +c.h, +Z.condTotals(c).net.toFixed(2)]); const a = n(); P.items.forEach(i => { i.page = 2; }); P.scales[Z.S.key.replace(/1$/, "2")] = P.scales[Z.S.key]; Z.blockMasonryAgent(Object.assign({}, o, {floor: 14})); Z.blockMasonryAgent(Object.assign({}, o, {floor: 14})); q.floors = [a, n(), P.items.length]; } return q; }, fn || ""); await A.close(); return r; };
@@ -395,6 +396,9 @@ PARTS.review = async browser => {
   const q = await T(() => { const Z = zdTakeoff, L = Z.reviewQueue({}), P = Z.P.proj, un = [...Z.unreviewed()].map(([id, o]) => [+o.net.toFixed(3), +Z.condTotals(P.conds.find(c => c.id === id)).net.toFixed(3)]); return {L: L.map(x => [x.id.slice(0, 1), +x.q.toFixed(2), +x.share.toFixed(4)]), un, sheet: (document.getElementById("sheet").innerText.match(/to review/g) || []).length}; });
   ok(q.L.length > 3 && q.L.every((x, i) => !i || x[2] <= q.L[i - 1][2]) && q.L.filter(x => x[0] === "m").length === 1 && near(q.L.find(x => x[0] === "m")[1], 45.5, 0.1) && q.L[0][0] === "i", "one list, the largest share of its unit first, the “wall?” at what it would be as a wall: 8 × 0.5 × 11.375 = 45.50 cft (" + JSON.stringify(q.L) + ")");
   ok(q.un.length && q.un.every(u => near(u[0], u[1], 0.002)) && q.sheet >= q.un.length, "nothing reviewed yet: the part to review is the whole total, beside each total (" + JSON.stringify(q.un) + ")");
+  const bill = await T(() => { const Z = zdTakeoff, S = Z.S, P = Z.P.proj, B = document.getElementById("bill"), was = P.conds.map(c => [c, c.rate, c.asm]), g0 = S.billGrp, look = () => { Z.renderBill(); return {q: [...B.querySelectorAll("tr.ch2, tr.it")].map(r => [...r.querySelectorAll(".unrev")].map(x => x.textContent)), t: [...B.querySelectorAll("tr.tot")].map(r => [r.lastElementChild.childNodes[0].textContent, (r.querySelector(".unrev") || {}).textContent || ""])}; };
+    P.conds.forEach(c => { c.rate = 100; c.asm = [{id: "a1", name: "Curing", unit: "cft", f: "Q", w: 0, rate: 10}]; }); S.ver++; const a = look(), N = P.items.filter(i => i.kind === "shape" && i.ai), half = N[0]; half.ai = false; S.ver++; const b = look(); S.billGrp = "fcols"; const f = look(); S.billGrp = g0; half.ai = true; was.forEach(([c, r, m]) => { c.rate = r; if (m) c.asm = m; else delete c.asm; }); S.ver++; Z.renderBill(); return {a, b, f: f.q.flat().length}; });
+  { const v = s => parseFloat(String(s).replace(/,/g, "")), A = bill.a.t[0], Bt = bill.b.t[0]; ok(bill.a.q.filter(x => x.length).length >= 2 && near(v(A[0]), v(A[1]), 0.02) && v(Bt[0]) === v(A[0]) && v(Bt[1]) < v(Bt[0]) - 1 && v(Bt[1]) >= 0 && bill.f > 0, "the Bill: the part to review beside each quantity and the amount, the item a wall drives with it; one wall reviewed, the total stays and the part goes down (" + JSON.stringify([A, Bt]) + ")"); }
   /* the panel, by mouse and keyboard */
   await T(() => zdTakeoff.reviewOpen("")); await wait(400); const box = () => T(() => { const b = document.getElementById("rvBox"); return b && {on: (b.querySelector(".rvr.on b") || {}).textContent, n: b.querySelectorAll(".rvr").length, sel: zdTakeoff.S.sel, t: b.innerText}; });
   const b0 = await box(); ok(b0 && b0.n === q.L.length && b0.sel, "the panel opens on the first, selected on the drawing (" + JSON.stringify(b0 && [b0.on, b0.n]) + ")");
@@ -469,6 +473,26 @@ PARTS.concrete = async browser => {
   ok(!c.err && near(c.by.c45, b.by.c45, 0.1) && c.ops === 0, `the same wall with its faces stopping at the column: the same length, no opening there (${c.by.c45} ft, ${c.ops})`);
   ok(b.missed.length === 0 && c.missed.length === 0, `nor is a column or the RCC wall listed as a missed wall (${JSON.stringify([b.missed, c.missed])})`);
   ok(a.pick && a.pick.length === 1 && b.pick && b.pick.length === 4 && near(a.pick[0] - b.pick.reduce((x, y) => x + y, 0), 6, 0.1), `Wall pick: one click takes the wall in its four pieces between the three columns (${JSON.stringify(a.pick)} → ${JSON.stringify(b.pick)})`);
+};
+PARTS.brick = async browser => {
+  const hat = (x0, y0, x1, y1, d) => { const L = []; for (let y = y0 + d; y + (x1 - x0) < y1; y += d) L.push([x0, y, x1, y + (x1 - x0)]); return L; }, rect = (x0, y0, x1, y1) => [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+  const run = async (o, fn) => { const A = await open(browser, "Brick", PLAN(o)); await A.T(AH); await A.T(() => { H.clean(); zdTakeoff.refresh(); }); const r = fn ? await fn(A) : await A.T(() => { const Z = zdTakeoff, r = Z.blockMasonryAgent({floor: 12, slab: 7.5, tags: {}, page: true}); return {err: r.error, mat: r.mat, said: r.said, rows: r.rows.filter(x => x.run_ft > 0).map(x => [x.type, x.run_ft, x.net_cft])}; }); if (process.env.TK_SHOTS) await A.page.screenshot({path: path.join(process.env.TK_SHOTS, "brick-" + (o.n || "") + ".png")}); await A.page.context().close(); return r; };
+  const T8 = 0.67, h = 11.375, row = (r, n) => (r.rows || []).find(x => x[0].includes(n)) || [];
+  const ask1 = async ({page, T, wait}) => { page.setDefaultTimeout(8000); const get = async () => { await T(() => { zdTakeoff.blockMasonryDialog(); }); await page.waitForSelector("#bmMat"); return T(() => [document.getElementById("bmMat").value, document.querySelector('label[for="bmMat"]').textContent]); };
+    const a = await get(); await page.click("#dlgOk"); await wait(300); const stay = await page.isVisible("#bmMat"); if (process.env.TK_SHOTS) await page.screenshot({path: path.join(process.env.TK_SHOTS, "brick-ask.png")}); await page.selectOption("#bmMat", "brick"); await page.click("#dlgOk"); await wait(900);
+    const c = await T(() => zdTakeoff.P.proj.conds.filter(c => zdTakeoff.P.proj.items.some(i => i.cond === c.id)).map(c => c.name)), b = await get(); await page.keyboard.press("Escape"); return {a, stay, c, b, kept: await T(() => zdTakeoff.P.proj.wallMat)}; };
+  const seen = async ({page, T}) => { await T(() => { zdTakeoff.blockMasonryDialog(); }); await page.waitForSelector("#bmMat"); return T(() => [document.getElementById("bmMat").value, document.querySelector('label[for="bmMat"]').textContent]); };
+  const [a, b, c, d, e] = await Promise.all([
+    run({n: "a", out: 0.75, cross: 0.375, words: [[200, 520, 'LEGEND'], [230, 540, '9" THK. BRICK WALL'], [230, 556, '4 1/2" THK. BRICK WALL']]}),
+    run({n: "b", out: T8, cross: 0.375, words: [[230, 540, '8" THK. BLOCK MASONRY'], [230, 556, '4 1/2" THK. BRICK WALL']]}),
+    run({n: "c", out: T8, cross: T8, words: [[230, 520, "BRICK MASONRY"], [230, 550, "BLOCK MASONRY"]], lines: rect(200, 510, 222, 521).concat([[200, 515, 206, 521], [200, 510, 211, 521], [206, 510, 217, 521], [211, 510, 222, 521], [217, 510, 222, 515]], rect(200, 540, 222, 551), hat(400 - 3.35, 156.7, 400 + 3.35, 443.3, 5))}),
+    run({n: "d", out: 10 / 12, cross: 0.75}, ask1), run({n: "e", out: T8, cross: 0.33}, seen)]);
+  ok(!a.err && a.mat === "brick" && near(row(a, '9" wall')[2], row(a, '9" wall')[1] * 0.75 * h, 1) && near(row(a, "4½")[1], 28.5, 0.3) && a.rows.length === 2, `the legend says brick: 9" and 4½" brick walls, at 0.75 and 0.375 ft (${JSON.stringify(a)})`);
+  ok(b.mat === "both" && row(b, "Block")[1] > 130 && near(row(b, "4½")[1], 28.66, 0.3) && b.rows.length === 2, `brick and block told apart by the thickness written (${JSON.stringify(b.rows)})`);
+  ok(c.mat === "both" && row(c, "Block")[1] > 130 && near(row(c, '9" wall')[1], 28.66, 0.3), `…and by the hatch beside the words: the hatched cross wall is brick, the plain ones block (${JSON.stringify(c)})`);
+  ok(d.a[0] === "" && /pick one/.test(d.a[1]) && d.stay, `not said, and drawn at mixed sizes: it asks, and does not run until told (${d.a[1]})`);
+  ok(d.kept === "brick" && d.c.some(n => /Brick/.test(n)) && !d.c.some(n => /Block/.test(n)) && d.b[0] === "brick" && /as you chose/.test(d.b[1]), `the answer is used and kept: not asked again (${JSON.stringify([d.c, d.b])})`);
+  ok(e[0] === "block" && /not said on this sheet/.test(e[1]) && /check/.test(e[1]), `drawn 8" and 4": block, to be checked (${e[1]})`);
 };
 PARTS.wallpick = async browser => {
   const A = await open(browser, "Wall pick", PLAN({out: 0.67, cross: 0.67, doors: [[6, 10]], odd: true})), {page, T, wait} = A; await T(AH);
