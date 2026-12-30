@@ -5542,13 +5542,14 @@ function wpAt(sp, thru, quick){   // -> {pts, closed, t: ft drawn, gaps} the wal
   const k = curScale(), i = lpAt(sp); if (!k || !WL || i < 0) return null; const p = toBase(sp[0], sp[1]), T = wpTs(i, p, k);
   for (const t0 of T) { const s = stdWall(t0), t = s / 12; if (!s) break; if (quick && !(WPC.g === S.geo[S.key] && WPC.m.has(Math.round(t * 96)))) return {wait: true, t: t0};
     const R = wpRuns(t), n = WL.runAt(R, p, t0, k); if (n < 0) continue; const c = thru ? WL.connected(R, n, t0, k) : {pts: [R[n].a, R[n].b], closed: false, of: [n]};
-    const on = m => c.of.some(j => distSeg(m, R[j].a, R[j].b) <= 0.15 * k); return Object.assign(c, {t: t0, i, gaps: (R.gaps || []).filter((q, x) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return on(m) && !(R.gaps || []).some((z, y) => y < x && distSeg(m, z.a, z.b) <= 0.3 * k); })}); }
+    c.parts = WL.cutChain(c.pts, c.closed, t0, concreteHere(k), k);   // (between the columns and RCC walls it is drawn through)
+    const on = m => c.of.some(j => distSeg(m, R[j].a, R[j].b) <= 0.15 * k) && c.parts.some(q => q.pts.some((p, j) => (j || q.closed) && distSeg(m, q.pts[(j || q.pts.length) - 1], p) <= 0.3 * k)); return Object.assign(c, {t: t0, i, gaps: (R.gaps || []).filter((q, x) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return on(m) && !(R.gaps || []).some((z, y) => y < x && distSeg(m, z.a, z.b) <= 0.3 * k); })}); }
   if (!T.length) return null; if (quick && !(WPC.g === S.geo[S.key] && WPC.m.has(0))) return {wait: true, t: T[0]}; const L = wpRuns(0);   // drawn at a thickness of its own: its two faces as they are
-  for (const t0 of T) { const M = L.filter(m => Math.abs(m.t - t0) < 0.03), n = WL.runAt(M, p, t0, k); if (n >= 0) return {pts: [M[n].a, M[n].b], closed: false, of: [n], t: t0, i, gaps: []}; }
+  for (const t0 of T) { const M = L.filter(m => Math.abs(m.t - t0) < 0.03), n = WL.runAt(M, p, t0, k); if (n >= 0) return {pts: [M[n].a, M[n].b], closed: false, parts: WL.cutChain([M[n].a, M[n].b], false, t0, concreteHere(k), k), of: [n], t: t0, i, gaps: []}; }
   return null;
 }
 const wpIn = t => { const s = stdWall(t); return s || Math.round(t * 24) / 2; }, wpFt = t => ({4: 0.33, 6: 0.5, 8: 0.67})[wpIn(t)] || r3(wpIn(t) / 12);   // inches as named; the thickness billed
-function wpText(r){ const k = curScale(), L = polyLen(r.pts, r.closed) / k, n = r.closed ? r.pts.length : r.pts.length - 1; return `${wpIn(r.t)}" wall · ${uLenT(L)}` + (n > 1 ? ` · ${n} legs` : "") + (r.closed ? " · closed" : "") + (r.gaps.length ? ` · ${r.gaps.length} opening${r.gaps.length > 1 ? "s" : ""}` : ""); }
+function wpText(r){ const k = curScale(), L = r.parts.reduce((a, q) => a + polyLen(q.pts, q.closed), 0) / k, m = r.parts.length, n = r.closed ? r.pts.length : r.pts.length - 1; return `${wpIn(r.t)}" wall · ${uLenT(L)}` + (n > 1 ? ` · ${n} legs` : "") + (r.closed ? " · closed" : "") + (m > 1 ? ` · ${m} pieces, cut at columns / RCC` : "") + (r.gaps.length ? ` · ${r.gaps.length} opening${r.gaps.length > 1 ? "s" : ""}` : ""); }
 function wpHover(sp, e){
   const thru = !!(e && e.shiftKey), i = lpAt(sp); if (i < 0) { clearTimeout(S.wpT); if (S.wpk) { S.wpk = null; draw(); } return; }
   const r = wpAt(sp, thru, true); if (r && r.wait && S.geo[S.key].segs.length > 60000) { clearTimeout(S.wpT); S.wpk = {pts: null, t: r.t, key: S.key}; return draw(); }   // (a very big sheet: its thickness only, the search waits for the click)
@@ -5556,8 +5557,8 @@ function wpHover(sp, e){
   if (!r && !S.wpk) return; S.wpk = r && Object.assign(r, {key: S.key}); draw();
 }
 function wpSvg(r){
-  const k = curScale(), Q = r.pts.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" "), w = Math.max(5, r.t * k * S.view.s), el = r.closed ? "polygon" : "polyline";
-  return `<${el} points="${Q}" fill="none" stroke="#eb6834" stroke-opacity=".32" stroke-width="${w.toFixed(1)}" stroke-linejoin="miter"/><${el} points="${Q}" fill="none" stroke="#c2410c" stroke-width="2" stroke-dasharray="9 4 2 4"/>` + r.gaps.map(g => { const a = toScr(g.a), b = toScr(g.b); return `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="#fff" stroke-opacity=".8" stroke-width="${w.toFixed(1)}"/>`; }).join("");
+  const k = curScale(), w = Math.max(5, r.t * k * S.view.s);
+  return r.parts.map(p => { const Q = p.pts.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" "), el = p.closed ? "polygon" : "polyline"; return `<${el} points="${Q}" fill="none" stroke="#eb6834" stroke-opacity=".32" stroke-width="${w.toFixed(1)}" stroke-linejoin="miter"/><${el} points="${Q}" fill="none" stroke="#c2410c" stroke-width="2" stroke-dasharray="9 4 2 4"/>`; }).join("") + r.gaps.map(g => { const a = toScr(g.a), b = toScr(g.b); return `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="#fff" stroke-opacity=".8" stroke-width="${w.toFixed(1)}"/>`; }).join("");
 }
 function wpCond(t){   // -> {c, made}: the condition a wall of this thickness goes into
   const ft = wpFt(t), a = S.cond ? cond(S.cond) : null, fits = c => c && c.type === "linear" && !c.lintKey && +c.t > 0 && Math.abs(+c.t - ft) <= 0.045; if (fits(a)) return {c: a}; if (a && a.type === "linear" && !(+a.t > 0) && !P.proj.items.some(i => i.cond === a.id)) return {c: a, set: ft};   // (a new length condition with no thickness yet takes the wall's)
@@ -5570,12 +5571,12 @@ async function wpClick(sp, e){
   if (lpAt(sp) < 0) return toast("No line of the drawing there — click on a face of the wall", 2400);
   const thru = !!e.shiftKey, at = toBase(sp[0], sp[1]), key = S.key, q0 = wpAt(sp, thru, true); if (q0 && q0.wait) { busy("Reading the walls of this page…"); await new Promise(z => setTimeout(z, 30)); if (S.key !== key) return busy(""); }
   let r; try { r = wpAt(toScr(at), thru); } finally { busy(""); } const k = curScale(); if (!r) return toast("No second face beside that line at a wall's distance (3 to 18 inches) — for one line use Line pick (Shift+A)", 4500);
-  const w = wpCond(r.t), pts = r.closed ? r.pts.concat([r.pts[0].slice()]) : r.pts.map(q => q.slice()), TG = r.gaps.length ? tagsOf(S.texts[S.key] || []) : null, sized = [];
+  const w = wpCond(r.t), LL = r.parts.map(p => p.closed ? p.pts.concat([p.pts[0].slice()]) : p.pts.map(q => q.slice())), TG = r.gaps.length ? tagsOf(S.texts[S.key] || []) : null, sized = [];
   const near = m => { let b = null; if (TG) Object.entries(TG.plan || {}).forEach(([mk, L]) => { if (/^(D|W|V|SD|FD|KW|BW)\d/i.test(mk)) L.forEach(q => { const d = dist(m, q) / k; if (d <= 4 && (!b || d < b.d)) b = {d, mk}; }); }); return b && b.mk; };
   const ops = r.gaps.map(q => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2], mk = near(m), o = mk && ((P.proj.openings || []).find(x => x.mark.toUpperCase() === mk.toUpperCase()) || (TG.sched || {})[mk]); if (o && +o.h > 0) sized.push(mk); return {pts: [q.a.slice(), q.b.slice()], ow: r3(o && +o.w > 0 ? +o.w : dist(q.a, q.b) / k), oh: o && +o.h > 0 ? r3(+o.h) : 0, label: mk ? "d/d of " + mk : (q.win ? "window" : "door") + " (no tag)", sch: o && o.id}; });
-  if (P.proj.items.some(i => i.kind === "shape" && onPage(i) && (cond(i.cond) || {}).type === "linear" && +(cond(i.cond) || {}).t > 0 && !(cond(i.cond) || {}).lintKey && runClear(pts, [i.pts], k, 0.3).reduce((a, q) => a + polyLen(q), 0) < 0.5 * polyLen(pts))) return toast("That wall is taken off already", 2600);
+  if (P.proj.items.some(i => i.kind === "shape" && onPage(i) && (cond(i.cond) || {}).type === "linear" && +(cond(i.cond) || {}).t > 0 && !(cond(i.cond) || {}).lintKey && LL.some(pts => runClear(pts, [i.pts], k, 0.3).reduce((a, q) => a + polyLen(q), 0) < 0.5 * polyLen(pts)))) return toast("That wall is taken off already", 2600);
   mutate(() => { if (w.made) P.proj.conds.push(w.c); if (w.set) w.c.t = w.set; const base = {cond: w.c.id, file: S.fileId, page: S.pageNo, nos: 1};
-    P.proj.items.push(Object.assign({id: uid("I"), kind: "shape", pts, label: ""}, base)); ops.forEach(o => P.proj.items.push(Object.assign({id: uid("I"), kind: "open"}, o, base))); }, "Wall pick in " + w.c.name);
+    LL.forEach(pts => P.proj.items.push(Object.assign({id: uid("I"), kind: "shape", pts, label: ""}, base))); ops.forEach(o => P.proj.items.push(Object.assign({id: uid("I"), kind: "open"}, o, base))); }, "Wall pick in " + w.c.name);
   const other = S.cond && S.cond !== w.c.id; S.cond = w.c.id; S.wpk = null; renderConds(); draw(); const no = ops.filter(o => !(o.oh > 0)).length;
   toast(wpText(r) + " → " + w.c.name + (w.made ? " (new)" : other ? " (its thickness)" : "") + (no ? ` — ${no} opening${no > 1 ? "s have" : " has"} no height yet and ${no > 1 ? "are" : "is"} not deducted` : ""), no ? 6000 : 3500);
 }
@@ -18880,7 +18881,7 @@ function beamSource(g, ids, k, T, o){
    long as wide, filled, hatched or empty (a box with only text in it is a tag); a wall: 4" to 3 ft thick, up to 60 ft long, filled or
    hatched. The squarest first: a beam drawn flush between two columns closes a box with their sides, and is not a column. */
 function beamShapes(segs, k, texts, tv0){   // tv0: how far apart two line ends may be and still meet (a line read off a picture: a pixel and a half)
-  const inch = k / 12, tv = Math.max(0.3 * inch, 0.01, tv0 || 0), sup = new Set(), skip = new Set(), shapes = [], seen = new Set(), len = s => Math.hypot(s[2] - s[0], s[3] - s[1]);
+  const inch = k / 12, tv = Math.max(0.3 * inch, 0.01, tv0 || 0), sup = new Set(), skip = new Set(), boxes = [], shapes = [], seen = new Set(), len = s => Math.hypot(s[2] - s[0], s[3] - s[1]);
   const C = Math.max(4 * k, 1), grid = new Map(), cellsOf = (x0, y0, x1, y1, fn) => { for (let x = Math.floor(Math.min(x0, x1) / C); x <= Math.floor(Math.max(x0, x1) / C); x++) for (let y = Math.floor(Math.min(y0, y1) / C); y <= Math.floor(Math.max(y0, y1) / C); y++) fn(x + "," + y); };
   segs.forEach((s, i) => { if ((s[4] & 9) || len(s) > 60 * k) return; cellsOf(s[0], s[1], s[2], s[3], c => { let L = grid.get(c); if (!L) grid.set(c, L = []); L.push(i); }); });
   const V = new Map(), ends = (x, y) => { const a = Math.round(x / tv), b = Math.round(y / tv), r = []; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const L = V.get((a + dx) + "," + (b + dy)); if (L) for (const e of L) if (Math.abs(e.x - x) <= 2 * tv && Math.abs(e.y - y) <= 2 * tv) r.push(e); } return r; };
@@ -18912,8 +18913,8 @@ function beamShapes(segs, k, texts, tv0){   // tv0: how far apart two line ends 
     const filled = sh.ids.some(i => segs[i][4] & 4), hatched = [...inside].filter(i => len(segs[i]) >= 0.4 * sh.mn).length >= 3, txt = tmid.some(p => p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1 && inP(p, P));
     const col = sh.mn >= 8 * inch && sh.mx <= 8 * k && sh.r <= 6 && sh.t >= 4 * inch && (filled || hatched || (!inside.size && !txt));
     const wall = (filled || hatched) && sh.t >= 4 * inch && sh.t <= 3 * k;
-    if (col || wall) { sh.ids.forEach(i => sup.add(i)); inside.forEach(i => skip.add(i)); } });
-  return {sup, skip};
+    if (col || wall) { sh.ids.forEach(i => sup.add(i)); inside.forEach(i => skip.add(i)); boxes.push({P, ids: sh.ids, inside: [...inside], mn: sh.mn, mx: sh.mx, how: filled ? "solid" : hatched ? "hatched" : "outline"}); } });
+  return {sup, skip, boxes};
 }
 /* beamPixLines(gray Uint8Array (W × H, 0 black … 255 white), W, H, ppt px per pt, kpx px per ft) -> {segs, boxes} in pixels: the straight
    lines of a picture — a Revit sheet printed as one (raster processing: any shaded view on the sheet makes the whole sheet a picture),
@@ -19599,7 +19600,7 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
     const r = idAt((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); if (r >= 0) LN.info[r].diag = (LN.info[r].diag || 0) + 1; });
   let bx0 = W, by0 = H, bx1 = 0, by1 = 0; for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) if (st[i] === 1 || st[i] === 3) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
   LN.info.forEach(o => { const bw = o.x1 - o.x0 + 1, bh = o.y1 - o.y0 + 1; o.outside = (o.diag || 0) >= 2 || ((bw >= 0.35 * (bx1 - bx0) || bh >= 0.35 * (by1 - by0)) && (o.n < 0.3 * bw * bh || Math.max(bw, bh) >= 6 * Math.min(bw, bh))); });
-  const out = [], bare = [];
+  const out = [], bare = [], conc = concreteHere(k); let cutFt = 0;   // the columns and RCC walls the runs are cut at, and how much of them was cut
   const sideOf = (r, nx, ny) => {
     // each side, sampled every 2 ft: walking out from the face, the first open space decides — and a narrow strip (a balcony)
     // behind a thin barrier (its parapet), with outside beyond it within 6 ft, is outside too
@@ -19632,8 +19633,9 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
     O.walls.forEach(r => put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : "8i")); O.parapets.forEach(r => put(r, r.t < 0.5 ? "p4" : "p8"));
     bare.splice(0, bare.length, ...rail); rail.forEach(r => no.push({t: r.t, a: r.a, b: r.b, why: "rail"}));
     done(out); const by = new Map(); bare.forEach(r => { const kk = Math.round(r.t * 24) / 2; by.set(kk, (by.get(kk) || 0) + dist(r.a, r.b) / k); }); out.left = [...by.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})); }
+  out.cut = +cutFt.toFixed(2);
   /* the openings on the walls kept: the middle of each on a run of its own thickness */
-  out.missed = WL.missedWalls(no.concat(G ? WL.loosePairs(G, k) : []), out.concat(thick), k);
+  out.missed = WL.missedWalls(no.concat(G ? WL.loosePairs(G, k) : []).flatMap(q => WL.cutAt(q, conc, k, 2).map(p => Object.assign({}, q, p))), out.concat(thick), k);   // (a column or an RCC wall is no missed wall)
   out.missed.forEach(m => { const L = dist(m.a, m.b), side = sideOf(m, -(m.b[1] - m.a[1]) / L, (m.b[0] - m.a[0]) / L), c = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2]; m.type = m.t < 0.42 ? "4" : m.t < 0.585 ? "6" : side(c, 1) === 1 || side(c, -1) === 1 ? "8e" : "8i"; });   // (the block it would be)
   out.gaps = gaps.filter((q, i) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return out.some(r => r.t === q.t && !/^p/.test(r.type) && distSeg(m, r.a, r.b) <= 0.15 * k) && !gaps.some((z, j) => j < i && Math.abs(z.t - q.t) < 0.2 && distSeg(m, z.a, z.b) <= 0.3 * k); });
   return out;
@@ -19646,7 +19648,8 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
   }
   function byColumn(p){   // a wall's end at a column: concrete hatch (specks under 0.12 ft) within a foot of it
     let n = 0; segsIn(g, p[0] - k, p[1] - k, p[0] + k, p[1] + k).forEach(i => { const q = g.segs[i], l = Math.hypot(q[2] - q[0], q[3] - q[1]) / k; if (l > 0 && l < 0.12 && Math.hypot(q[0] - p[0], q[1] - p[1]) <= k) n++; }); return n >= 8; }   // (a railing post is a few)
-  function put(r, type){
+  function put(r0, type){ const P = WL.cutAt(r0, conc, k); cutFt += dist(r0.a, r0.b) / k - P.reduce((n, p) => n + dist(p.a, p.b), 0) / k; P.forEach(p => put1({t: r0.t, a: p.a, b: p.b}, type)); }   // at the columns and RCC walls drawn solid, hatched or as an outline
+  function put1(r, type){
     const L = dist(r.a, r.b), ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, nx = -uy, ny = ux;
     // concrete hatch (specks under 0.12 ft) in the wall's band, in 0.5 ft slots: a column or an RCC wall — the run is cut there
     const hw = r.t * k / 2 - 0.04 * k, ns = Math.max(1, Math.round(L / (0.5 * k))), sl = new Uint16Array(ns);
@@ -19657,6 +19660,15 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
       const f0 = i / ns, f1 = j / ns, a = [r.a[0] + (r.b[0] - r.a[0]) * f0, r.a[1] + (r.b[1] - r.a[1]) * f0], b = [r.a[0] + (r.b[0] - r.a[0]) * f1, r.a[1] + (r.b[1] - r.a[1]) * f1];
       if (dist(a, b) >= 0.5 * k) out.push({type, t: r.t, a, b}); i = j; }
   }
+}
+function concreteHere(k){   // the columns and RCC walls drawn on this page (walls.js concrete), read once for each scale
+  const g = S.geo[S.key], sig = k + "|" + JSON.stringify((P.proj.layersOff || {})[S.fileId] || ""); if (g.concOf && g.concOf.sig === sig) return g.concOf.L;
+  const Li = g.layerIds && g.layerIds.length && g.file && layerInfo(g.file), nm = Li ? g.layerIds.map(id => (Li[id] && Li[id].name) || "") : [], off = new Set((P.proj.layersOff || {})[S.fileId] || []);
+  const ly = nm.map(n => off.has(n) ? 0 : /beam|slab|text|dim|tag/i.test(n) ? 1 : layerRole(n) === "column" || KIND_RX.rcc.test(n) ? 2 : 1), at = i => { const x = g.segs[i][7]; return x >= 0 && x < ly.length ? ly[x] : 1; };
+  const ids = []; g.segs.forEach((q, i) => { if (at(i)) ids.push(i); });
+  const sg = ids.map(i => g.segs[i]), B = beamShapes(sg, k, S.texts[S.key] || []).boxes.filter(b => {   // (its look: the pen of its fill or of its hatch)
+    b.lay = at(ids[b.ids[0]]) === 2; if (b.how === "outline") return true; const n = b.how === "solid" ? sg[b.ids.find(i => sg[i][4] & 4)][6] : WL.hatchPen(b.inside.map(i => sg[i]), b.P, k); b.look = n == null ? "" : b.how[0] + n; return b.look || b.lay; });
+  const L = WL.concrete(B, k); g.concOf = {sig, L}; return L;
 }
 const BLOCK_DOOR_DEF = {D1: [4, 7], D1A: [4.17, 7], D2: [3.5, 7], D3: [3, 7], D4: [2.5, 7]};   // the sizes in the user's own working sheet — prefilled, to check
 /* 🧱 correcting a block-masonry run: one click moves it (with the openings on it) to the right block — and the agent learns

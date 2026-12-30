@@ -11,6 +11,7 @@
      review  the review list: largest first, accept / reject / ignore remembered, a wall of an odd thickness listed as "wall?", the part to review beside each total
      lintels one over every opening of the walls: length with its bearings, depth by the length, corrected in the list, run again
      wallpick  one click on either face of a wall: centre line, thickness, length, its doorway; Shift+click the walls joined to it
+     concrete  a wall drawn through columns and RCC walls, solid, hatched or as an outline, is cut at them; a wall filled in its own way is not
      price   the report and the legend price a wall by what its rate is per (its cft), as the bill does
      detail  a detail at another scale beside the plan: the walls, block masonry, beams and slab agents leave it out, and say so
      gap     a short break in the perimeter beam: no bay lost; a wider one is said
@@ -351,7 +352,7 @@ PARTS.beams = async browser => {
   await B.close();
 };
 /* a one-page PDF of lines (points, y down from the top) */
-const PDF1 = (name, W, Ht, lines) => { const st = "0.7 w\n" + lines.map(l => `${l[0]} ${Ht - l[1]} m ${l[2]} ${Ht - l[3]} l S`).join("\n"), o = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${Ht}] /Resources << >> /Contents 4 0 R >>`, `<< /Length ${st.length} >>\nstream\n${st}\nendstream`];
+const PDF1 = (name, W, Ht, lines, more) => { const st = (more || "") + "0.7 w\n" + lines.map(l => `${l[0]} ${Ht - l[1]} m ${l[2]} ${Ht - l[3]} l S`).join("\n"), o = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${Ht}] /Resources << >> /Contents 4 0 R >>`, `<< /Length ${st.length} >>\nstream\n${st}\nendstream`];
   let b = "%PDF-1.4\n"; const at = o.map((x, i) => { const p = b.length; b += `${i + 1} 0 obj\n${x}\nendobj\n`; return p; }), x0 = b.length; b += `xref\n0 5\n0000000000 65535 f \n${at.map(p => String(p).padStart(10, "0") + " 00000 n \n").join("")}trailer << /Size 5 /Root 1 0 R >>\nstartxref\n${x0}\n%%EOF`; return {name, mimeType: "application/pdf", buffer: Buffer.from(b, "latin1")}; };
 /* a 40 × 30 ft plan (outside size, 10 pt = 1 ft) with a wall across at mid-length; o: {out, cross (ft thick), gap: the bottom wall open 8 ft in each room, side: the whole right side open} */
 const PLAN = o => { const T1 = o.out, h = o.cross / 2, L = [], s = (x0, y0, x1, y1) => L.push([200 + x0 * 10, 150 + y0 * 10, 200 + x1 * 10, 150 + y1 * 10]), W = o.side ? 40 : 40 - T1;
@@ -442,6 +443,33 @@ PARTS.lintels = async browser => {
   await A.close();
 };
 /* wall pick, with the mouse on the drawing: a 40 × 30 ft plan with 8" walls and a 4 ft doorway in the bottom one, a 7" wall 8 ft long */
+/* a 60 x 30 ft plan of 8" walls (10 pt = 1 ft), three cross walls: at 15 ft through three solid columns 1 x 2 ft (6 ft), at 30 ft through a solid RCC wall
+   6 ft long, at 45 ft through an empty outline 1.5 x 2 ft; three columns 1.25 ft square in slanted hatch in the top wall. The bottom wall has a light fill of its own */
+const CONC = (on, stop) => { const L = [], T1 = 0.67, h = T1 / 2, X = x => 200 + x * 10, Y = y => 150 + y * 10, s = (x0, y0, x1, y1) => L.push([X(x0), Y(y0), X(x1), Y(y1)]), box = (x0, y0, x1, y1) => { s(x0, y0, x1, y0); s(x1, y0, x1, y1); s(x1, y1, x0, y1); s(x0, y1, x0, y0); };
+  box(0, 0, 60, 30); let a = T1; [15, 30, 45, 60 - T1 + h].forEach(x => { if (stop && x > 30) { s(a, T1, x - h, T1); s(x - h, 30 - T1, a, 30 - T1); [[a, x < 50], [x - h, x < 50]].forEach(([v], i) => { if ((i ? x : a - h) === 45) { s(v, T1, v, 14); s(v, 16, v, 30 - T1); } else s(v, T1, v, 30 - T1); }); } else box(a, T1, x - h, 30 - T1); a = x + h; });   // (stop: the wall at 45 ft has its faces stop at the column)
+  let f = `0.85 g ${X(0)} ${800 - Y(30)} 600 ${T1 * 10} re f 0 g\n`; const solid = (x0, y0, w, d) => { f += `${X(x0)} ${800 - Y(y0 + d)} ${w * 10} ${d * 10} re f\n`; };
+  if (on) { [5, 13, 21].forEach(y => solid(14.5, y, 1, 2)); solid(30 - h, 12, T1, 6); box(44.25, 14, 45.75, 16);
+    [7, 22, 37].forEach(x => { box(x, -0.29, x + 1.25, 0.96); [0.3, 0.6, 0.9].forEach(d => s(x, -0.29 + d, x + d, -0.29)); [0.35, 0.65].forEach(d => s(x + d, 0.96, x + 1.25, -0.29 + d + 0.0)); }); }
+  return PDF1("plan.pdf", 1000, 800, L, f); };
+PARTS.concrete = async browser => {
+  const run = async (on, stop) => { const A = await open(browser, "Concrete " + on, CONC(on, stop)), {page, T} = A; await T(AH); await T(() => { H.clean(); zdTakeoff.refresh(); });
+    const r = await T(() => { const Z = zdTakeoff, P = Z.P.proj, k = P.scales[Z.S.key].ptPerFt, r = Z.blockMasonryAgent({floor: 12, slab: 7.5, tags: {}, page: true}), near = (v, w) => Math.abs(v - w) < 0.4, by = {top: 0, bottom: 0, c15: 0, c30: 0, c45: 0};
+      P.items.filter(i => i.kind === "shape").forEach(i => { for (let n = 1; n < i.pts.length; n++) { const p = i.pts[n - 1], q = i.pts[n], x0 = (p[0] - 200) / k, y0 = (p[1] - 150) / k, x1 = (q[0] - 200) / k, y1 = (q[1] - 150) / k, L = Math.hypot(x1 - x0, y1 - y0); if (near(y0, 0.33) && near(y1, 0.33)) by.top += L; else if (near(y0, 29.67) && near(y1, 29.67)) by.bottom += L; else [15, 30, 45].forEach(c => { if (near(x0, c) && near(x1, c)) by["c" + c] += L; }); } });
+      Object.keys(by).forEach(n => { by[n] = +by[n].toFixed(2); }); return {err: r.error, by, ops: P.items.filter(i => i.kind === "open").length, missed: (P.missed || []).map(m => [m.why, m.ft])}; });
+    if (process.env.TK_SHOTS) await page.screenshot({path: path.join(process.env.TK_SHOTS, "concrete-" + on + ".png")});
+    r.pick = await T(() => { H.wipe(); const Z = zdTakeoff, S = Z.S; Z.refresh(); const k = Z.P.proj.scales[S.key].ptPerFt, q = Z.wpAt([(200 + (15 - 0.335) * 10) * S.view.s + S.view.tx, (150 + 10 * 10) * S.view.s + S.view.ty]); return q && q.parts.map(p => +(Math.hypot(p.pts[1][0] - p.pts[0][0], p.pts[1][1] - p.pts[0][1]) / k).toFixed(2)); });
+    await page.context().close(); return r; };
+  const [a, b, c] = await Promise.all([run(false), run(true), run(true, true)]), d = n => a.by[n] - b.by[n];
+  ok(!a.err && !b.err && near(d("c15"), 6, 0.1), `three solid columns 2 ft long in one wall: 6.00 ft cut (${JSON.stringify(a.by)} → ${JSON.stringify(b.by)})`);
+  ok(near(d("c30"), 6, 0.1), `a solid RCC wall 6 ft long as wide as the wall itself: 6.00 ft cut (${d("c30").toFixed(2)})`);
+  ok(near(d("c45"), 2, 0.1), `an empty outline wider than the wall: 2.00 ft cut (${d("c45").toFixed(2)})`);
+  ok(near(d("top"), 3.75, 0.1), `three hatched columns 1.25 ft square: 3.75 ft cut (${d("top").toFixed(2)})`);
+  ok(near(d("bottom"), 0, 0.05) && b.by.bottom > 59, `the wall with a fill of its own stays whole (${b.by.bottom} ft)`);
+  ok(a.ops === 0 && b.ops === 0, `no column is taken for an opening (${a.ops}, ${b.ops})`);
+  ok(!c.err && near(c.by.c45, b.by.c45, 0.1) && c.ops === 0, `the same wall with its faces stopping at the column: the same length, no opening there (${c.by.c45} ft, ${c.ops})`);
+  ok(b.missed.length === 0 && c.missed.length === 0, `nor is a column or the RCC wall listed as a missed wall (${JSON.stringify([b.missed, c.missed])})`);
+  ok(a.pick && a.pick.length === 1 && b.pick && b.pick.length === 4 && near(a.pick[0] - b.pick.reduce((x, y) => x + y, 0), 6, 0.1), `Wall pick: one click takes the wall in its four pieces between the three columns (${JSON.stringify(a.pick)} → ${JSON.stringify(b.pick)})`);
+};
 PARTS.wallpick = async browser => {
   const A = await open(browser, "Wall pick", PLAN({out: 0.67, cross: 0.67, doors: [[6, 10]], odd: true})), {page, T, wait} = A; await T(AH);
   await T(() => { H.clean(); zdTakeoff.S.undo.length = 0; zdTakeoff.refresh(); });
