@@ -111,10 +111,10 @@ const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 0.005 : t);
   await T(() => { zdTakeoff.P.proj.items = []; zdTakeoff.refresh(); });
   run = T(() => zdTakeoff.agentCmd("full takeoff"));
   await page.waitForFunction(() => document.getElementById("dlgBack").classList.contains("on") && /Full takeoff agent/.test(document.querySelector(".dlg").textContent), null, {timeout: 5000});
-  await page.uncheck("#ftW"); await page.uncheck("#ftD"); await page.click("#dlgOk");
-  await page.waitForFunction(() => /Where — full takeoff/.test((document.querySelector(".dlg") || {}).textContent || ""), null, {timeout: 5000});
-  ok(true, "⚡ Full takeoff (this page) → asks where next");
-  await page.click("#dlgOk"); await wait(150); await click(box[0]); await click(box[1]); await run; await wait(400);
+  ok(await T(() => { const o = [...document.querySelectorAll("#ftScope option")].map(x => x.value).join(); return o === "area,page,pdf,all" && document.getElementById("ftScope").value === "page"; }), "its own Where list: an area of this page, this whole page, every page, every PDF");
+  await page.uncheck("#ftW"); await page.uncheck("#ftD"); await page.selectOption("#ftScope", "area"); await page.click("#dlgOk"); await wait(200);
+  ok(!(await dlg()) && await T(() => zdTakeoff.S.tool === "area"), "Run → the box tool at once, nothing asked again");
+  await click(box[0]); await click(box[1]); await run; await wait(400);
   R = await rooms(); ok(R.length === 1 && /BED/.test(R[0]), "full takeoff in the box: only the bed room " + JSON.stringify(R));
 
   console.log("Find similar asks for the area too");
