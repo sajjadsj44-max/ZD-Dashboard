@@ -76,6 +76,7 @@ First-floor check (Recon block work, 4" / 8"×8"×12" / 8"×8"×16"): runs found
 | … and a person has checked, locked, moved, resized or re-numbered some of it | those stay exactly as they are, nothing is drawn on top of them, and the agent says how many it kept |
 | The same marks counted again, also on a page split by floors | each mark once; a mark missing from a count that is checked or locked goes into a count of its own |
 | "Count D1 and D2" | only the marks named, each with its number; a mark that is not on the page is reported as 0 |
+| The same doors by type, by mark and by their swings | in the bill once: what another count of the page has is not counted again, with a button to count them this way instead. A swing is the door of the nearest tag within 7 ft. Check takeoff names doors already counted twice |
 | "Every room except bath" | the rooms named are left out and listed; words that name no room ("except the blue ones") → nothing is measured, it asks |
 | Undo the last AI measurement, or Ctrl+Z | the whole request goes in one step (all its rooms, all its steps); what the run had replaced comes back; checked or corrected work stays |
 | A language model wants to accept, reject or delete checked work, or undo a person's change | a button or a question for the person; nothing changes until they click |
@@ -92,6 +93,8 @@ First-floor check (Recon block work, 4" / 8"×8"×12" / 8"×8"×16"): runs found
 | Lines on the beam layer that are no beam the agent can measure | listed with a button that zooms to each one |
 | "6" THK SLAB", "150 THK.", `7 1/2"` | read as a slab's thickness (3" to 36"); a beam size, a level, a bar spacing or a note on another trade is not one |
 | Openings already in the slab's condition | deducted once in the net area, checked or not; the ones still to check are listed; one drawn in another condition is copied only when a person has confirmed it |
+| A break of up to 3 ft in the slab's edge beam | closed in a straight line and said, when it gives back 40 Sft or more; a wider one is not closed, and the area left out is said |
+| A detail drawn at another scale on the same page | left out by the walls, block masonry, beams and slab agents, and named; the measuring tools use its own scale |
 | The page's scale does not agree with its own dimensions | the agent stops and says so; nothing is measured at a doubtful scale |
 
 ## Whole-floor trace (wall layers) and Find similar
@@ -101,3 +104,10 @@ First-floor check (Recon block work, 4" / 8"×8"×12" / 8"×8"×16"): runs found
 | The plan stands at an angle on the page (scanned 1° off, a turned building) | traced along its own walls and turned back: the same areas and doors as standing square |
 | The app parts two rooms itself, where the drawing has no wall | both are "to check", never "corrected by a person"; they join the verified total when a person has checked them |
 | Find similar on a symbol of another shape, turned, or close to the next one | every one is found and counted once; the count does not depend on the zoom |
+
+## Report, legend and large pages
+
+| Case | What happens |
+|---|---|
+| A wall in ft billed by its volume or wall area, with a rate | its lines in the report are in the unit the rate is per (cft, Sft), so quantity × rate = amount, the same as the bill |
+| A page with more than 600,000 lines | the number of lines not read is said when the page opens, by the agents and in Check takeoff |
