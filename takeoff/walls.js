@@ -152,7 +152,8 @@ export function wallPens(segs, k, std){
    thicknesses never try (a wall drawn 6 1/2" or 10" thick). G: [{u, n, L: [{o, t0, t1}]}], the lines by direction -> [{t ft, a, b, why: "width"}], centre lines */
 export function loosePairs(G, k, lo = 0.25, hi = 0.95, least = 1.5){
   const out = [];
-  const whole = L => { const M = []; L.slice().sort((p, q) => p.t0 - q.t0).forEach(l => { const m = M.find(z => Math.abs(z.o - l.o) < 0.03 * k && l.t0 - z.t1 < 0.15 * k); if (m) m.t1 = Math.max(m.t1, l.t1); else M.push({o: l.o, t0: l.t0, t1: l.t1}); }); return M; };   // a face drawn in pieces is one line
+  const whole = L => { const M = [], B = new Map(), w = 0.03 * k; L.slice().sort((p, q) => p.t0 - q.t0).forEach(l => { const b = Math.floor(l.o / w); let m = -1; for (let i = b - 1; i <= b + 1; i++) for (const z of B.get(i) || []) if ((m < 0 || z < m) && Math.abs(M[z].o - l.o) < w && l.t0 - M[z].t1 < 0.15 * k) m = z;   // (by offset: a scan has thousands of lines to a direction)
+    if (m >= 0) M[m].t1 = Math.max(M[m].t1, l.t1); else { if (!B.has(b)) B.set(b, []); B.get(b).push(M.length); M.push({o: l.o, t0: l.t0, t1: l.t1}); } }); return M; };   // a face drawn in pieces is one line
   G.forEach(g => { const L = whole(g.L).sort((p, q) => p.o - q.o), at = (o, t) => [g.u[0] * t + g.n[0] * o, g.u[1] * t + g.n[1] * o];
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const d = L[j].o - L[i].o; if (d > hi * k) break; if (d < lo * k) continue;
       const t0 = Math.max(L[i].t0, L[j].t0), t1 = Math.min(L[i].t1, L[j].t1); if (t1 - t0 < least * k) continue; const o = (L[i].o + L[j].o) / 2; out.push({t: d / k, a: at(o, t0), b: at(o, t1), why: "width"}); } });
@@ -267,3 +268,52 @@ export function masonryOf(said, drawn){
 }
 /* the look of a box: the pen of its fill ("s…") or of its hatch ("h…"), "" when it is empty. lines: those in it, P: its corners */
 export function lookOf(lines, P, k){ const f = lines.find(s => s[4] & 4); if (f) return "s" + f[6]; const h = hatchPen(lines, P, k); return h == null ? "" : "h" + h; }
+/* the wall thicknesses of a scan. Its lines are known to a pixel, an inch or so on the plan, so one thickness is spread over many quarter-inch bins and none of
+   them stands out: the bins within `half` of each other are added up, and a thickness is a place well above the ordinary (furniture gives every spacing alike).
+   H: Map quarter inches -> ft of pairs -> [thickness, quarter inches (the middle of the peak), strongest first] */
+export function scanPeaks(H, half = 3){
+  const lo = 14, hi = 96, h = b => H.get(b) || 0, tot = [...H.values()].reduce((a, v) => a + v, 0), W = []; for (let b = lo; b <= hi; b++) { let s = 0; for (let i = -half; i <= half; i++) s += h(b + i); W.push(s); }
+  const base = W.slice().sort((a, b) => a - b)[W.length >> 1], out = [], gone = new Set();
+  for (;;) { let m = -1; W.forEach((v, i) => { if (!gone.has(i) && (m < 0 || v > W[m])) m = i; }); if (m < 0 || W[m] < Math.max(1.6 * base, 0.04 * tot, 6)) return out;
+    let c = 0; for (let i = -half; i <= half; i++) c += (m + lo + i) * h(m + lo + i); out.push({b: c / W[m], len: W[m]}); for (let i = -2 * half; i <= 2 * half; i++) gone.add(m + i); }
+}
+/* on a scan nothing tells a wall's lines from a cupboard's (no layers, no pens): the pieces that are most likely furniture. A piece under 10 ft standing along
+   a longer wall, within 2.5 ft of it, and not joined to a wall at both ends; and one under 3 ft joined to nothing -> Set of indexes. runs: [{a, b, t}] */
+export function looseOnScan(runs, k){
+  const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), U = runs.map(r => { const l = D(r.a, r.b) || 1; return [(r.b[0] - r.a[0]) / l, (r.b[1] - r.a[1]) / l, l / k]; }), out = new Set(), C = 12 * k, grid = new Map();
+  runs.forEach((r, i) => { for (let x = Math.floor((Math.min(r.a[0], r.b[0]) - 3 * k) / C); x <= Math.floor((Math.max(r.a[0], r.b[0]) + 3 * k) / C); x++) for (let y = Math.floor((Math.min(r.a[1], r.b[1]) - 3 * k) / C); y <= Math.floor((Math.max(r.a[1], r.b[1]) + 3 * k) / C); y++) { const g = x + "," + y; let L = grid.get(g); if (!L) grid.set(g, L = []); L.push(i); } });
+  const at = p => grid.get(Math.floor(p[0] / C) + "," + Math.floor(p[1] / C)) || [], sin = (i, j) => Math.abs(U[i][0] * U[j][1] - U[i][1] * U[j][0]);
+  const seg = (p, a, b) => { const x = b[0] - a[0], y = b[1] - a[1], l = x * x + y * y, t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * x + (p[1] - a[1]) * y) / l)) : 0; return Math.hypot(p[0] - a[0] - t * x, p[1] - a[1] - t * y); };
+  runs.forEach((r, i) => { if (U[i][2] >= 10) return;
+    const joined = [r.a, r.b].filter(e => at(e).some(j => { if (j === i || U[j][2] < 1) return false; const q = runs[j], turn = sin(i, j) > 0.4; return (turn || Math.abs(q.t - r.t) < 0.05) && seg(e, q.a, q.b) <= ((turn ? (r.t + q.t) / 2 : 0) + 0.35) * k; })).length;
+    if (joined === 2) return; if (joined === 0 && U[i][2] < 3) { out.add(i); return; }
+    const m = [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2]; if ([r.a, m, r.b].some(p => at(p).some(j => { if (j === i || U[j][2] <= 1.3 * U[i][2] || sin(i, j) >= 0.05) return false; const q = runs[j], u = U[j], off = Math.abs((m[1] - q.a[1]) * u[0] - (m[0] - q.a[0]) * u[1]) / k; if (off < 0.35 || off > 2.5) return false;
+      const s = [r.a, r.b].map(z => ((z[0] - q.a[0]) * u[0] + (z[1] - q.a[1]) * u[1]) / k).sort((x, y) => x - y); return Math.min(s[1], u[2]) - Math.max(s[0], 0) >= 0.5 * U[i][2]; }))) out.add(i); });
+  return out;
+}
+/* a pergola (a trellis, a row of roof beams over a terrace): each member is two lines a few inches apart, as a thin wall is. Told by its pattern: a rail crossed right
+   through, 0.4 ft or more on both sides, by five or more members standing square to it at one spacing of 1 to 5 ft, or by four at any spacing up to 5 ft that all run through the same three rails (a lattice); walls end against a wall and rooms are wider.
+   Then every member that crosses two of those, or a rail so found, and a rail near the members' ends (four crossed, 0.1 ft past it: into a wall they only run up to its face). A rail comes in pieces, one from member to member: they are put together first
+   -> Set of indexes. runs: [{a, b, t}] */
+export function pergolas(all, k){
+  const N = all.length, up = all.map((_, i) => i), top = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, D = all.map(r => { const x = r.b[0] - r.a[0], y = r.b[1] - r.a[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; });
+  const C = 2 * k, grid = new Map(); all.forEach((r, i) => [r.a, r.b].forEach(p => { const g = Math.floor(p[0] / C) + "," + Math.floor(p[1] / C); let L = grid.get(g); if (!L) grid.set(g, L = []); L.push([i, p]); }));
+  all.forEach((r, i) => [r.a, r.b].forEach(p => { const X = Math.floor(p[0] / C), Y = Math.floor(p[1] / C); for (let x = X - 1; x <= X + 1; x++) for (let y = Y - 1; y <= Y + 1; y++) (grid.get(x + "," + y) || []).forEach(([j, q]) => { if (j <= i || Math.abs(all[j].t - r.t) > 0.05 || Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.9 * k || Math.abs(D[i][0] * D[j][1] - D[i][1] * D[j][0]) > 0.03) return;
+    const m = [(all[j].a[0] + all[j].b[0]) / 2, (all[j].a[1] + all[j].b[1]) / 2]; if (Math.abs((m[0] - p[0]) * D[i][1] - (m[1] - p[1]) * D[i][0]) < 0.15 * k) up[top(j)] = top(i); }); }));
+  const by = new Map(); for (let i = 0; i < N; i++) { const h = top(i); if (!by.has(h)) by.set(h, []); by.get(h).push(i); }
+  const of = [...by.values()], runs = of.map(L => { const r = all[L[0]], u = D[L[0]]; let lo = Infinity, hi = -Infinity; L.forEach(i => [all[i].a, all[i].b].forEach(p => { const s = (p[0] - r.a[0]) * u[0] + (p[1] - r.a[1]) * u[1]; lo = Math.min(lo, s); hi = Math.max(hi, s); })); return {t: r.t, a: [r.a[0] + u[0] * lo, r.a[1] + u[1] * lo], b: [r.a[0] + u[0] * hi, r.a[1] + u[1] * hi]}; });
+  const U = runs.map(r => { const x = r.b[0] - r.a[0], y = r.b[1] - r.a[1], l = Math.hypot(x, y) || 1; return [x / l, y / l, l / k]; }), out = new Set(), X = runs.map(() => []), near = runs.map(() => []);
+  const over = 0.4, least = 0.1, box = runs.map(r => [Math.min(r.a[0], r.b[0]), Math.min(r.a[1], r.b[1]), Math.max(r.a[0], r.b[0]), Math.max(r.a[1], r.b[1])]);
+  runs.forEach((r, i) => { const u = U[i], B = box[i]; for (let j = i + 1; j < runs.length; j++) { const C = box[j]; if (C[0] > B[2] || C[2] < B[0] || C[1] > B[3] || C[3] < B[1]) continue; const v = U[j]; if (Math.abs(u[0] * v[0] + u[1] * v[1]) > 0.1) continue;
+    const q = runs[j], s = ((q.a[0] - r.a[0]) * u[0] + (q.a[1] - r.a[1]) * u[1]) / k, t = ((r.a[0] - q.a[0]) * v[0] + (r.a[1] - q.a[1]) * v[1]) / k; const d = Math.min(s, u[2] - s, t, v[2] - t); if (d < least) continue; near[i].push(j); near[j].push(i); if (d >= over) { X[i].push([s, j]); X[j].push([t, i]); } } });
+  const rows = L => {   // the members in a row at one spacing: [[s, index]] along the rail -> the indexes, or none
+    const P = L.slice().sort((a, b) => a[0] - b[0]), M = []; P.forEach(p => { const m = M[M.length - 1]; if (m && p[0] - m.s < 0.5) m.of.push(p[1]); else M.push({s: p[0], of: [p[1]]}); }); let best = [];
+    for (let i = 0; i + 1 < M.length; i++) { const d = M[i + 1].s - M[i].s; if (d < 1 || d > 5) continue; const row = [M[i], M[i + 1]]; for (let j = i + 2; j < M.length; j++) { const g = M[j].s - row[row.length - 1].s, n = Math.round(g / d); if (n > 2) break; if (n >= 1 && Math.abs(g - n * d) <= 0.15 * d) row.push(M[j]); } if (row.length > best.length) best = row; }
+    if (best.length >= 5) return best.flatMap(m => m.of);
+    for (let i = 0; i + 3 < M.length; i++) { const W = M.slice(i, i + 4); if (W.some((m, j) => j && (m.s - W[j - 1].s < 1 || m.s - W[j - 1].s > 5))) continue;
+      const c = W.map(m => new Map(m.of.flatMap(j => X[j].map(q => [q[1], q[0]])))), at = [...c[0]].filter(([r]) => c.every(m => m.has(r))).map(q => q[1]).sort((a, b) => a - b); if (at.filter((v, j) => !j || v - at[j - 1] > 0.5).length >= 3) return W.flatMap(m => m.of); }
+    return []; };
+  const rail = new Set(); X.forEach((L, i) => { if (L.length < 4) return; const R = rows(L); if (R.length) { rail.add(i); out.add(i); R.forEach(j => out.add(j)); } });
+  for (let more = out.size > 0; more;) { more = false; X.forEach((L, i) => { if (out.has(i)) return; if (L.some(([, j]) => rail.has(j)) || L.filter(([, j]) => out.has(j)).length >= 2 || near[i].filter(j => out.has(j) && !rail.has(j)).length >= 4) { out.add(i); more = true; } }); }
+  return new Set([...out].flatMap(i => of[i]));
+}

@@ -12,7 +12,8 @@
      · a hatch-filled 9" wall drawn solid black — its outline
      · room names, a beam mark and dimension figures (letters, the digit 1 standing alone): no lines left from them
      · a splayed wall face at 30° and a door swing (a quarter circle): a straight line and curve pieces
-   Then the same plan with the room names given as text boxes (as OCR finds them): their ink wiped, a wall line through one kept. */
+   Then the same plan with the room names given as text boxes (as OCR finds them): their ink wiped, a wall line through one kept.
+   Last a plan with a wing at 24°, read in one piece and in overlapping tiles joined again. */
 const fs = require("fs"), path = require("path"), {pathToFileURL} = require("url");
 let fails = 0, passes = 0;
 const ok = (c, m) => { if (c) passes++; else fails++; console.log((c ? "  ✓ " : "  ✗ ") + m); return !!c; };
@@ -131,6 +132,31 @@ const {sheet, text} = require("./takeoff_scan_fixture.js");
   console.log("blank paper");
   const blank = new Uint8Array(400 * 300).fill(245), rb = M.readLines(blank, 400, 300, {dpi: 200});
   ok(rb.segs.length === 0 && !rb.err, "a blank page gives no lines");
+
+  console.log("a wing at an angle, and a big sheet read in tiles");
+  {   // 1:100: a plan 60 ft × 40 ft of 9" walls square to the sheet, and a wing of six 9" walls at 24° (five of them 25 ft long, one across)
+    const W3 = 2600, H3 = 1500, D3 = sheet(W3, H3, 0, 7), T9 = 9 * inch, wall = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]), u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], n = [-u[1] * T9, u[0] * T9], c = [p, q, [q[0] + n[0], q[1] + n[1]], [p[0] + n[0], p[1] + n[1]]]; for (let i = 0; i < 4; i++) D3.line(c[i], c[(i + 1) % 4], fw); return {p, q, u, n, l}; };
+    const sq = []; for (let i = 0; i < 6; i++) sq.push(wall([120, 150 + i * 8 * ft], [120 + 45 * ft, 150 + i * 8 * ft])); sq.push(wall([60, 100], [60, 100 + 50 * ft]));
+    const A = 24 * Math.PI / 180, u = [Math.cos(A), Math.sin(A)], n = [-u[1], u[0]], at = (s, o) => [1500 + s * ft * u[0] + o * ft * n[0], 180 + s * ft * u[1] + o * ft * n[1]], wg = []; for (let i = 0; i < 5; i++) wg.push(wall(at(0, i * 7), at(25, i * 7))); wg.push(wall(at(28, 0), at(28, 28)));
+    const g3 = D3.done(), whole = M.readLines(g3.slice(), W3, H3, {dpi: DPI});
+    // a face read: one line along it, its angle within 0.3°, its place within 1 px, and the length of it that is covered
+    const face = (S3, w, off) => { const a = [w.p[0] + (off ? w.n[0] : 0), w.p[1] + (off ? w.n[1] : 0)]; let len = 0, best = 0; S3.forEach(s => { const l = Math.hypot(s[2] - s[0], s[3] - s[1]); if (l < 20 || (s[4] & 1) || Math.abs(((s[2] - s[0]) * w.u[1] - (s[3] - s[1]) * w.u[0]) / l) > 0.006) return; const mo = Math.abs(((s[0] + s[2]) / 2 - a[0]) * -w.u[1] + ((s[1] + s[3]) / 2 - a[1]) * w.u[0]); if (mo > 1.2) return;
+      const t = [[s[0], s[1]], [s[2], s[3]]].map(z => (z[0] - a[0]) * w.u[0] + (z[1] - a[1]) * w.u[1]).sort((x, y) => x - y), c = Math.min(t[1], w.l) - Math.max(t[0], 0); if (c > 0) { len += c; best = Math.max(best, c); } }); return {all: len / w.l, best: best / w.l}; };
+    const both = (S3, L3) => Math.min(...L3.flatMap(w => [face(S3, w, 0).all, face(S3, w, 1).all])), one = (S3, L3) => Math.min(...L3.flatMap(w => [face(S3, w, 0).best, face(S3, w, 1).best]));
+    ok(whole.wings && whole.wings.length === 1 && Math.abs(Math.abs(whole.wings[0]) - 24) < 0.3, `the wing's angle is found: ${(whole.wings || []).join(", ")}° (drawn at 24°)`);
+    ok(both(whole.segs, wg) > 0.9, `both faces of every wall of the wing are read (the least ${Math.round(100 * both(whole.segs, wg))} %)`);
+    ok(both(whole.segs, sq) > 0.95, `and those of the walls square to the sheet (${Math.round(100 * both(whole.segs, sq))} %)`);
+    const none = M.readLines(sheet(900, 700, 0, 5).done(), 900, 700, {dpi: DPI}); ok(!(none.wings || []).length, "an empty sheet has no wing");
+    const lap = Math.round(0.6 * DPI), TS = M.tilesOf(W3, H3, 1.1e6, lap); let sum = 0; TS.forEach(t => { sum += (t.core[2] - t.core[0]) * (t.core[3] - t.core[1]); });
+    ok(TS.length >= 4 && sum === W3 * H3 && TS.every(t => t.x0 >= 0 && t.y0 >= 0 && t.x0 + t.w <= W3 && t.y0 + t.h <= H3 && t.w * t.h <= 1.3e6), `${TS.length} tiles: every pixel is one tile's own, none runs off the sheet`);
+    ok(M.tilesOf(900, 700, 28e6, lap).length === 1, "a sheet small enough is one piece");
+    const R3 = TS.map(t => { const c = new Uint8Array(t.w * t.h); for (let y = 0; y < t.h; y++) c.set(g3.subarray((t.y0 + y) * W3 + t.x0, (t.y0 + y) * W3 + t.x0 + t.w), y * t.w); const q = M.readLines(c, t.w, t.h, {dpi: DPI, skew: 0}); return {core: t.core, segs: q.segs.map(s => [s[0] + t.x0, s[1] + t.y0, s[2] + t.x0, s[3] + t.y0, s[4], s[5]])}; });
+    const J = M.stitch(R3, W3, H3);
+    ok(both(J, sq) > 0.95 && both(J, wg) > 0.9, `read in tiles the same faces are there (${Math.round(100 * both(J, sq))} %, the wing ${Math.round(100 * both(J, wg))} %)`);
+    ok(one(J, sq) > 0.95, `a face crossing the seams is one line again (the longest piece ${Math.round(100 * one(J, sq))} % of the shortest-read face)`);
+    ok(J.length <= 1.25 * whole.segs.length && both(J, sq) <= 1.02, `nothing is read twice in the overlap (${J.length} lines, ${whole.segs.length} in one piece)`);
+    const so = M.skewOf([{skew: 0.4, n: 900}, {skew: 0.42, n: 700}, {skew: -1.9, n: 40}, {skew: 0, n: 0}, {skew: 0.38, n: 800}]); ok(so.skew === 0.4 && so.again.join() === "2", `one skew for the sheet (${so.skew}°); the tile that read another is read again, an empty one is not (${so.again.join()})`);
+  }
 
   console.log(`\n${passes} passed, ${fails} failed`);
   process.exit(fails ? 1 : 0);

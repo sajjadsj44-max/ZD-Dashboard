@@ -69,7 +69,7 @@ const colsOf = (d, f) => { const p = path.join(BASE, d.dir, "ref.tsv"); return f
 const RUN = {
   counts: async (A, d, kind) => kind === "scan" ? readScan(A) : {},
   walls: async (A, d, kind) => { const F = Object.assign({floor: 12, slab: 12 * (12 - d.wall.height)}, d.wall);
-    const r = await answer(A, () => zdTakeoff.blockMasonryDialog(), new Function(`const s = (i, v) => { const e = document.getElementById(i); if (e) e.value = v; }; s("bmF", "${F.floor}"); s("bmS", "${+F.slab.toFixed(3)}"); s("bmBD", "0");`), kind === "scan" ? 420 : 240); return r; },
+    const r = await answer(A, () => zdTakeoff.blockMasonryDialog(), new Function(`const s = (i, v) => { const e = document.getElementById(i); if (e) e.value = v; }; s("bmF", "${F.floor}"); s("bmS", "${+F.slab.toFixed(3)}"); s("bmBD", "0"); const m = document.getElementById("bmMat"); if (m && !m.value) m.value = "${d.wall.mat || "block"}";`), kind === "scan" ? 420 : 240); return r; },
   beams: async (A, d, kind) => { if (kind === "scan") { const e = await readScan(A); if (e) return e; } return A.T(async () => { const r = await zdTakeoff.beamsAgent({page: true}); return r && r.error ? {err: r.error} : {}; }); },
   slabs: async (A, d, kind) => { if (kind === "scan") { const e = await readScan(A); if (e) return e; } return A.T(async () => { const r = await zdTakeoff.slabsAgent({page: true}); return r && r.error ? {err: r.error} : {gaps: r.gaps, skipped: r.skipped}; }); },
   rooms: async (A, d, kind, M, floors, ANS) => {

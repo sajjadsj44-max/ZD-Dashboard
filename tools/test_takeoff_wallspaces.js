@@ -100,5 +100,20 @@ let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) fails++; console.log((
     ok(b.mat === "both" && b.of(0.75) === "brick" && b.of(0.33) === "block" && b.of(0.33, "h3") === "block", "two named, told apart by the thickness written");
     ok(c.mat === "brick" && c.why === "drawn" && e.mat === "block" && e.why === "drawn" && d.why === "", "nothing said: walls drawn 9\" and 4 1/2\" suggest brick, 4\" and 8\" block; a mixture is asked");
     const h = said(["BRICK WALL", "BLOCK WALL"]); h[0].look = "h4"; h[1].look = "s2"; const q = M.masonryOf(h, []), h2 = said(["BRICK WALL", "BLOCK WALL"]); h2[0].look = "h4"; h2[1].look = ""; const q2 = M.masonryOf(h2, []); ok(q2.of(0.67, "") === "block" && q2.of(0.67, "h4") === "brick" && q.mat === "both" && q.of(0.67, "h4") === "brick" && q.of(0.67, "s2") === "block" && M.masonryOf(said(["BRICK WALL", "BLOCK WALL"]), []).why === "", "two named without a thickness: by the swatch beside each; with no swatch either it is asked"); }
+  console.log("walls on a scan");
+  { const H = new Map(); for (let b = 14; b <= 96; b++) H.set(b, 10); [[16, 120], [15, 70], [17, 60], [32, 200], [33, 150], [31, 90]].forEach(([b, v]) => H.set(b, v)); const P = M.scanPeaks(H).map(q => (q.b / 4).toFixed(1));
+    ok(P.length === 2 && Math.abs(P[0] - 8) < 0.15 && Math.abs(P[1] - 4) < 0.15, "two thicknesses, each spread over an inch: " + P.join('" and ') + '" (8" and 4")');
+    const F = new Map(); for (let b = 14; b <= 96; b++) F.set(b, 10 + b % 3); ok(M.scanPeaks(F).length === 0, "furniture gives every spacing alike: no thickness stands out");
+    const r = (x0, y0, x1, y1) => ({a: [x0 * k, y0 * k], b: [x1 * k, y1 * k]}), L = [r(0, 0, 40, 0), r(0, 0, 0, 20), r(40, 0, 40, 20), r(10, 1.5, 16, 1.5), r(20, 1.5, 32, 1.5), r(20, 10, 22, 10), r(25, 10, 29, 10), r(10, 0, 10, 8), r(16, 0, 16, 8)].map(q => Object.assign(q, {t: 0.67}));
+    ok([...M.looseOnScan(L, k)].sort((a, b) => a - b).join() === "5", "a 2 ft piece joined to nothing is furniture; a 12 ft wall, a 4 ft pier standing free and walls joined at both ends are not (" + [...M.looseOnScan(L, k)].join() + ")");
+    const S = [r(0, 0, 40, 0), r(10, 1.5, 16, 1.5), r(20, 8, 26, 8), r(0, 20, 5, 20)].map(q => Object.assign(q, {t: 0.67})); ok([...M.looseOnScan(S, k)].join() === "1", "a counter's front 1.5 ft from a wall is furniture; the same length 8 ft away is a wall (" + [...M.looseOnScan(S, k)].join() + ")"); }
+  console.log("a pergola beside the building");
+  { const r = (x0, y0, x1, y1, t) => ({a: [x0 * k, y0 * k], b: [x1 * k, y1 * k], t: t || 0.33}), wall = r(0, 6.33, 40, 6.33, 0.67), rungs = Array.from({length: 12}, (_, i) => r(3 + 2 * i, -0.8, 3 + 2 * i, 6)), rail = y => Array.from({length: 11}, (_, i) => r(3.17 + 2 * i, y, 4.83 + 2 * i, y)).concat([r(1.5, y, 2.83, y), r(25.17, y, 26.5, y)]);
+    const L = [wall, r(10, 6.33, 10, 30), r(20, 6.33, 20, 30)].concat(rungs, rail(0), rail(5)), P = M.pergolas(L, k);
+    ok(P.size === L.length - 3 && ![0, 1, 2].some(i => P.has(i)), `twelve slats and two rails in pieces are the pergola; the wall they run up to and the walls behind it are not (${P.size} of ${L.length - 3})`);
+    const wc = [r(0, 0, 21, 0, 0.67)].concat(Array.from({length: 7}, (_, i) => r(3 * i + 1.5, 0.33, 3 * i + 1.5, 5.3))); ok(M.pergolas(wc, k).size === 0, "a row of WC cubicles at 3 ft against a wall is walls");
+    const hall = [r(0, 0, 100, 0, 0.67)].concat(Array.from({length: 7}, (_, i) => r(12 * i + 5, -14, 12 * i + 5, 14))); ok(M.pergolas(hall, k).size === 0, "rooms at 12 ft on both sides of a long wall are walls");
+    const odd = [r(0, 0, 40, 0)].concat([2, 4.5, 6, 9.8, 11, 15.2].map(x => r(x, -3, x, 3))); ok(M.pergolas(odd, k).size === 0, "crossings at uneven spacing are walls");
+    const pairs = [2, 3.6, 8.3, 9.9].map(x => r(x, -2, x, 14, 0.67)).concat([0, 3.9, 8.5].map(y => r(0, y, 12, y))); ok(M.pergolas(pairs, k).size === 7 && M.pergolas(pairs.slice(0, 6), k).size === 0, "beams in pairs over three rails are a pergola, whatever their spacing; over two rails nothing is said"); }
   console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall ${n} passed`); process.exit(fails ? 1 : 0);
 })();
