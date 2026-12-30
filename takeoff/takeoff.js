@@ -4225,32 +4225,32 @@ function renderBill(){
     <button class="btn sm" data-bact="mat" title="Cement, sand, crush, bricks and blocks for the whole takeoff, priced from the Cost Control rate library">Materials</button><button class="btn sm" data-bact="open" title="Door and window marks with their sizes">Opening schedule</button><button class="btn sm" data-bact="rev" title="Old revision against new: quantity and cost variance">Revision compare</button></div>`;
   if (S.billGrp === "fcols") {   // one line per item, a column per floor (× N of a typical floor already in) and the total
     const F = billFloorCols(); if (!F.rows.length) { el.innerHTML = bar + '<div class="empty">Nothing measured yet — the bill lists every item with its quantity on each floor here.</div>'; return; }
-    let n = 0; const nC = F.cols.length;
+    let n = 0; const nC = F.cols.length, us = unrevShare();
     const head = `<tr><th>Item</th>${F.cols.map(c => `<th class="n fh" title="${esc(c.adj ? "Some items' formula is not a plain sum (a ceil, a fixed number …): the bill works it on the whole quantity, which differs from its floors added — the difference is here, so every total is the bill's" : c.name + (c.rep ? " — typical floor, every quantity " + c.rep : ""))}">${esc(c.name)}${c.rep ? `<div class="ds">${esc(c.rep)}</div>` : ""}</th>`).join("")}<th class="n">Total</th><th>Unit</th><th class="n">Rate</th><th class="n">Amount PKR</th></tr>`;
     const body = F.rows.map(r => { const l = r.l, amt = r.tot * r.rate;
       return `<tr class="${l.kind === "cond" ? "ch2" : "it"}" data-fcrow="${esc(r.k)}"><td>${l.kind === "asm" ? "↳ " : `${++n}. <span class="sw" style="background:${l.c.color}"></span>`}${r.boq ? `<span class="boq">${esc(r.boq)}</span> ` : ""}${esc(r.name)}</td>`
-        + r.q.map((v, j) => `<td class="n">${v ? (F.cols[j].adj && v > 0 ? "+" : "") + fq(v, r.unit) : "—"}</td>`).join("") + `<td class="n ft">${fq(r.tot, r.unit)}</td><td>${esc(uL(r.unit))}</td><td class="n">${r.rate ? f2(uR(r.rate, r.unit)) : "—"}</td><td class="n">${r.rate ? f2(amt) : "—"}</td></tr>`; }).join("");
+        + r.q.map((v, j) => `<td class="n">${v ? (F.cols[j].adj && v > 0 ? "+" : "") + fq(v, r.unit) : "—"}</td>`).join("") + `<td class="n ft">${fq(r.tot, r.unit)}${unrevPart(us(l.c) * r.tot, v => fq(v, r.unit))}</td><td>${esc(uL(r.unit))}</td><td class="n">${r.rate ? f2(uR(r.rate, r.unit)) : "—"}</td><td class="n">${r.rate ? f2(amt) : "—"}</td></tr>`; }).join("");
     el.innerHTML = bar + `<div class="flcolw"><table class="sh flcols"><thead>${head}</thead><tbody>${body}<tr class="tot"><td>Grand total</td>${"<td></td>".repeat(nC + 3)}<td class="n">${f2(F.amt)}</td></tr></tbody></table></div><div class="small" style="padding:6px 8px">One line per item: each floor's own copy of a condition is added into its item. Typical floors are counted × N in their column. The totals are the bill's.${F.cols.some(c => c.adj) ? " Formula on the whole: an item whose formula is not a plain sum (a ceil, a fixed number) comes out different floor by floor — the difference to the bill's figure." : ""}</div>`;
     return;
   }
   const groups = S.billGrp === "floor" ? floorGroups() : S.billGrp === "file" ? P.proj.files.map(f => ({name: f.name.replace(/\.pdf$/i, ""), only: it => it.file === f.id}))   // Forma inventory: group by document
     : S.billGrp === "sheet" ? allPages().map(o => { const sh = (P.proj.sheets || {})[o.key] || {}; return {name: [sh.no, sh.title, o.f.name.replace(/\.pdf$/i, "") + " p." + o.i].filter(Boolean).join(" · "), only: it => it.file === o.f.id && it.page === o.i}; }) : [{name: "", only: null}];
-  let all = 0, any = false, h = ""; const AC = [0, 0, 0, 0];
+  let all = 0, any = false, h = "", allRv = 0; const AC = [0, 0, 0, 0];
   groups.forEach(g => {
     const L = billLines(g.only); if (!L.length) return; any = true;
-    let tot = 0, n = 0; const GC = [0, 0, 0, 0], RN = repNotes(g.only);   // (RN: the typical floors each line takes in)
+    let tot = 0, n = 0, rv = 0; const GC = [0, 0, 0, 0], us = unrevShare(g.only), RN = repNotes(g.only);   // (RN: the typical floors each line takes in)
     if (g.name) h += `<tr class="grp"><td colspan="${nc}">${esc(g.name)}${S.billGrp === "floor" && g.only ? esc((x => x ? " " + x : "")(flGrpRep(g.only))) : ""}</td></tr>`;
     L.forEach(l => {
-      const amt = l.qty * l.rate, cp = compOf(l), ca = cp ? [cp.mat, cp.lab, cp.eqp, cp.oth].map(v => v * l.qty) : null; tot += amt; if (ca) ca.forEach((v, i) => { GC[i] += v; });
+      const amt = l.qty * l.rate, cp = compOf(l), ca = cp ? [cp.mat, cp.lab, cp.eqp, cp.oth].map(v => v * l.qty) : null, un = us(l.c); tot += amt; rv += amt * un; if (ca) ca.forEach((v, i) => { GC[i] += v; });
       h += `<tr class="${l.kind === "cond" ? "ch2" : "it"}"><td>${l.kind === "asm" ? "↳ " : `${++n}. <span class="sw" style="background:${l.c.color}"></span>`}${l.boq ? `<span class="boq">${esc(l.boq)}</span> ` : ""}${esc(l.name)}${l.kind === "cond" ? ` <button class="rn" data-asm="${esc(l.c.id)}" title="Items this condition drives, and rates">&#9881; Assembly</button>` : ""}
         <div class="ds">${l.kind === "asm" ? (l.err ? '<span style="color:var(--red)">' + esc(l.err) + "</span>" : "= " + esc(asmLabel(l))) : l.bq ? "measured · " + esc(QT_NAMES[l.bq].toLowerCase()) + " = " + (l.bq === "vol" ? "L × H × T" : "L × H" + ((+l.c.faces || 1) > 1 ? " × " + l.c.faces + " faces" : "")) : "measured"}${l.kind === "cond" && RN.get(l.c.id) ? " · incl. typical " + esc(RN.get(l.c.id)) : ""} · ${rateNote(l)}${sp && l.rate > 0 && !cp ? " · typed rate — no split" : ""}</div>${sp && ca ? splitLn(ca) : ""}</td>
-        <td class="n">${fq(l.qty, l.unit)}<div class="ds">${esc(uL(l.unit))}</div></td><td class="n">${l.rate ? f2(uR(l.rate, l.unit)) : "—"}</td><td class="n">${l.rate ? f2(amt) : "—"}</td></tr>`;
+        <td class="n">${fq(l.qty, l.unit)}<div class="ds">${esc(uL(l.unit))}</div>${unrevPart(un * l.qty, v => fq(v, l.unit))}</td><td class="n">${l.rate ? f2(uR(l.rate, l.unit)) : "—"}</td><td class="n">${l.rate ? f2(amt) : "—"}</td></tr>`;
     });
-    all += tot; GC.forEach((v, i) => { AC[i] += v; });
-    h += `<tr class="tot"><td>Total${g.name ? " " + esc(g.name) : ""}${sp ? splitLn(GC) : ""}</td><td></td><td></td><td class="n">${f2(tot)}</td></tr>`;
+    all += tot; allRv += rv; GC.forEach((v, i) => { AC[i] += v; });
+    h += `<tr class="tot"><td>Total${g.name ? " " + esc(g.name) : ""}${sp ? splitLn(GC) : ""}</td><td></td><td></td><td class="n">${f2(tot)}${unrevPart(rv, f2)}</td></tr>`;
   });
   if (!any) { el.innerHTML = bar + '<div class="empty">The bill lists every condition with its quantity, plus the items each one drives (open a condition’s <b>Assembly</b> — e.g. floor tiles from the floor area, skirting from its perimeter less doors, PD). Rates are typed with their source and date, or linked to a Rate Analysis code.</div>'; return; }
-  if (groups.length > 1) h += `<tr class="tot"><td>Grand total${sp ? splitLn(AC) : ""}</td><td></td><td></td><td class="n">${f2(all)}</td></tr>`;
+  if (groups.length > 1) h += `<tr class="tot"><td>Grand total${sp ? splitLn(AC) : ""}</td><td></td><td></td><td class="n">${f2(all)}${unrevPart(allRv, f2)}</td></tr>`;
   el.innerHTML = bar + `<table class="sh bill${sp ? " split" : ""}"><thead><tr><th>Item${sp ? ' <span class="small" style="font-weight:400;text-transform:none">· M material, L labour, E equipment, OH&amp;P</span>' : ""}</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount PKR</th></tr></thead><tbody>` + h + "</tbody></table>";
 }
 /* the takeoff's materials: every condition's cement, sand, crush, bricks and blocks, totalled per library item and priced from it */
@@ -13569,11 +13569,15 @@ function missedSvg(){
 }
 function missedAt(sp){ if (S.hideMk || S.tool !== "select") return null; const p = toBase(sp[0], sp[1]), r = HIT_PX / S.view.s; let best = null; missedHere().forEach(m => { if (m.st) return; const d = distSeg(p, m.a, m.b); if (d <= Math.max(r, m.t * (curScale() || 0) / 2) && (!best || d < best.d)) best = {m, d}; }); return best && best.m; }
 /* the part of each condition's total not yet reviewed -> Map(cond id -> {n, net}); worked out once per change */
-function unreviewed(){
-  const key = P.proj.id + "|" + S.ver; if (unreviewed.key === key && S.ver) return unreviewed.map;
-  const M = new Map(); dedOnce(() => P.proj.items.forEach(it => { if (!needsReview(it)) return; const k = qScale(it); if (!k) return; const o = M.get(it.cond) || {n: 0, net: 0}; o.n++; rowsOf(it, k).forEach(r => { o.net += r.qty; }); M.set(it.cond, o); }));
-  unreviewed.key = key; return unreviewed.map = M;
+function unreviewed(only){   // only: a floor's, a file's or a page's measurements (the bill's groups)
+  const key = P.proj.id + "|" + S.ver; if (!only && unreviewed.key === key && S.ver) return unreviewed.map;
+  const M = new Map(); dedOnce(() => P.proj.items.forEach(it => { if ((only && !only(it)) || !needsReview(it)) return; const k = qScale(it); if (!k) return; const o = M.get(it.cond) || {n: 0, net: 0}; o.n++; rowsOf(it, k).forEach(r => { o.net += r.qty; }); M.set(it.cond, o); }));
+  if (only) return M; unreviewed.key = key; return unreviewed.map = M;
 }
+function unrevShare(only){   // -> c => how much of its total is not yet reviewed (0 … 1): the bill's lines and amounts take the same share, an item it drives too
+  const U = unreviewed(only), M = new Map(); return c => { const u = U.get(c.id); if (!u) return 0; if (!M.has(c.id)) { const net = condTotals(c, only).net; M.set(c.id, Math.abs(net) > 1e-9 ? Math.max(0, Math.min(1, u.net / net)) : 0); } return M.get(c.id); };
+}
+const unrevPart = (v, txt) => v > 0 ? `<div class="ds unrev" title="From measurements not yet reviewed — the total stays whole">${txt(v)} to review</div>` : "";
 const unrevHtml = (u, c) => u && u.n && Math.abs(u.net) > 1e-6 ? `<div class="ds unrev" title="${u.n} measurement${u.n > 1 ? "s" : ""} in this total not yet reviewed — the total stays whole">${fq(u.net, c.unit)} to review</div>` : "";
 function reviewQueue(f){   // f: {of: "" all | "missed" | a condition's id, here: this page only} -> the list, largest share first
   f = f || {}; const tot = {}, L = [], C = new Map(P.proj.conds.map(c => [c.id, c])), fi = new Map(P.proj.files.map((x, i) => [x.id, i]));
