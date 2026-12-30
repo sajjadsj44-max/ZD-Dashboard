@@ -113,6 +113,7 @@ let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) fails++; console.log((
     ok(P.size === L.length - 3 && ![0, 1, 2].some(i => P.has(i)), `twelve slats and two rails in pieces are the pergola; the wall they run up to and the walls behind it are not (${P.size} of ${L.length - 3})`);
     const wc = [r(0, 0, 21, 0, 0.67)].concat(Array.from({length: 7}, (_, i) => r(3 * i + 1.5, 0.33, 3 * i + 1.5, 5.3))); ok(M.pergolas(wc, k).size === 0, "a row of WC cubicles at 3 ft against a wall is walls");
     const hall = [r(0, 0, 100, 0, 0.67)].concat(Array.from({length: 7}, (_, i) => r(12 * i + 5, -14, 12 * i + 5, 14))); ok(M.pergolas(hall, k).size === 0, "rooms at 12 ft on both sides of a long wall are walls");
-    const odd = [r(0, 0, 40, 0)].concat([2, 4.5, 6, 9.8, 11, 15.2].map(x => r(x, -3, x, 3))); ok(M.pergolas(odd, k).size === 0, "crossings at uneven spacing are walls"); }
+    const odd = [r(0, 0, 40, 0)].concat([2, 4.5, 6, 9.8, 11, 15.2].map(x => r(x, -3, x, 3))); ok(M.pergolas(odd, k).size === 0, "crossings at uneven spacing are walls");
+    const pairs = [2, 3.6, 8.3, 9.9].map(x => r(x, -2, x, 14, 0.67)).concat([0, 3.9, 8.5].map(y => r(0, y, 12, y))); ok(M.pergolas(pairs, k).size === 7 && M.pergolas(pairs.slice(0, 6), k).size === 0, "beams in pairs over three rails are a pergola, whatever their spacing; over two rails nothing is said"); }
   console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall ${n} passed`); process.exit(fails ? 1 : 0);
 })();

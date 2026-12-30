@@ -292,7 +292,7 @@ export function looseOnScan(runs, k){
   return out;
 }
 /* a pergola (a trellis, a row of roof beams over a terrace): each member is two lines a few inches apart, as a thin wall is. Told by its pattern: a rail crossed right
-   through, 0.4 ft or more on both sides, by five or more members standing square to it at one spacing of 1 to 5 ft; walls end against a wall and rooms are wider.
+   through, 0.4 ft or more on both sides, by five or more members standing square to it at one spacing of 1 to 5 ft, or by four at any spacing up to 5 ft that all run through the same three rails (a lattice); walls end against a wall and rooms are wider.
    Then every member that crosses two of those, or a rail so found, and a rail near the members' ends (four crossed, 0.1 ft past it: into a wall they only run up to its face). A rail comes in pieces, one from member to member: they are put together first
    -> Set of indexes. runs: [{a, b, t}] */
 export function pergolas(all, k){
@@ -309,8 +309,11 @@ export function pergolas(all, k){
   const rows = L => {   // the members in a row at one spacing: [[s, index]] along the rail -> the indexes, or none
     const P = L.slice().sort((a, b) => a[0] - b[0]), M = []; P.forEach(p => { const m = M[M.length - 1]; if (m && p[0] - m.s < 0.5) m.of.push(p[1]); else M.push({s: p[0], of: [p[1]]}); }); let best = [];
     for (let i = 0; i + 1 < M.length; i++) { const d = M[i + 1].s - M[i].s; if (d < 1 || d > 5) continue; const row = [M[i], M[i + 1]]; for (let j = i + 2; j < M.length; j++) { const g = M[j].s - row[row.length - 1].s, n = Math.round(g / d); if (n > 2) break; if (n >= 1 && Math.abs(g - n * d) <= 0.15 * d) row.push(M[j]); } if (row.length > best.length) best = row; }
-    return best.length >= 5 ? best.flatMap(m => m.of) : []; };
-  const rail = new Set(); X.forEach((L, i) => { if (L.length < 5) return; const R = rows(L); if (R.length) { rail.add(i); out.add(i); R.forEach(j => out.add(j)); } });
+    if (best.length >= 5) return best.flatMap(m => m.of);
+    for (let i = 0; i + 3 < M.length; i++) { const W = M.slice(i, i + 4); if (W.some((m, j) => j && (m.s - W[j - 1].s < 1 || m.s - W[j - 1].s > 5))) continue;
+      const c = W.map(m => new Map(m.of.flatMap(j => X[j].map(q => [q[1], q[0]])))), at = [...c[0]].filter(([r]) => c.every(m => m.has(r))).map(q => q[1]).sort((a, b) => a - b); if (at.filter((v, j) => !j || v - at[j - 1] > 0.5).length >= 3) return W.flatMap(m => m.of); }
+    return []; };
+  const rail = new Set(); X.forEach((L, i) => { if (L.length < 4) return; const R = rows(L); if (R.length) { rail.add(i); out.add(i); R.forEach(j => out.add(j)); } });
   for (let more = out.size > 0; more;) { more = false; X.forEach((L, i) => { if (out.has(i)) return; if (L.some(([, j]) => rail.has(j)) || L.filter(([, j]) => out.has(j)).length >= 2 || near[i].filter(j => out.has(j) && !rail.has(j)).length >= 4) { out.add(i); more = true; } }); }
   return new Set([...out].flatMap(i => of[i]));
 }
