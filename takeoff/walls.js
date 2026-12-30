@@ -367,3 +367,27 @@ export function rccRuns(f, k, max = 3){
     const m = at(w); r[e] = m; r.L += w; if (e === "a") r.a = m; }));
   return R.map(r => ({a: r.a, b: r.b, t: r.t, L: r.L})).filter(r => r.L >= 0.05 * k);
 }
+/* a framing plan laid over a floor plan by the columns both show. A, B: [{x, y, a, b}] (ft; a ≤ b the column's sides) -> {dx, dy, n: columns that meet, of: the fewer of
+   the two, next: how many the best other position brings together, sized} — B = A + (dx, dy), or null when nothing lines up. Columns stand on a grid, so a plan moved
+   by one bay meets many of them too: sure only when the best position is well ahead of the next (planSure) */
+export function planShift(A, B, tol = 0.35){
+  if (A.length < 3 || B.length < 3) return null;
+  const run = sized => { const same = (p, q) => !sized || (Math.abs(p.a - q.a) <= 0.17 && Math.abs(p.b - q.b) <= 0.17), H = new Map(), key = (x, y) => Math.round(x / tol) + "," + Math.round(y / tol);
+    A.forEach(p => B.forEach(q => { if (same(p, q)) { const kk = key(q.x - p.x, q.y - p.y); H.set(kk, (H.get(kk) || 0) + 1); } }));
+    const cell = new Map(); B.forEach(q => { const kk = Math.floor(q.x) + "," + Math.floor(q.y); if (!cell.has(kk)) cell.set(kk, []); cell.get(kk).push(q); });
+    const meet = (dx, dy) => { const m = [], used = new Set(); A.forEach(p => { const x = p.x + dx, y = p.y + dy; let best = null, bd = tol; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) (cell.get((Math.floor(x) + i) + "," + (Math.floor(y) + j)) || []).forEach(q => { const d = Math.hypot(q.x - x, q.y - y); if (d <= bd && !used.has(q) && same(p, q)) { bd = d; best = q; } }); if (best) { used.add(best); m.push([best.x - p.x, best.y - p.y]); } }); return m; };
+    const med = L => { const s = L.slice().sort((a, b) => a - b); return s[s.length >> 1]; }, T = [...H.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([kk]) => { let [dx, dy] = kk.split(",").map(v => v * tol), m = meet(dx, dy); for (let i = 0; i < 2 && m.length; i++) { dx = med(m.map(v => v[0])); dy = med(m.map(v => v[1])); m = meet(dx, dy); } return {dx, dy, n: m.length}; }).sort((a, b) => b.n - a.n);
+    const t = T[0]; if (!t || t.n < 3) return null; const o = T.find(q => Math.hypot(q.dx - t.dx, q.dy - t.dy) > 1.5); return {dx: t.dx, dy: t.dy, n: t.n, of: Math.min(A.length, B.length), next: o ? o.n : 0, sized}; };
+  const s = run(true); return s && s.n >= 0.6 * s.of ? s : run(false) || s;
+}
+export const planSure = s => !!s && s.n >= 4 && s.n >= 0.6 * s.of && s.n - s.next >= Math.max(2, 0.1 * s.n);
+/* the lengths of the walls that stand under beams. walls: [{a, b, t}], beams: [{a, b, w, d}] (ft, one plan) -> [{i: wall, j: beam, from, to (ft along the wall), L}]: a beam running along the wall,
+   the wall's centre line within its width; where two cover one place, the deeper */
+export function beamsOnWalls(walls, beams, least = 0.5){
+  const out = [], un = r => { const L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]); return {L, u: [(r.b[0] - r.a[0]) / L, (r.b[1] - r.a[1]) / L]}; }, BU = beams.map(un);
+  walls.forEach((w, i) => { const {L, u} = un(w); if (!(L > 0)) return; const iv = []; beams.forEach((b, j) => { const v = BU[j]; if (!(v.L > 0) || Math.abs(u[0] * v.u[1] - u[1] * v.u[0]) > 0.05) return;
+      const at = p => [(p[0] - w.a[0]) * u[0] + (p[1] - w.a[1]) * u[1], (p[1] - w.a[1]) * u[0] - (p[0] - w.a[0]) * u[1]], p = at(b.a), q = at(b.b), f = Math.max(0, Math.min(p[0], q[0])), t = Math.min(L, Math.max(p[0], q[0])); if (t - f < 0.01) return;
+      const m = (f + t) / 2, o = p[1] + (q[1] - p[1]) * (m - p[0]) / ((q[0] - p[0]) || 1e-9); if (Math.abs(o) <= b.w / 2 + 0.02) iv.push({j, f, t, d: b.d}); });
+    iv.sort((x, y) => y.d - x.d || x.f - y.f); const took = []; iv.forEach(v => { let P = [[v.f, v.t]]; took.forEach(([f, t]) => { P = P.flatMap(([a, b]) => t <= a || f >= b ? [[a, b]] : [[a, f], [t, b]].filter(q => q[1] - q[0] > 1e-6)); }); P.forEach(([f, t]) => { took.push([f, t]); if (t - f >= least) out.push({i, j: v.j, from: f, to: t, L: t - f}); }); }); });
+  return out;
+}
