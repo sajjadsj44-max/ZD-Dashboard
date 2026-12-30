@@ -44,6 +44,9 @@
   Measurement + BOQ Summary + Parameters in Excel; tested by `tools/test_takeoff_boq.js`). The library is built from the
   study of the office BOQs (ARX / GVR / IVORY / EON wording for BOQ No. 1, Askari-11 for BOQ No. 2): words between `** **`
   are bold, `close: true` adds the closing sentence; never add a spec the drawings do not state, never a client-supply line.
+  And for `takeoff/request.js` (reads a typed request, English or Roman Urdu, into action, item, floor, what is in and
+  out, marks and sizes, and a typical floor's levels; a word with no place becomes one question. Unit-tested by
+  `tools/test_takeoff_request.js` with every request in `tools/takeoff_requests.json`: add a misread one there first).
 - `takeoff/dwg/_framework/` is the second DWG reader (ACadSharp compiled to WebAssembly, ~20 MB), built from
   `tools/takeoff-dwg/ZdDwg.cs` by `tools/takeoff-dwg/build.ps1` (.NET 10 SDK + `dotnet workload install wasm-tools`, git) on
   ACadSharp's own source (v3.8.35 + CSUtilities a6505ab, fetched by the script) with `tools/takeoff-dwg/acadsharp.patch` — a
