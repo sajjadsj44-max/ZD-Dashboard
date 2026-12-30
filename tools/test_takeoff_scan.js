@@ -7,6 +7,7 @@
      · a framing plan beside it: columns 18" × 18" filled solid on a 20 × 15 ft grid (2 bays × 1), 12" beams across drawn dashed
        (under the slab), 15" beams down drawn solid: 4 × 18.500 + 3 × 13.500 = 114.500 ft of centre line, face to face of the columns
        (the walls agent leaves the 15" beams alone: a 9" wall is two lines 9" apart)
+   Then a sheet of 30 million pixels, read in parts and joined: long 9" walls crossing the seams.
 
      python -m http.server 8765 --bind 127.0.0.1          # from the repo root
      TK_LIBS=/path/with/node_modules node tools/test_takeoff_scan.js     (pdfjs-dist) */
@@ -109,6 +110,27 @@ const near = (a, b, t) => a != null && Math.abs(a - b) <= t;
     return {w: Z.wallsAgent({t: 0.75, page: true, bridge: 6}).total_length_ft, inside: Math.max(...xs) <= vb.width + 1 && Math.max(...ys) <= vb.height + 1, tall: vb.width < vb.height}; });
   ok(rot.tall && rot.inside, "turned 90°, the lines read turn with the page (all on it)");
   ok(near(rot.w, 73, 0.4), `…and the walls agent still finds ${rot.w} ft`);
+
+  console.log("a big sheet, read in parts");
+  { const W2 = 7000, H2 = 4300, B = sheet(W2, H2, 0.3, 9), P2 = (x, y) => [300 + FT * x, 300 + FT * y], l2 = (x0, y0, x1, y1) => B.line(P2(x0, y0), P2(x1, y1), fw);   // 35" x 21.5": over the 28 million pixels read in one piece
+    l2(0, 0, 250, 0); l2(0, 150, 250, 150); l2(0, 0, 0, 150); l2(250, 0, 250, 150);   // a building 250 x 150 ft of 9" walls, cross walls every 50 ft: centre line 2 x (249.25 + 149.25) + 4 x 148.50 = 1,391.00 ft
+    for (let i = 0; i < 5; i++) { const x0 = i * 50 + (i ? 0.375 : 0.75), x1 = (i + 1) * 50 - (i < 4 ? 0.375 : 0.75); l2(x0, 0.75, x1, 0.75); l2(x0, 149.25, x1, 149.25); l2(x0, 0.75, x0, 149.25); l2(x1, 0.75, x1, 149.25); }
+    await page.setInputFiles("#fileIn", {name: "big.pdf", mimeType: "application/pdf", buffer: scanPdf(B.done(), W2, H2, DPI)});
+    await page.waitForFunction(() => { const Z = zdTakeoff, f = Z.P.proj.files.find(x => /big/.test(x.name)); return f && Z.S.key && Z.S.key.startsWith(f.id + ":") && Z.S.geo[Z.S.key]; }, null, {timeout: 60000}); await page.waitForTimeout(400);
+    const said = await page.evaluate(async pt => { const Z = zdTakeoff; Z.P.proj.scales[Z.S.key] = {ptPerFt: pt, how: "calibrated", text: "test", verified: true}; const L = [], t = Date.now(), r = await Z.vecPage(Z.S.key, {dpi: 200}, {sub: s => L.push(s)}); delete Z.S.geo[Z.S.key]; await Z.indexPage(); return {r, L, ms: Date.now() - t, dpi: Z.P.proj.vec[Z.S.key].dpi}; }, PT);
+    ok(!said.r.err && said.dpi === 200, `read at the full ${said.dpi} DPI, not brought down (${said.r.err || said.r.n + " lines, " + said.ms + " ms"})`);
+    ok(said.L.some(x => /part \d+ of [4-9] read/.test(x)) && said.L.some(x => /joining/.test(x)), "in parts, each told as it is read: “" + (said.L.find(x => /part \d/.test(x)) || "").replace(/^.*— /, "") + "”");
+    ok(near(said.r.skew, 0.3, 0.06), `one skew for the sheet: ${said.r.skew}° (fed at 0.3°)`);
+    await page.waitForFunction(() => zdTakeoff.S.geo[zdTakeoff.S.key] && zdTakeoff.S.geo[zdTakeoff.S.key].vec > 0, null, {timeout: 30000});
+    const wb = await page.evaluate(() => { const Z = zdTakeoff, g = Z.S.geo[Z.S.key], L = g.segs.map(s => Math.hypot(s[2] - s[0], s[3] - s[1])); return {w: Z.wallsAgent({t: 0.75, page: true, bridge: 6}), long: Math.max(...L), n: g.segs.length}; });
+    ok(!wb.w.error && near(wb.w.total_length_ft, 1391, 3), `9" walls across the seams: ${wb.w.error || wb.w.total_length_ft} ft (1,391.00)`);
+    ok(near(wb.long / PT, 250, 0.5), `the longest face is one line again: ${(wb.long / PT).toFixed(2)} ft (250.00), ${wb.n} lines in all`);
+    const stop = await page.evaluate(async () => { const Z = zdTakeoff, was = Z.P.proj.vec[Z.S.key], pr = {sub: s => { if (/part 1 of/.test(s)) pr.stop = true; }}, r = await Z.vecPage(Z.S.key, {dpi: 200}, pr); return {r, same: Z.P.proj.vec[Z.S.key] === was}; });
+    ok(stop.r === null && stop.same, "stopped half way, the lines read before are kept");
+    const ask1 = await page.evaluate(async () => { const Z = zdTakeoff, o = Z.P.proj.vec[Z.S.key], none = await Z.scanLinesFirst("walls agent"); o.dpi = 95; Z.__p = Z.scanLinesFirst("walls agent"); return {none, quiet: !document.querySelector("#dlgBack.on")}; });
+    await page.waitForSelector("#dlgBack.on", {timeout: 5000}); const t2 = await page.textContent("#dlgT"); await page.selectOption("#vlD", "0"); await page.click("#dlgOk");
+    const kept = await page.evaluate(async () => { const a = await zdTakeoff.__p, b2 = await zdTakeoff.scanLinesFirst("walls agent"); return {a, b2, on: !!document.querySelector("#dlgBack.on")}; });
+    ok(ask1.none === true && /again/.test(t2) && kept.a === true && kept.b2 === true && !kept.on, `lines read at 95 DPI by an earlier version: offered to be read again (“${t2}”), kept if you say so and not asked twice`); }
 
   await b.close(); console.log(fails ? fails + " failed" : "all passed"); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
