@@ -2,7 +2,7 @@
 /* Scores the app's agents on finished drawings: what they find by themselves on a copy without the answer, against the answer.
 
      TK_LIBS=<node_modules with pdfjs-dist, …> node tools/score/score.js <list.json> --label <name> [--root <a copy of the app>]
-        [--only id,id] [--floors 1,2] [--kinds dwg,pdf,scan] [--jobs 1]
+        [--only id,id] [--floors 1,2] [--kinds dwg,pdf,scan] [--jobs 1] [--room-min 15]
 
    The list and the test copies (tools/score/prep.py) stay outside the repo: they are client drawings. Results go beside the list, in
    scores/<label>/<drawing>-<floor>-<kind>.json, and all of them in scores/<label>/summary.md. Nothing is measured on the live page: the
@@ -19,7 +19,7 @@
 const http = require("http"), fs = require("fs"), path = require("path"), G = require("./lib.js");
 const argv = process.argv.slice(2), opt = (n, d) => { const i = argv.indexOf("--" + n); return i < 0 ? d : argv[i + 1]; };
 const LIST = path.resolve(argv[0] || ""), BASE = path.dirname(LIST), ROOT = path.resolve(opt("root", path.join(__dirname, "../.."))), LABEL = opt("label", "run"), OUT = path.join(BASE, "scores", LABEL);
-const only = (opt("only", "") || "").split(",").filter(Boolean), fl = (opt("floors", "") || "").split(",").filter(Boolean), kinds = opt("kinds", "dwg,pdf,scan").split(","), JOBS = +opt("jobs", 1), LIBS = process.env.TK_LIBS || "";
+const only = (opt("only", "") || "").split(",").filter(Boolean), fl = (opt("floors", "") || "").split(",").filter(Boolean), kinds = opt("kinds", "dwg,pdf,scan").split(","), JOBS = +opt("jobs", 1), ROOM_MIN = +opt("room-min", 15), LIBS = process.env.TK_LIBS || "";
 const L = JSON.parse(fs.readFileSync(LIST, "utf8")), U = L.units === "ft" ? 1 : L.units === "mm" ? 304.8 : 12, r2 = v => v == null || !isFinite(v) ? null : Math.round(v * 100) / 100, pct = (a, b) => b > 0 ? r2(100 * a / b) : null;
 let pw; try { pw = require("playwright"); } catch (e) { pw = require("/opt/node22/lib/node_modules/playwright"); }
 const MIME = {".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json"};
@@ -81,9 +81,9 @@ const RUN = {
       return errs.length ? {err: errs.join("; ")} : {}; }
     const f = floors[0], at = ANS.filter(x => x.closed && inWin(f.win, mid(x.pts))).map(x => M.from(G.inside(x.pts))), t0 = Date.now(); let n = 0;
     await A.T(() => { const c = {id: "SCORE", name: "Rooms", type: "area", unit: "Sft", color: "#2a78d6", sw: 2, h: "", t: "", faces: 1, dedMin: 0}; zdTakeoff.P.proj.conds.push(c); zdTakeoff.S.cond = "SCORE"; });
-    for (const p of at) { if (Date.now() - t0 > 480000) break; n++;
+    for (const p of at) { if (Date.now() - t0 > ROOM_MIN * 60000) break; n++;
       await A.T(async p => { const Z = zdTakeoff; Z.S.cond = "SCORE"; try { await Promise.race([Z.autoAt(p), new Promise(r => setTimeout(r, 30000))]); } catch (e) {} Z.S.autoBusy = false; }, p); }
-    return n < at.length ? {err: "stopped after " + n + " of " + at.length + " rooms (8 min)"} : {}; }
+    return n < at.length ? {err: "stopped after " + n + " of " + at.length + " rooms (" + ROOM_MIN + " min)"} : {}; }
 };
 async function readScan(A){   // its lines (and words) read first, as the app offers
   await A.T(() => { window.__rd = false; zdTakeoff.blockMasonryDialog().then(() => { window.__rd = true; }, () => { window.__rd = true; }); }); const t0 = Date.now();
@@ -137,8 +137,8 @@ async function counts(A, d, f){   // the doors and windows by mark, three times 
 async function job(browser, url, d, kind, floors){
   const ANS = ansOf(d), maps = fs.existsSync(path.join(BASE, d.dir, "maps.json")) ? JSON.parse(fs.readFileSync(path.join(BASE, d.dir, "maps.json"))) : {}, t0 = Date.now(), res = [];
   const file = path.join(BASE, d.dir, kind === "dwg" ? "q.dwg" : floors[0].id + (kind === "scan" ? "-scan" : "") + ".pdf"); if (!fs.existsSync(file)) return floors.map(f => ({d, f, kind, r: {err: "no test copy: run tools/score/prep.py"}}));
-  let A; try { A = await open(browser, url, file); const M = await setup(A, d, floors[0], kind, maps[floors[0].id]), t1 = Date.now(), e = await RUN[d.element](A, d, kind, M, floors, ANS) || {}, C = await dump(A), log = await say(A), t2 = Date.now();
-    for (const f of floors) { const r = SCORE[d.element](d, f, ANS, C, M); if (e.err) r.err = e.err; if (e.gaps && e.gaps.length) r.gaps = e.gaps; r.said = log.slice(-700); r.sec = {open: Math.round((t1 - t0) / 1000), run: Math.round((t2 - t1) / 1000)}; r.ptPerFt = r2(M.ptPerFt); r.page_errors = A.errors.slice(0, 3); res.push({d, f, kind, r}); }
+  let A; try { A = await open(browser, url, file); const M = await setup(A, d, floors[0], kind, maps[floors[0].id]), t1 = Date.now(), e = await RUN[d.element](A, d, kind, M, floors, ANS) || {}, C = await dump(A), log = await say(A), had = await A.T(() => { const Z = zdTakeoff, S = Z.S, g = S.geo[S.key] || {segs: []}, sc = Z.P.proj.scales[S.key] || {}; return {lines: g.segs.length, scan_lines: g.vec ? g.segs.length - (g.vec0 || 0) : 0, words: (S.texts[S.key] || []).length, pt_per_ft: +(+sc.ptPerFt || 0).toFixed(4), scale_from: sc.how || ""}; }), t2 = Date.now();
+    for (const f of floors) { const r = SCORE[d.element](d, f, ANS, C, M); if (e.err) r.err = e.err; if (e.gaps && e.gaps.length) r.gaps = e.gaps; r.said = log.slice(-700); r.page = had; r.sec = {open: Math.round((t1 - t0) / 1000), run: Math.round((t2 - t1) / 1000)}; r.ptPerFt = r2(M.ptPerFt); r.page_errors = A.errors.slice(0, 3); res.push({d, f, kind, r}); }
     if (d.element === "counts") Object.assign(res[0].r, await counts(A, d, floors[0]));
     if (process.env.SHOT) { await A.page.screenshot({path: path.join(OUT, d.id + "-" + floors[0].id + "-" + kind + ".png")}); }
   } catch (x) { floors.filter(f => !res.some(q => q.f === f)).forEach(f => res.push({d, f, kind, r: {err: "scorer: " + String(x.message || x).split("\n")[0].slice(0, 300)}})); } finally { if (A) await A.close().catch(() => {}); }
