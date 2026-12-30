@@ -43,7 +43,7 @@ function norm(zb){
   h.msheets = h.msheets === "each" ? "each" : "one";   // the measurement: one sheet of blocks, or a sheet for each item (Askari-11)
   h.close = h.close == null ? "" : String(h.close);   // the closing sentence put after new standard items ("" = the library's)
   zb.rows.forEach(r => { r.t = r.t || "item"; r.id = r.id || A.uid("B"); if (r.t === "item") { r.links = Array.isArray(r.links) ? r.links : []; r.meas = Array.isArray(r.meas) ? r.meas : []; r.steel = Array.isArray(r.steel) ? r.steel : []; if (r.fw == null) r.fw = true; } });
-  zb.floors.forEach(f => { f.n = String(f.n == null ? "" : f.n); f.as = f.as == null || f.as === "" ? (f.n || h.nofl) : String(f.as); f.x = +f.x > 0 ? +f.x : 1; });
+  zb.floors.forEach(f => { if (!(f.rep > 1)) delete f.rep; f.n = String(f.n == null ? "" : f.n); f.as = f.as == null || f.as === "" ? (f.n || h.nofl) : String(f.as); f.x = +f.x > 0 ? +f.x : 1; });
   return zb;
 }
 const ZB = () => A.P.proj.zb;
@@ -62,7 +62,9 @@ function undo(redo){ const from = redo ? UI.redo : UI.undo, to = redo ? UI.undo 
   to.push(JSON.stringify(ZB())); A.P.proj.zb = norm(JSON.parse(from.pop())); A.save(); syncFloors(); render(); }
 
 /* ------------------------------------------------------------------ floors: the takeoff's floors (and those typed on rows), in order,
-   each with the name it has in the BOQ and how many floors it stands for (a typical floor: × N — read from "1st to 8th" when first met) */
+   each with the name it has in the BOQ and how many floors it stands for (a typical floor: × N — its folder's Repeats in the takeoff
+   (f.rep), else read from "1st to 8th" when first met). The takeoff's own quantities already hold a folder's × N, so a floor that has
+   it is measured here for one floor and counted × N once: 96 Sft on a folder × 8 is 96 × 8 = 768, as on the sheet and the bill */
 function typN(name){
   const s = String(name || ""), m = s.match(/(\d+)\s*(?:st|nd|rd|th)?\s*(?:floor)?\s*(?:to|-|–|—|till|upto|up to)\s*(\d+)\s*(?:st|nd|rd|th)?/i);
   if (m) { const a = +m[1], b = +m[2]; if (b > a && b - a < 200) return b - a + 1; }
@@ -73,8 +75,14 @@ function takeoffFloors(){   // the floor names the takeoff's measurements are in
   const P = A.P.proj, L = P.items.map(it => { const f = String(A.locOf(it).floor || "").trim(); return {n: f, b: "", f}; });
   return A.floorSort(L).filter(n => n !== "");
 }
-function syncFloors(){   // every floor met (takeoff or typed) has its entry: new ones at the end, × N from the name (flagged in Check)
-  const zb = ZB(), have = new Map(zb.floors.map(f => [low(f.n), f])), add = n => { const k = low(n); if (have.has(k)) return; const f = {n, as: n || zb.head.nofl, x: typN(n), auto: typN(n) > 1}; zb.floors.push(f); have.set(k, f); };
+function folderReps(){   // {floor name: N} of the takeoff's typical floor folders that hold measurements (the largest, when pages differ)
+  const m = new Map(); A.P.proj.items.forEach(it => { const n = A.repOf(it); if (n > 1) { const k = low(A.locOf(it).floor); m.set(k, Math.max(n, m.get(k) || 1)); } }); return m;
+}
+function syncFloors(){   // every floor met (takeoff or typed) has its entry: new ones at the end, × N from its folder, else from the name (flagged in Check)
+  const zb = ZB(), have = new Map(zb.floors.map(f => [low(f.n), f])), REP = folderReps();
+  const add = n => { const k = low(n); if (have.has(k)) return; const r = REP.get(k) || 1, f = {n, as: n || zb.head.nofl, x: r > 1 ? r : typN(n), auto: !(r > 1) && typN(n) > 1}; if (r > 1) f.rep = r; zb.floors.push(f); have.set(k, f); };
+  zb.floors.forEach(f => { const r = REP.get(low(f.n)) || 1;   // the folder's Repeats changed since: followed; a × typed here by hand is left (calc counts the takeoff's lines by the folder)
+    if (r > 1 && (f.auto || f.rep || f.x === r)) { f.x = r; f.rep = r; f.auto = false; } else if (!(r > 1) && f.rep) { delete f.rep; f.x = typN(f.n); f.auto = f.x > 1; } });
   takeoffFloors().forEach(add);
   zb.rows.forEach(r => { if (r.t === "item") r.meas.forEach(m => add(String(m.fl || "").trim())); });
   if (zb.rows.some(r => r.t === "item" && (r.links.length || r.meas.some(m => !String(m.fl || "").trim())))) add("");
@@ -85,18 +93,23 @@ const flOrder = () => new Map(ZB().floors.map((f, i) => [low(f.n), i]));
 /* ------------------------------------------------------------------ quantities: every item's measurement lines by floor */
 function calc(){
   const zb = ZB(), memo = {loc: new Map(), ml: new Map(), bill: new Map()}, out = new Map(), ord = flOrder(), P = A.P.proj;
+  const reps = new Map(), repOf = it => { let v = reps.get(it.id); if (v == null) { v = A.repOf(it); reps.set(it.id, v); } return v; };
   const flOf = it => { let v = memo.loc.get(it.id); if (v == null) { v = String(A.locOf(it).floor || "").trim(); memo.loc.set(it.id, v); } return v; };
   const used = new Set();
+  /* a line's m: how many floors its quantity stands for (its folder's × N; 0: as the floor's own ×). All the lines of a floor the same:
+     that is the floor's ×. A floor holding both (typed rows on a floor set to × 1 here, its folder × 8): × 1, each line with its own */
+  const evenOut = (f, x) => { const M = new Set(f.lines.map(l => l.m || x)); if (M.size <= 1) { f.x = M.size ? [...M][0] : x; return; }
+    f.x = 1; f.lines = f.lines.map(l => { const n = l.m || x; if (!(n > 1)) return l; const o = Object.assign({}, l, {q: l.q * n, d: l.d + " × " + n + " floors"}); if (l.steel) { o.L = l.L * n; o.d = l.d; } else if (!l.qOnly && !l.asm) o.nos = (l.nos != null ? l.nos : 1) * n; return o; }); };
   const group = (row, lines) => {
     const g = new Map(); lines.forEach(l => { const k = low(l.fl); if (!g.has(k)) g.set(k, {fl: l.fl, lines: []}); g.get(k).lines.push(l); });
     const fls = [...g.values()].sort((a, b) => (ord.has(low(a.fl)) ? ord.get(low(a.fl)) : 1e9) - (ord.has(low(b.fl)) ? ord.get(low(b.fl)) : 1e9));
-    fls.forEach(f => { const e = flEntry(f.fl); f.as = e.as; f.x = e.x; f.sum = f.lines.reduce((a, l) => a + (l.zero ? 0 : l.q), 0); f.tot = f.sum * f.x; });
-    return {row, fls, lines, tot: fls.reduce((a, f) => a + f.tot, 0), issues: []};
+    fls.forEach(f => { const e = flEntry(f.fl); f.as = e.as; evenOut(f, e.x); f.one = f.x > 1 && !(e.x > 1); f.sum = f.lines.reduce((a, l) => a + (l.zero ? 0 : l.q), 0); f.tot = f.sum * f.x; });
+    return {row, fls, lines: fls.flatMap(f => f.lines), tot: fls.reduce((a, f) => a + f.tot, 0), issues: []};
   };
   const items = zb.rows.filter(r => r.t === "item");
   items.filter(r => !r.steel.length).forEach(row => {
     const L = [], iss = [];
-    row.links.forEach(lk => { const x = linkLines(lk, flOf, memo); used.add(lk.cond); x.lines.forEach(l => L.push(l)); if (x.issue) iss.push(x.issue);
+    row.links.forEach(lk => { const x = linkLines(lk, flOf, memo, repOf); used.add(lk.cond); x.lines.forEach(l => L.push(l)); if (x.issue) iss.push(x.issue);
       if (x.unit && row.unit && A.normU(x.unit) !== A.normU(row.unit) && !(isTon(row.unit) && /^kg$/i.test(x.unit))) iss.push(x.name + " is in " + x.unit + ", the item in " + row.unit); });
     row.meas.forEach(m => L.push(typedLine(m)));
     const g = group(row, L); g.issues = iss; out.set(row.id, g);
@@ -104,22 +117,22 @@ function calc(){
   items.filter(r => r.steel.length).forEach(row => {   // reinforcement: the concrete items it is in × kg / cft (after them: they are worked out first)
     const L = [];
     row.steel.forEach(s => { const src = out.get(s.src), f = +s.f || 0; if (!src || !src.row) return;
-      src.fls.forEach(fl => L.push({d: "Steel in item " + (fullNo(src.row) || short(src.row.desc, 30)) + " @ " + f + " kg / cft", fl: fl.fl, L: fl.sum, W: f, H: isTon(row.unit) ? 0.001 : null, sign: 1, q: fl.sum * f * (isTon(row.unit) ? 0.001 : 1), steel: s.src, note: isTon(row.unit) ? "kg ÷ 1000 = ton" : "" })); });
+      src.fls.forEach(fl => L.push({d: "Steel in item " + (fullNo(src.row) || short(src.row.desc, 30)) + " @ " + f + " kg / cft", fl: fl.fl, m: fl.x, L: fl.sum, W: f, H: isTon(row.unit) ? 0.001 : null, sign: 1, q: fl.sum * f * (isTon(row.unit) ? 0.001 : 1), steel: s.src, note: isTon(row.unit) ? "kg ÷ 1000 = ton" : "" })); });
     row.meas.forEach(m => L.push(typedLine(m)));
     out.set(row.id, group(row, L));
   });
   const unused = P.conds.filter(c => !used.has(c.id) && P.items.some(i => i.cond === c.id));
-  return {items: out, unused, flOf};
+  return {items: out, unused, flOf, repOf};
 }
 const QT_UNIT = {len: "ft", area: "Sft", vol: "cft", sarea: "Sft", per: "ft", pd: "ft", n: "Nos"};
-function linkLines(lk, flOf, memo){
+function linkLines(lk, flOf, memo, repOf){   // quantities of one floor: a line's m is its folder's × N (0: none set)
   const c = A.cond(lk.cond); if (!c) return {lines: [], issue: "a linked condition was deleted", name: "?"};
   if (lk.asm) {
     const a = (c.asm || []).find(x => x.id === lk.asm); if (!a) return {lines: [], issue: c.name + ": its assembly line was deleted", name: c.name};
-    const keys = [...new Set(A.P.proj.items.filter(i => i.cond === c.id).map(flOf))], lines = [];
-    keys.forEach(k => { let B = memo.bill.get(k); if (!B) { B = A.billLines(it => flOf(it) === k); memo.bill.set(k, B); }
+    const keys = new Map(), lines = []; A.P.proj.items.filter(i => i.cond === c.id).forEach(i => { const k = flOf(i), n = repOf(i); keys.set(n + "|" + k, [k, n]); });
+    keys.forEach(([k, n], kn) => { let B = memo.bill.get(kn); if (!B) { B = A.billLines(it => flOf(it) === k && repOf(it) === n); memo.bill.set(kn, B); }
       const l = B.find(x => x.kind === "asm" && x.c.id === c.id && x.a.id === a.id); if (!l || l.err) return;
-      lines.push({d: c.name + " → " + a.name + (a.f ? " (" + a.f + (+a.w ? " + " + a.w + " % waste" : "") + ")" : ""), fl: k ? flName(k) : "", q: l.qty, sign: 1, src: c.name, asm: true}); });
+      lines.push({d: c.name + " → " + a.name + (a.f ? " (" + a.f + (+a.w ? " + " + a.w + " % waste" : "") + ")" : ""), fl: k ? flName(k) : "", q: l.qty / n, m: n > 1 ? n : 0, sign: 1, src: c.name, asm: true}); });
     return {lines, unit: a.unit, name: c.name + " → " + a.name};
   }
   const qt = lk.qt || "q", key = c.id + "|" + qt; let ML = memo.ml.get(key);
@@ -127,13 +140,13 @@ function linkLines(lk, flOf, memo){
   const unit = qt === "q" ? c.unit : QT_UNIT[qt] || c.unit, name = c.name + (qt !== "q" ? " · " + A.QT_NAMES[qt] : "");
   if (!ML.length && !A.P.proj.items.some(i => i.cond === c.id)) return {lines: [], unit, name};
   if (!ML.length) return {lines: [], unit, name, issue: c.name + " has no " + (A.QT_NAMES[qt] || "quantity").toLowerCase() + " (height / thickness not set)"};
-  const by = new Map(); ML.forEach(r => { const k = flOf(r.it); if (!by.has(k)) by.set(k, []); by.get(k).push(r); });
+  const by = new Map(); ML.forEach(r => { const k = flOf(r.it), n = repOf(r.it), kn = n + "|" + k; if (!by.has(kn)) by.set(kn, {k, n, rs: []}); by.get(kn).rs.push(r); });
   const lines = []; let issue = "";
-  by.forEach((rs, k) => {
-    const want = A.condQ(c, qt, it => flOf(it) === k), exp = want ? want.v : 0, got = rs.reduce((a, r) => a + r.qty, 0);
+  by.forEach(({k, n, rs}) => {
+    const want = A.condQ(c, qt, it => flOf(it) === k && repOf(it) === n), exp = want ? want.v / n : 0, m = n > 1 ? n : 0, got = rs.reduce((a, r) => a + r.qty, 0);
     if (Math.abs(got - exp) > Math.max(0.01, Math.abs(exp) * 1e-4)) {   // (rows that do not add up to the takeoff's own figure: the figure, as one row)
-      lines.push({d: name + " — as measured on " + (k || "the drawings") + " (" + rs.length + " measurements)", fl: k ? flName(k) : "", q: exp, sign: 1, src: c.name}); issue = issue || c.name + ": a floor's rows did not add up exactly — its total used"; return; }
-    rs.forEach(r => lines.push({d: (r.it.label || defName(r.it, c)) + (r.note ? " — " + r.note : ""), pg: A.pageName(r.it), fl: k ? flName(k) : "", sign: r.sign, nos: r.nos, L: r.A != null ? r.A : r.L, W: r.W, H: r.H, F: r.F, q: r.qty, zero: r.zero, src: c.name, area: r.A != null}));
+      lines.push({d: name + " — as measured on " + (k || "the drawings") + " (" + rs.length + " measurements)", fl: k ? flName(k) : "", q: exp, m, sign: 1, src: c.name}); issue = issue || c.name + ": a floor's rows did not add up exactly — its total used"; return; }
+    rs.forEach(r => lines.push({d: (r.it.label || defName(r.it, c)) + (r.note ? " — " + r.note : ""), pg: A.pageName(r.it), fl: k ? flName(k) : "", m, sign: r.sign, nos: r.nos, L: r.A != null ? r.A : r.L, W: r.W, H: r.H, F: r.F, q: r.qty, zero: r.zero, src: c.name, area: r.A != null}));
   });
   return {lines, unit, name, issue};
 }
@@ -170,7 +183,7 @@ function mainRows(C, forExport){
     if (!fw) { out.push({k: "item", r, g, qty: g ? g.tot : 0}); return; }
     out.push({k: "item", r, g, head: true}); let n = 0;
     fls.forEach(f => {
-      if (each && f.x > 1) realNames(f.as, f.x).forEach(nm => { n++; out.push({k: "floor", r, g, f, div: f.x, rn: roman(n), nm, txt: roman(n) + "- " + nm, qty: f.tot / f.x}); });
+      if (each && f.x > 1 && !f.one) realNames(f.as, f.x).forEach(nm => { n++; out.push({k: "floor", r, g, f, div: f.x, rn: roman(n), nm, txt: roman(n) + "- " + nm, qty: f.tot / f.x}); });
       else { n++; const nm = f.as + (f.x > 1 ? " (" + f.x + " floors)" : ""); out.push({k: "floor", r, g, f, div: 1, rn: roman(n), nm, txt: roman(n) + "- " + nm, qty: f.tot}); }
     });
   });
@@ -293,7 +306,7 @@ function renderPane(){
   const C = UI.C, g = C.items.get(r.id) || {fls: [], lines: [], issues: [], tot: 0}, rt = rateOfRow(r), P = A.P.proj;
   const links = r.links.map(lk => { const c = A.cond(lk.cond), a = c && lk.asm ? (c.asm || []).find(x => x.id === lk.asm) : null;
     const opts = c ? ["q"].concat(A.condQTypes(c)).map(qt => `<option value="${qt}"${(lk.qt || "q") === qt && !lk.asm ? " selected" : ""}>${qt === "q" ? "its quantity (" + E(A.uL(c.unit)) + ")" : E(A.QT_NAMES[qt]) + " (" + QT_UNIT[qt] + ")"}</option>`).concat((c.asm || []).map(x => `<option value="asm:${x.id}"${lk.asm === x.id ? " selected" : ""}>→ ${E(x.name)} (${E(x.unit)})</option>`)).join("") : "";
-    const q = c ? linkLines(lk, C.flOf, {loc: new Map(), ml: new Map(), bill: new Map()}).lines.reduce((s, l) => s + (l.zero ? 0 : l.q), 0) : 0;
+    const q = c ? linkLines(lk, C.flOf, {loc: new Map(), ml: new Map(), bill: new Map()}, C.repOf).lines.reduce((s, l) => s + (l.zero ? 0 : l.q * (l.m || 1)), 0) : 0;
     return `<tr data-l="${lk.id}"><td>${c ? E(c.name) : '<span class="zw">deleted condition</span>'}${a ? "" : ""}</td><td>${c ? `<select data-lq="${lk.id}">${opts}</select>` : ""}</td><td class="n">${c ? A.f2(q) : ""}</td><td><button class="btn sm dng" data-z="unlink" data-id="${lk.id}" title="Take this link off the item">&times;</button></td></tr>`; }).join("");
   const sug = suggestions(r), linked = new Set(r.links.map(l => l.cond)), condOpt = c => `<option value="${c.id}">${E(c.name)} — ${E(A.uL(c.unit))}${c.boq ? " · " + E(c.boq) : ""}</option>`;
   const flList = ZB().floors.map(f => `<option value="${E(f.n)}">`).join("");
@@ -440,7 +453,7 @@ async function floorsDialog(){
   syncFloors();
   const F = ZB().floors.map(f => Object.assign({}, f)), C = UI.C;
   const used = new Set(); C.items.forEach(g => g.fls.forEach(f => used.add(low(f.fl))));
-  const row = (f, i) => `<tr data-i="${i}"><td>${E(f.n || "(no floor given)")}</td><td><input type="text" data-k="as" value="${E(f.as)}" style="width:220px"></td><td><input type="number" min="1" step="1" data-k="x" value="${f.x}" style="width:60px"></td><td>${used.has(low(f.n)) ? "" : '<span class="zmut">not used</span>'}${f.auto ? ' <span class="zw" title="Read from the floor\'s name — confirm">× read from name</span>' : ""}</td><td><button type="button" class="btn sm" data-mv="-1" data-i="${i}">&#8593;</button><button type="button" class="btn sm" data-mv="1" data-i="${i}">&#8595;</button></td></tr>`;
+  const row = (f, i) => `<tr data-i="${i}"><td>${E(f.n || "(no floor given)")}</td><td><input type="text" data-k="as" value="${E(f.as)}" style="width:220px"></td><td><input type="number" min="1" step="1" data-k="x" value="${f.x}" style="width:60px"${f.rep > 1 ? " disabled" : ""}></td><td>${used.has(low(f.n)) ? "" : '<span class="zmut">not used</span>'}${f.auto ? ' <span class="zw" title="Read from the floor\'s name — confirm">× read from name</span>' : f.rep > 1 ? ' <span class="zmut" title="Repeats of the floor folder in the takeoff (Floors → Repeats) — change it there">× ' + f.rep + " set in the takeoff</span>" : ""}</td><td><button type="button" class="btn sm" data-mv="-1" data-i="${i}">&#8593;</button><button type="button" class="btn sm" data-mv="1" data-i="${i}">&#8595;</button></td></tr>`;
   const body = () => `<p class="small">The floors of the takeoff (floor folders, Move to floor, sheet info) and those typed on rows, in the order the BOQ lists them. <b>×</b>: how many floors a typical floor stands for — its measurement counted once, × N in the Measurement sheet and the Main BOQ.</p>
     <table class="zt"><thead><tr><th>Floor in the takeoff</th><th>Name in the BOQ</th><th>× floors</th><th></th><th></th></tr></thead><tbody id="zbFlB">${F.map(row).join("")}</tbody></table>`;
   const p = A.ask("Floors", body(), "Save", () => { document.querySelectorAll("#zbFlB tr").forEach(tr => { const f = F[+tr.dataset.i]; f.as = tr.querySelector('[data-k="as"]').value.trim() || f.n || ZB().head.nofl; f.x = Math.max(1, Math.round(+tr.querySelector('[data-k="x"]').value || 1)); }); return {F}; });
@@ -448,7 +461,7 @@ async function floorsDialog(){
     const i = +bt.dataset.i, j = i + +bt.dataset.mv; if (j < 0 || j >= F.length) return; const x = F[i]; F[i] = F[j]; F[j] = x; document.getElementById("zbFlB").innerHTML = F.map(row).join(""); wire(); });
   wire();
   const v = await p; if (!v || !UI) return;
-  edit(() => { ZB().floors = v.F.map(f => { const o = {n: f.n, as: f.as, x: f.x}; const old = ZB().floors.find(y => y.n === f.n); if (old && old.auto && old.x === f.x) o.auto = true; return o; }); });
+  edit(() => { ZB().floors = v.F.map(f => { const o = {n: f.n, as: f.as, x: f.x}; const old = ZB().floors.find(y => y.n === f.n); if (old && old.auto && old.x === f.x) o.auto = true; if (old && old.rep && old.x === f.x) o.rep = old.rep; return o; }); });
 }
 async function headDialog(){
   await libLoad(); if (!UI) return; const h = ZB().head;
@@ -901,7 +914,7 @@ async function exportXls(){
     // conditions measured but in no BOQ item: at the end, unnumbered, "Not in BOQ"
     if (C.unused.length) { const ws = sheetOf("Measurement"); if (!ws.getRow(4).getCell(1).value) msSetup(ws, 4);
       let row = Math.max(each ? 5 : cur, ws.rowCount + 2); const nt = ws.getRow(row); ws.mergeCells(row, 1, row, 14); nt.getCell(1).value = "NOT IN BOQ — measured in the takeoff but linked to no BOQ item"; mf(nt.getCell(1), {bold: true, color: {argb: RED}}); row++;
-      C.unused.forEach(c => { const x = linkLines({cond: c.id, qt: "q"}, C.flOf, {loc: new Map(), ml: new Map(), bill: new Map()}), t = x.lines.reduce((a, l) => a + (l.zero ? 0 : l.q), 0);
+      C.unused.forEach(c => { const x = linkLines({cond: c.id, qt: "q"}, C.flOf, {loc: new Map(), ml: new Map(), bill: new Map()}, C.repOf), t = x.lines.reduce((a, l) => a + (l.zero ? 0 : l.q * (l.m || 1)), 0);
         const rw = ws.getRow(row); rw.getCell(4).value = c.name + " (" + x.lines.length + " measurement" + (x.lines.length > 1 ? "s" : "") + ")"; rw.getCell(5).value = 1; rw.getCell(6).value = 1; rw.getCell(10).value = +t.toFixed(4);
         rw.getCell(11).value = {formula: KF(row), result: t}; rw.getCell(11).numFmt = qf(c.unit); rw.getCell(12).value = A.uL(c.unit); rw.getCell(13).value = c.name; rw.getCell(14).value = "Not in BOQ";
         for (let n = 1; n <= 14; n++) mf(rw.getCell(n), {italic: true}); row++; }); }
@@ -997,7 +1010,7 @@ async function exportXls(){
     PR("UNITS", "Units", "ft", "", "Rft, Sft, Cft; steel Kg / Ton; Nos");
     PR("DATE", "Prepared", today, "", "Sajjad QS PDF TAKEOFF Software");
     PG("Floors");
-    zb.floors.forEach((f, i) => PR("FL-" + (i + 1), (f.n || "(no floor given)") + (f.as !== f.n ? " → " + f.as : ""), f.x, f.x > 1 ? "floors" : "floor", f.auto && f.x > 1 ? "ASSUMPTION — × read from the floor's name, confirm" : f.x > 1 ? "typical floor, measured once" : "takeoff floor"));
+    zb.floors.forEach((f, i) => PR("FL-" + (i + 1), (f.n || "(no floor given)") + (f.as !== f.n ? " → " + f.as : ""), f.x, f.x > 1 ? "floors" : "floor", f.auto && f.x > 1 ? "ASSUMPTION — × read from the floor's name, confirm" : f.rep > 1 ? "typical floor, measured once — Repeats of its folder in the takeoff" : f.x > 1 ? "typical floor, measured once" : "takeoff floor"));
     const condsUsed = new Set(); zb.rows.forEach(r => (r.links || []).forEach(l => condsUsed.add(l.cond)));
     const CU = P.conds.filter(c => condsUsed.has(c.id));
     if (CU.length) { PG("Takeoff conditions used");

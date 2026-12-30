@@ -29,6 +29,16 @@ never committed. The rules are tested on hand-written drawings in `tools/test_ta
 
 4th & 5th floor, single rooms: −11 % → −7.7 % against the hand polygons; no change on the Mall-35 checks.
 
+## Deductions (every condition)
+
+| Rule | In the app |
+|---|---|
+| A cut-out takes off only what it covers of the area it is cut from; two that overlap come off once | the part inside the areas of its condition on its page, less what an earlier one took; the sheet's row says how much was left out and why. One wholly outside every area is an error before export |
+| Cut out of an area with Nos 2, it comes off twice | the cut-out takes the area's Nos |
+| An opening is no taller than its wall | the wall's height H at most (with a warning before export) |
+| An opening with no height takes nothing off | listed as an error before export, for every wall billed by face, volume or a height; never taken at the wall's full height |
+| A typical floor counts once, × its number of floors | from the takeoff's folder (× N) or from the BOQ's Floors dialog, never both |
+
 ## Ceiling / paint
 
 | By hand | Auto area |
