@@ -5,6 +5,10 @@
      agents  counting again on a page split by floors; "count all D1 and D2 doors"; walls typed twice; "every room except bath"; undoing a whole agent run
      again   walls, beams, slabs, block masonry and finishes run again: what a person checked, locked or corrected stays, with nothing drawn on top
      person  what a language model may not do by itself: check, delete checked work, change a condition in use, undo a person's change
+     slabs   slab area typed twice after a void is checked; a beam's note is no opening; thickness in feet, inches and fractions; a doubtful scale
+     beams   two depths of one width; the depth below the slab; tapering and curved beams, and what is not measured
+     blocks  block masonry with a wide opening in each room, inside 12" walls, with a 6" wall, and on a second floor of another height
+     symbols Find similar and My symbols on symbols closer together than they are long
      old     two made-up projects saved by the version of that day (tools/takeoff_old_projects.json): the same totals when opened now
    python -m http.server 8765 --bind 127.0.0.1        (from the repo root)
    TK_LIBS=<dir with pdfjs-dist/, exceljs/, pdf-lib/> node tools/test_takeoff_rightnumbers.js [part …]      (TK_URL for another port) */
@@ -237,8 +241,9 @@ const DT = (lay, x, y, h, s, rot) => ["0", "TEXT", "8", lay, "10", String(x), "2
 const DB = (lay, x0, y0, x1, y1) => [...DL(lay, x0, y0, x1, y0), ...DL(lay, x1, y0, x1, y1), ...DL(lay, x1, y1, x0, y1), ...DL(lay, x0, y1, x0, y0)];
 const DXF = (name, ents) => ({name, mimeType: "application/dxf", buffer: Buffer.from(["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9", "$INSUNITS", "70", "1", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES", ...ents, "0", "ENDSEC", "0", "EOF"].join("\n"), "utf8")});
 /* a 40 × 30 ft slab on 12" perimeter beams with a cross beam and a void in one bay: gross 1,200, void 18.5 × 13.5 ft = 249.75, net 950.25 Sft */
-const SLAB = extra => [...DB("S-Beam", 0, 0, 480, 360), ...DB("S-Beam", 12, 12, 468, 348), ...DL("S-Beam", 234, 12, 234, 348), ...DL("S-Beam", 246, 12, 246, 348), ...DL("S-Beam", 246, 174, 468, 174), ...DL("S-Beam", 246, 186, 468, 186),
-  ...DT("Text", 330, 260, 9, "VOID"), ...DT("Text", 120, -40, 12, "BEAMS FRAMING LAYOUT PLAN (FIRST FLOOR SLAB)"), ...(extra || DT("Text", 120, -70, 9, 'SLAB THICKNESS = 6"'))];
+const DA = (lay, x, y, r, a0, a1) => ["0", "ARC", "8", lay, "10", String(x), "20", String(y), "30", "0", "40", String(r), "50", String(a0), "51", String(a1)];
+const SLAB = (extra, note) => [...DB("S-Beam", 0, 0, 480, 360), ...DB("S-Beam", 12, 12, 468, 348), ...DL("S-Beam", 234, 12, 234, 348), ...DL("S-Beam", 246, 12, 246, 348), ...DL("S-Beam", 246, 174, 468, 174), ...DL("S-Beam", 246, 186, 468, 186),
+  ...DT("Text", 290, 260, 9, note || "VOID"), ...DT("Text", 120, -40, 12, "BEAMS FRAMING LAYOUT PLAN (FIRST FLOOR SLAB)"), ...(extra || DT("Text", 120, -70, 9, 'SLAB THICKNESS = 6"'))];
 PARTS.again = async browser => {
   const A = await open(browser, "Again", APT()), {T} = A; await T(AH);
   /* what a person does to three of an agent's measurements, and how they are after the agent runs again */
@@ -293,6 +298,89 @@ PARTS.person = async browser => {
   await start("qs_command", {action: "reject", ids: ["r2"]}); const r6 = await res(); ok(await T(() => zdTakeoff.P.proj.items.some(i => i.id === "r2")) && /click/.test(JSON.stringify(r6)), "rejecting a checked room: only your click does it");
   await T(() => { const Z = zdTakeoff; Z.mutate(() => { Z.P.proj.items.find(i => i.id === "w1").nos = 2; }, "Nos"); });
   await start("undo_last", {}); await wait(300); const d7 = await dlg(); await page.click("#dlgCancel"); const r7 = await res(); ok(/yours/.test(d7) && r7.err && await T(() => zdTakeoff.P.proj.items.find(i => i.id === "w1").nos) === 2, "undoing your own last change asks first");
+  await A.close();
+};
+
+PARTS.slabs = async browser => {
+  const A = await open(browser, "Slab", DXF("slab.dxf", SLAB())), {T} = A; await T(AH);
+  console.log("slab area, typed after the slab agent");
+  const s = await T(async () => { const Z = zdTakeoff, P = Z.P.proj, out = [], say = async () => { const r = await Z.qsExec("slab_area", {}); const c = P.conds.find(x => /slab/i.test(x.name)); out.push([+Z.condTotals(c).net.toFixed(2), r.measured && +r.measured[0].net.toFixed(2), P.items.length]); return r.message || r.error; };
+    H.wipe(); Z.slabsAgent({page: true}); const m0 = await say(); P.items.find(i => i.kind === "ded").qa = "checked"; await say(); await say();
+    const k = P.scales[Z.S.key].ptPerFt, o = P.items.find(i => i.kind === "shape").pts, x = Math.min(...o.map(p => p[0])) + 3 * k, y = Math.min(...o.map(p => p[1])) + 3 * k, c = H.C({name: "Voids"}); H.I(c, "shape", [[x, y], [x + 5 * k, y], [x + 5 * k, y + 4 * k], [x, y + 4 * k]], {label: "VOID 2"}); const m1 = await say(); P.items.find(i => i.label === "VOID 2").qa = "checked"; await say(); await say(); return {out, m0, m1}; });
+  ok(s.out.slice(0, 3).every(x => near(x[0], 950.25, 0.3) && near(x[1], x[0], 0.02) && x[2] === 2), "the void not checked, then checked, then asked again: the bill and the answer are 950.25 Sft every time, not 700.50 or 450.75 (" + s.out.slice(0, 3).map(x => x.join(" / ")).join(" → ") + ")");
+  ok(/still to check/.test(s.m0), "a void not checked yet is deducted, and the answer says it is still to check");
+  ok(near(s.out[3][0], 950.25, 0.3) && /not deducted/.test(s.m1) && s.out.slice(4).every(x => near(x[0], 930.25, 0.3) && near(x[1], x[0], 0.02)), "a 5 × 4 ft void measured in another condition: left alone until checked, then 20 Sft off once (" + s.out.slice(3).map(x => x[0]).join(" → ") + ")");
+  console.log("a doubtful scale stops the beams and slabs agents");
+  const d = await T(async () => { const Z = zdTakeoff, sc = Z.P.proj.scales[Z.S.key]; H.wipe(); sc.how = "text"; delete sc.verified; sc.doubt = {ptPerFt: sc.ptPerFt / 2, label: "1:200", n: 5}; const r = [(await Z.beamsAgent({page: true})).error, Z.slabsAgent({page: true}).error, Z.P.proj.items.length]; delete sc.doubt; return r; });
+  ok(/doubtful/.test(d[0] || "") && /doubtful/.test(d[1] || "") && d[2] === 0, "both say so and draw nothing (" + d.map(x => String(x).slice(0, 40)).join(" | ") + ")");
+  await A.close();
+  for (const [note, extra, t, net, what] of [["STAIR BEAM SB1", null, 6, 1200, "the note STAIR BEAM SB1 alone: nothing deducted"], ["VOID", DT("Text", 120, -70, 9, '7 1/2" THICK SLAB'), 7.5, 950.25, '7 1/2" THICK SLAB is 7.5"'], ["LIFT WALL W1", DT("Text", 120, -70, 9, "1'-2\" THICK SLAB"), 14, 1200, "1'-2\" THICK SLAB is 14\"; LIFT WALL W1 is no opening"]]) {
+    const B = await open(browser, "Slab note", DXF("slab2.dxf", SLAB(extra, note))); await B.T(AH);
+    const r = await B.T(() => { H.wipe(); const Z = zdTakeoff, r = Z.slabsAgent({page: true}); return {t: r.conditions && r.conditions[0].t_in, net: r.net_sft, T: Z.P.proj.conds[0] && +Z.P.proj.conds[0].t, err: r.error}; });
+    ok(near(r.t, t, 0.01) && near(r.T, t / 12, 0.001) && near(r.net, net, 0.3), what + " (" + JSON.stringify(r) + ")"); await B.close(); }
+};
+PARTS.beams = async browser => {
+  const col = (x, y) => DB("COLUMNS", x - 12, y - 12, x + 12, y + 12), beam = (y, w) => [...DL("S-Beam", 12, y - w / 2, 288, y - w / 2), ...DL("S-Beam", 12, y + w / 2, 288, y + w / 2)];
+  const A = await open(browser, "Depths", DXF("depths.dxf", [...col(0, 0), ...col(300, 0), ...col(0, 144), ...col(300, 144), ...beam(0, 12), ...beam(144, 12), ...DT("Text", 120, -24, 9, "B1 (12x18)"), ...DT("Text", 120, 120, 9, "B2 (12x30)"), ...DT("Text", 60, -70, 9, 'SLAB THICKNESS = 6"')])), {T} = A; await T(AH);
+  console.log("B1 (12x18) and B2 (12x30), 23 ft each");
+  const run = o => T(async o => { const Z = zdTakeoff, P = Z.P.proj; H.wipe(); const r = typeof o === "string" ? (await H.cmd(o), {}) : await Z.beamsAgent(Object.assign({page: true}, o)); const L = P.conds.filter(c => P.items.some(i => i.cond === c.id)).map(c => ({name: c.name, h: +c.h, v: +(Z.condQ(c, "vol") || {v: 0}).v.toFixed(3)})).sort((a, b) => a.h - b.h); return {L, sum: +L.reduce((a, c) => a + c.v, 0).toFixed(3), r: {full: r.full_cft, below: r.below_cft, here: r.slab_here, err: r.error}, log: H.log()}; }, o);
+  const a = await run({}), b = await run({slab: 0.5}), c = await run("beams below slab"), d = await run('beams below 7 1/2" slab');
+  ok(a.L.length === 2 && near(a.L[0].h, 1.5) && near(a.L[1].h, 2.5) && near(a.sum, 92, 0.05), "a condition for each depth: 23 × 1 × 1.5 + 23 × 1 × 2.5 = 92 cft, not 115 (" + a.L.map(x => x.name + " = " + x.v).join("; ") + ")");
+  ok(near(a.r.full, 92, 0.05) && near(a.r.below, 69, 0.05) && near(a.r.here, 0.5), "it gives both: 92 cft at full depth, 69 below the 6\" slab noted on the drawing");
+  ok(near(b.sum, 69, 0.05) && b.L.every(x => /below a 6" slab/.test(x.name)), "with a 6\" slab over them: H 1.0 and 2.0 ft, 69 cft (" + b.sum + ")");
+  ok(near(c.sum, 69, 0.05) && near(d.sum, 23 * (0.875 + 1.875), 0.05), "typed: “beams below slab” 69 cft, “beams below 7 1/2\" slab” 63.25 cft (" + c.sum + ", " + d.sum + ")");
+  const g = await T(async () => { const Z = zdTakeoff, P = Z.P.proj; H.wipe(); const c = H.C({name: 'Beam 12" wide (centre line)', type: "linear", unit: "ft", h: 1.5, t: 1, group: "Beams"}); await Z.beamsAgent({page: true}); await Z.beamsAgent({page: true}); return P.conds.map(x => [x.name, +x.h, P.items.filter(i => i.cond === x.id).length, x.id === c.id]); });
+  ok(g.length === 2 && g[0][3] && g[0][1] === 1.5 && g[0][2] === 1 && g[1][1] === 2.5 && g[1][2] === 1, "a project made before: its Beam 12\" wide at H 1.5 keeps the 18\" beam, the 30\" one gets its own (" + JSON.stringify(g) + ")");
+  await A.close();
+  console.log("a tapering beam, a curved one, a line on its own");
+  const B = await open(browser, "Taper", DXF("taper.dxf", [...col(0, 0), ...col(300, 0), ...beam(0, 12), ...DT("Text", 120, -24, 9, "B1 (12x24)"), ...col(0, 240), ...col(300, 240), ...DL("S-Beam", 12, 234, 288, 231), ...DL("S-Beam", 12, 246, 288, 249), ...DT("Text", 120, 212, 9, "B3 (12x24)"),
+    ...DA("S-Beam", 480, 0, 114, 0, 90), ...DA("S-Beam", 480, 0, 126, 0, 90), ...DT("Text", 575, 95, 9, "B4 (12x24)"), ...DL("S-Beam", 420, 300, 540, 300)])); await B.T(AH);
+  const r = await B.T(async () => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj, r = await Z.beamsAgent({page: true}), k = P.scales[Z.S.key].ptPerFt; Z.beamReport(r); return {n: P.items.length, L: P.items.map(i => { const c = P.conds.find(x => x.id === i.cond); return {m: i.label, ft: +(i.pts.reduce((a, p, n) => n ? a + Math.hypot(p[0] - i.pts[n - 1][0], p[1] - i.pts[n - 1][1]) : 0, 0) / k).toFixed(3), t: +c.t, h: +c.h, c: c.name, note: i.note || ""}; }), left: (r.not_measured || []).map(x => x.ft), log: H.log()}; });
+  const m = x => r.L.find(i => i.m === x) || {};
+  ok(near(m("B1").ft, 23, 0.02) && m("B1").t === 1, "the straight one: 23 ft, 12\" (" + JSON.stringify(m("B1")) + ")");
+  ok(near(m("B3").ft, 23, 0.02) && near(m("B3").t, 1.25) && /12" to 18"/.test(m("B3").c) && /tapers/.test(m("B3").note), "12\" tapering to 18\": 23 ft at a mean 15\" (" + JSON.stringify(m("B3")) + ")");
+  ok(near(m("B4").ft, Math.PI / 2 * 10, 0.02) && m("B4").t === 1 && /curved/.test(m("B4").note), "the quarter circle: π/2 × 10 = 15.708 ft (" + JSON.stringify(m("B4")) + ")");
+  ok(r.n === 3 && r.left.length === 1 && near(r.left[0], 10, 0.05) && /Not measured/.test(r.log), "a 10 ft line of the beam layer with nothing beside it is listed as not measured (" + r.left + ")");
+  await B.close();
+};
+/* a one-page PDF of lines (points, y down from the top) */
+const PDF1 = (name, W, Ht, lines) => { const st = "0.7 w\n" + lines.map(l => `${l[0]} ${Ht - l[1]} m ${l[2]} ${Ht - l[3]} l S`).join("\n"), o = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${Ht}] /Resources << >> /Contents 4 0 R >>`, `<< /Length ${st.length} >>\nstream\n${st}\nendstream`];
+  let b = "%PDF-1.4\n"; const at = o.map((x, i) => { const p = b.length; b += `${i + 1} 0 obj\n${x}\nendobj\n`; return p; }), x0 = b.length; b += `xref\n0 5\n0000000000 65535 f \n${at.map(p => String(p).padStart(10, "0") + " 00000 n \n").join("")}trailer << /Size 5 /Root 1 0 R >>\nstartxref\n${x0}\n%%EOF`; return {name, mimeType: "application/pdf", buffer: Buffer.from(b, "latin1")}; };
+/* a 40 × 30 ft plan (outside size, 10 pt = 1 ft) with a wall across at mid-length; o: {out, cross (ft thick), gap: the bottom wall open 8 ft in each room, side: the whole right side open} */
+const PLAN = o => { const T1 = o.out, h = o.cross / 2, L = [], s = (x0, y0, x1, y1) => L.push([200 + x0 * 10, 150 + y0 * 10, 200 + x1 * 10, 150 + y1 * 10]), W = o.side ? 40 : 40 - T1;
+  const bot = (y, a, b) => { const cut = o.gap ? [[6, 14], [26, 34]] : []; let x = a; cut.forEach(([p, q]) => { if (q <= a || p >= b) return; s(x, y, p, y); x = q; }); s(x, y, b, y); };
+  s(0, 0, 40, 0); if (!o.side) s(40, 0, 40, 30); else { s(40, 0, 40, T1); s(40, 30 - T1, 40, 30); } bot(30, 0, 40); s(0, 30, 0, 0);
+  [[T1, 20 - h], [20 + h, W]].forEach(([a, b], i) => { s(a, T1, b, T1); s(a, T1, a, 30 - T1); if (!(i && o.side)) s(b, T1, b, 30 - T1); bot(30 - T1, a, b); });
+  if (o.gap) [6, 14, 26, 34].forEach(x => s(x, 30 - T1, x, 30)); return PDF1("plan.pdf", 800, 600, L); };
+PARTS.blocks = async browser => {
+  const run = async (name, o, fn) => { const A = await open(browser, name, PLAN(o)); await A.T(AH); await A.T(() => { H.clean(); zdTakeoff.refresh(); }); const r = await A.T(async f => { const Z = zdTakeoff, P = Z.P.proj, o = {floor: 12, slab: 7.5, tags: {}, page: true}, r = Z.blockMasonryAgent(o), q = {err: r.error, other: r.other, left: r.left, open: r.open, rows: {}}; (r.rows || []).forEach(x => { q.rows[x.type] = [+H.len((i, c) => c.name === x.type).toFixed(2), x.net_cft, x.blocks]; });
+      if (f === "floors") { const n = () => P.conds.filter(c => c.blockKey === "8e").map(c => [c.name, +c.h, +Z.condTotals(c).net.toFixed(2)]); const a = n(); P.items.forEach(i => { i.page = 2; }); P.scales[Z.S.key.replace(/1$/, "2")] = P.scales[Z.S.key]; Z.blockMasonryAgent(Object.assign({}, o, {floor: 14})); Z.blockMasonryAgent(Object.assign({}, o, {floor: 14})); q.floors = [a, n(), P.items.length]; } return q; }, fn || ""); await A.close(); return r; };
+  const E = 'Block masonry 8"x8"x16"', I = 'Block masonry 8"x8"x12"', S6 = 'Masonry 6" thick';
+  const [g, k12] = [await run("Gaps", {out: 0.67, cross: 0.67, gap: true}, "floors"), await run("Thick", {out: 1, cross: 0.67})];
+  ok(!g.err && near(g.rows[E][0], 121.32, 0.1) && near(g.rows[I][0], 28.66, 0.1), "an 8 ft opening in each room's outer wall: 2 × (39.33 + 29.33) − 16 = 121.32 ft external, 28.66 internal (" + JSON.stringify(g.err || g.rows) + ")");
+  ok(!k12.err && near(k12.rows[I][0], 28, 0.1) && k12.rows[E][0] === 0 && k12.other.length === 1 && k12.other[0].t_in === 12 && near(k12.other[0].ft, 136, 0.5), "12\" outer walls: the 28.00 ft across is internal block, and 136 ft of 12\" wall is listed as not taken (" + JSON.stringify([k12.err || k12.rows, k12.other]) + ")");
+  const [s6, op] = [await run("Six", {out: 0.67, cross: 0.5}), await run("Open side", {out: 0.67, cross: 0.67, side: true})];
+  ok(!s6.err && near(s6.rows[S6][0], 28.66, 0.1) && near(s6.rows[S6][1], 28.66 * 0.5 * 11.375, 0.6) && s6.rows[S6][2] === null && s6.rows[I][0] === 0 && near(s6.rows[E][0], 137.32, 0.1), "a 6\" wall across: its own item, 28.66 × 0.5 × 11.375 = 163.00 cft, no number of blocks (" + JSON.stringify(s6.err || s6.rows) + ")");
+  ok(!op.err && Object.values(op.rows).reduce((a, x) => a + x[0], 0) > 100, "one whole side open: its walls are taken or listed, never “no walls found” (" + JSON.stringify([op.err || op.rows, op.left, op.open]) + ")");
+  ok(g.floors[1].length === 2 && JSON.stringify(g.floors[1][0]) === JSON.stringify(g.floors[0][0]) && near(g.floors[1][1][1], 13.375) && near(g.floors[1][1][2], 121.32 * 0.67 * 13.375, 1), "a second floor 14 ft high: its walls go into a condition of their own, and the first floor's quantity stays (" + JSON.stringify(g.floors) + ")");
+};
+PARTS.symbols = async browser => {
+  const R = (x, y, w, h) => [[x, y, x + w, y], [x + w, y, x + w, y + h], [x + w, y + h, x, y + h], [x, y + h, x, y]], L = [];   // 10 pt = 1 ft
+  for (let i = 0; i < 8; i++) L.push(...R(100 + i * 80, 100, 80, 160));   // 8 parking bays, 8 × 16 ft, side by side
+  for (let i = 0; i < 6; i++) L.push(...R(300, 400 + i * 20, 40, 5));      // 6 lights, 4 × 0.5 ft, 2 ft apart
+  const A = await open(browser, "Symbols", PDF1("symbols.pdf", 1000, 700, L)), {T, page} = A; await T(AH); await T(() => { H.clean(); zdTakeoff.refresh(); });
+  const title = re => page.waitForFunction(s => document.getElementById("dlgBack").classList.contains("on") && new RegExp(s).test(document.getElementById("dlgT").textContent), re, {timeout: 25000});
+  const find = async (name, box, keep) => { await T(n => { const Z = zdTakeoff, c = Z.P.proj.conds.find(x => x.name === n) || H.C({name: n, type: "count", unit: "Nos"}); Z.S.cond = c.id; Z.refresh(); }, name); await T(b => { zdTakeoff.findSimilar(b); }, box); await title("Find similar"); await page.selectOption("#vsWhere", "page"); if (keep) await page.check("#vsKeep"); await page.click("#dlgOk");
+    await page.waitForFunction(() => (document.getElementById("dlgBack").classList.contains("on") && /Check the matches/.test(document.getElementById("dlgT").textContent)) || /No other matches/.test(document.body.innerText), null, {timeout: 25000}); const on = await T(() => document.getElementById("dlgBack").classList.contains("on")); if (on) { await page.click("#dlgOk"); await A.wait(250); } return T(n => H.nos(new RegExp("^" + n + "$")), name); };
+  const bays = await find("Bay", [97, 97, 183, 263], true), lights = await find("Light", [297, 397, 343, 408], true);
+  ok(bays === 8, "8 parking bays 8 × 16 ft, side by side: 8, not 4 (" + bays + ")");
+  ok(lights === 6, "6 lights 4 × 0.5 ft, 2 ft apart: 6, not 3 (" + lights + ")");
+  await A.wait(6500); const b2 = await find("Bay", [97, 97, 183, 263]);
+  ok(b2 === 8, "found again: still 8 (" + b2 + ")");
+  await T(() => { H.wipe(); window.__s = null; zdTakeoff.symCount(zdTakeoff.symList(), {where: "page", thr: 0.82, rot: true}).then(r => { window.__s = r; }); });
+  for (let i = 0; i < 2; i++) { await page.waitForFunction(() => window.__s || (document.getElementById("dlgBack").classList.contains("on") && /Check the matches/.test(document.getElementById("dlgT").textContent)), null, {timeout: 25000}); if (await T(() => !window.__s)) { await page.click("#dlgOk"); await A.wait(300); } }
+  await page.waitForFunction(() => window.__s, null, {timeout: 20000}); const s = await T(() => window.__s.counted);
+  ok(s.Bay === 8 && s.Light === 6, "My symbols counts both the same (" + JSON.stringify(s) + ")");
   await A.close();
 };
 

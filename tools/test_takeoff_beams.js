@@ -56,7 +56,7 @@ const dxf = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9",
   ok(B1.length === 2 && B1.every(i => near(i.ft, 23, 0.02)), "B1: two spans of 276\" = 23 ft, from column face to column face, not centre to centre (" + B1.map(i => i.ft.toFixed(3)).join(", ") + ")");
   ok(B1.length === 2, "…the second span, with no mark of its own, takes B1 from the span it continues");
   ok(B2 && near(B2.ft, 16.625, 0.02), "B2: 199.5\" = 16.625 ft, from B1's face to the shear wall's face (" + (B2 && B2.ft.toFixed(3)) + ")");
-  ok(B1.every(i => /Beam 15" wide/.test(i.cond) && near(i.t, 1.25, 1e-3)) && B2 && /Beam 12" wide/.test(B2.cond) && near(B2.t, 1, 1e-3), "a condition per width, as the BC-CL-W15 / -W12 layers: Beam 15\" wide, Beam 12\" wide, T = the width");
+  ok(B1.every(i => /Beam 15" wide/.test(i.cond) && near(i.t, 1.25, 1e-3)) && B2 && /Beam 12" wide/.test(B2.cond) && near(B2.t, 1, 1e-3), "a condition per width and depth: Beam 15\" wide, Beam 12\" wide × 18\" deep, T = the width");
   ok(B2 && near(+B2.h, 1.5, 1e-6), "the depth from the label B2 (12x18): H 1.5 ft (" + (B2 && B2.h) + ")");
   ok(its.every(i => i.ai), "every span is marked AI, to be checked");
   ok(Math.abs(r.total_length_ft - 62.625) < 0.05, "total 23 + 23 + 16.625 = 62.625 ft (" + r.total_length_ft + ")");
@@ -64,7 +64,7 @@ const dxf = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9",
   const r2 = await T(() => zdTakeoff.beamsAgent({page: true, group: "mark"}));
   const n2 = await T(() => zdTakeoff.P.proj.items.filter(i => i.beamAuto).length), conds2 = r2.conditions.map(c => c.cond).sort();
   ok(n2 === 3, "run again: what it drew before is replaced, not doubled (" + n2 + ")");
-  ok(conds2.join("|") === 'B1 — Beam 15" wide (centre line)|B2 — Beam 12" wide (centre line)', "grouped per mark: " + conds2.join(" | "));
+  ok(conds2.join("|") === 'B1 — Beam 15" wide (centre line)|B2 — Beam 12" wide × 18" deep (centre line)', "grouped per mark, the depth in the name where the drawing gives it: " + conds2.join(" | "));
   await page.keyboard.press("Escape"); await T(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
   await page.mouse.click(700, 450); await page.keyboard.press("Control+z"); await wait(300);
   const n3 = await T(() => zdTakeoff.P.proj.items.filter(i => i.beamAuto && /^B[12] —/.test((zdTakeoff.P.proj.conds.find(c => c.id === i.cond) || {}).name || "")).length);

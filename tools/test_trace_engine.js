@@ -56,5 +56,22 @@ const {K, segs, text, LAYERS, WALL} = require("./takeoff_trace_fixture");   // t
   ok(louB && louB.names.length === 1 && louB.kind === "room", "…named LOUNGE only: the stair note in it (STAIR = 4'-6\" WIDE) does not name it");
   ok(rb.thresholds && rb.thresholds.length === 1 && near(rb.thresholds[0].sft, 2.25, 0.02), "the open door: one threshold, 3 × 9\" = 2.25 Sft (" + (rb.thresholds || []).map(t => t.sft.toFixed(3)).join(", ") + ")");
   ok(rb.overall && near(rb.overall.sft, 384), "the floor 24 × 16 = 384 Sft (" + (rb.overall && rb.overall.sft.toFixed(3)) + ")");
+  // ---- a plan standing at an angle on its page (scanned or plotted a degree off, a turned building): the same rooms, doors and
+  // sizes (a room the trace splits by itself is to check, never "corrected by a person": test_trace_cad.js)
+  { const {planB} = require("./takeoff_trace_fixture"), r3 = v => Math.round(v * 1000) / 1000, W = [["BED ROOM", 263.625], ["BATH", 125.344], ["LOUNGE", 123.141]], WB = [["BED ROOM", 163.125], ["BATH", 26.75], ["LOUNGE", 121.1875]];
+    const turned = (S0, TX, LY, deg, level) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), rot = (x, y) => [400 + (x - 400) * c - (y - 300) * s, 300 + (x - 400) * s + (y - 300) * c];
+      const sg = S0.map(q => [...rot(q[0], q[1]).map(r3), ...rot(q[2], q[3]).map(r3), q[4], q[5], q[6]]);
+      const tx = TX.map(l => { let [cx, cy] = rot(l.cx, l.cy); const m = level && TX.find(z => z !== l && Math.abs(z.cx - l.cx) < 1 && l.cy - z.cy > 0 && l.cy - z.cy < 15); if (m) { const q = rot(m.cx, m.cy); cx = q[0]; cy = q[1] + l.cy - m.cy; }   // (level: names written along the page, a size under its name)
+        return Object.assign({}, l, {cx, cy, x: cx - l.w / 2, y: cy + l.h / 2, r: level ? 0 : a}); });
+      return E.traceFloor({segs: sg, layers: LY, lines: tx, k: K}, {}); };
+    const say = r => r.err || r.spaces.map(s => s.names.join("+") + " " + s.sft.toFixed(3) + " " + s.status).join(", "), right = (r, w) => !r.err && w.every(([n, v]) => { const s = r.spaces.find(q => q.names.join(" + ") === n); return s && near(s.sft, v, 0.02); });
+    const r1 = turned(segs, text, LAYERS, 1), b1 = !r1.err && r1.spaces.find(s => s.names[0] === "BED ROOM");
+    ok(right(r1, W) && r1.thresholds.length === 2, "turned 1°: BED ROOM 263.625 Sft (not 264.750, with its door's floor in it), both doors found (" + say(r1) + ")");
+    ok(b1 && b1.status === "dims" && Math.abs(r1.tilt - 1) < 0.001, "…its written size found along its own walls (" + (b1 && b1.status) + ")");
+    { const c = b1 && b1.outer[0], a = c && c.map((p, i) => { const q = c[(i + 1) % c.length]; return Math.abs(((Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI) % 90 + 90) % 90 - 1); }); ok(a && a.every(v => v < 0.02), "…and its outline lies on the turned walls, not square to the page"); }
+    const angs = [0.5, 3, 15, 30, 45, -20, -44], wA = angs.filter(d => !right(turned(segs, text, LAYERS, d), W)), wB = angs.concat(1).filter(d => !right(turned(planB.segs, planB.lines, planB.layers, d), WB)), wL = [3, 30, -20].filter(d => !right(turned(segs, text, LAYERS, d, true), W));
+    ok(!wA.length && !wB.length, "turned " + angs.join("°, ") + "°: every room right, on both plans (wrong at: " + (wA.concat(wB).join(", ") || "none") + ")");
+    ok(!wL.length, "the names written level on the page while the plan is turned: the same (wrong at: " + (wL.join(", ") || "none") + ")");
+    ok(res.tilt == null && !res.spaces.some(s => s.status === "manual"), "a plan square to its page is traced as before"); }
   console.log(fails ? fails + " failed" : "all passed"); process.exit(fails ? 1 : 0);
 })();
