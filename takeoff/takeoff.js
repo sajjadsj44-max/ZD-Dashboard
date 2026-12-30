@@ -19074,17 +19074,104 @@ function beamSnapW(runs, tolIn){   // widths read off a picture are a pixel roug
 const BEAM_PIX_STYLES = ["black", "black dashed", "black dash-dot", "grey", "grey dashed", "grey dash-dot", "light grey", "light grey dashed", "light grey dash-dot", "filled"];
 /* the page (or rect) drawn as a picture and its lines read off it (beamPixLines), in page points: {segs, styles, px} — the beams' source
    when the plan is a picture (S.beamPix keeps it for the page and the box) */
-async function beamPicture(rect, k){
+/* the skewed directions of a picture (a wing at 33° to the sheet): how the ink runs within 10 pixels of every fourth spot of it, in half degrees,
+   square directions together -> [{deg (0–90), box: [x0, y0, x1, y1] in turned pixels, share}], the strongest three, none within 3° of the sheet's own */
+function pixAngles(gray, W, H){
+  const B = 180, w = 10, h = new Float64Array(B), C = 64, cw = Math.ceil(W / C), cell = new Map(), D2 = 180 / Math.PI, P = []; let turn = 0;
+  for (let y = w; y < H - w; y++) for (let x = w; x < W - w; x++) { if (gray[y * W + x] >= 215 || (turn = (turn + 1) & 3)) continue;
+    let n = 0, sx = 0, sy = 0, xx = 0, yy = 0, xy = 0; for (let j = -w; j <= w; j++) { const r = (y + j) * W + x; for (let i = -w; i <= w; i++) if (gray[r + i] < 225) { n++; sx += i; sy += j; xx += i * i; yy += j * j; xy += i * j; } }
+    if (n < 14 || n > 90) continue; xx = xx / n - sx * sx / n / n; yy = yy / n - sy * sy / n / n; xy = xy / n - sx * sy / n / n; const m = (xx + yy) / 2, d = Math.hypot((xx - yy) / 2, xy); if (m + d < 25 || m - d > 0.03 * (m + d)) continue;   // (one thin line and nothing else)
+    const f = ((0.5 * Math.atan2(2 * xy, xx - yy) * D2) % 180 + 180) % 180, a = f % 90, b = Math.floor(a * 2) % B; h[b]++; P.push([x, y, a, f >= 90]); const c = ((y / C) | 0) * cw + ((x / C) | 0); let L = cell.get(c); if (!L) cell.set(c, L = new Uint16Array(B)); L[b]++; }
+  const at = b => h[(b + 2 * B) % B], near = (b, r) => { let a = 0; for (let j = -r; j <= r; j++) a += at(b + j); return a; }, tot = P.length, base = Array.from(h).sort((a, b) => a - b)[B >> 1], out = [], seen = [];
+  for (let n = 0; n < 8 && out.length < 3; n++) { let best = -1, v = 0; for (let b = 6; b < B - 6; b++) { if (seen.some(q => Math.abs(q - b) < 6)) continue; const u = near(b, 1); if (u > v) { v = u; best = b; } }
+    if (best < 0) break; seen.push(best); const extra = v - 3 * base; if (extra < 0.004 * tot || extra < 150 || v < 3 * 3 * base) break;
+    const A = P.filter(q => Math.abs(q[2] - (best + 0.5) / 2) <= 2); let deg = (best + 0.5) / 2;   // (then the angle that draws the ink of its lines together: a long line is thin only seen along itself)
+    const sharp = d => { const r = d / D2, co = Math.cos(r), si = Math.sin(r), M = new Map(); A.forEach(q => { const v = Math.round(q[3] ? q[0] * co + q[1] * si + 1e6 : -q[0] * si + q[1] * co); M.set(v, (M.get(v) || 0) + 1); }); let t = 0; M.forEach(v => { t += v * v; }); return t; };
+    for (const [span, step] of [[2, 0.1], [0.15, 0.02]]) { let top = -1, c = deg; for (let d = deg - span; d <= deg + span + 1e-9; d += step) { const v = sharp(d); if (v > top) { top = v; c = d; } } deg = c; } if (deg < 1.5 || deg > 88.5 || out.some(q => Math.abs(q.deg - deg) < 2.5)) continue;
+    const r = deg / D2, co = Math.cos(r), si = Math.sin(r), X = [], Y = [];
+    cell.forEach((L, c) => { let on = 0, all = 0; for (let b = 0; b < B; b++) { all += L[b]; if (Math.abs(b - best) <= 3) on += L[b]; } if (on < 4 || on < 0.4 * all) return; const x = ((c % cw) + 0.5) * C, y = (((c / cw) | 0) + 0.5) * C; X.push(x * co + y * si); Y.push(-x * si + y * co); });
+    if (X.length < 6) continue; X.sort((a, b) => a - b); Y.sort((a, b) => a - b); const e = Math.floor(0.01 * X.length); out.push({deg, share: extra / tot, n: X.length, box: [X[e] - 2 * C, Y[e] - 2 * C, X[X.length - 1 - e] + 2 * C, Y[Y.length - 1 - e] + 2 * C]}); }
+  return out;
+}
+/* the places of a picture filled with a concrete hatch (specks, fine lines): ink on all four sides within 4", a tenth to three quarters of it dark
+   -> rows [x0, x1, y] of pixels, blobs of 1 Sft or more */
+function pixFill(gray, W, H, kpx){
+  const r = Math.max(3, Math.round(4 / 12 * kpx)), I = new Uint32Array((W + 1) * (H + 1)), M = new Uint8Array(W * H); for (let y = 0; y < H; y++) { let a = 0; for (let x = 0; x < W; x++) { if (gray[y * W + x] < 225) a++; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + a; } }
+  const sum = (x0, y0, x1, y1) => I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0], q0 = 0.08 * r * r, all = (2 * r + 1) ** 2;
+  for (let y = r; y < H - r - 1; y++) for (let x = r; x < W - r - 1; x++) { const t = sum(x - r, y - r, x + r + 1, y + r + 1); if (t < 0.12 * all || t > 0.8 * all) continue; if (sum(x - r, y - r, x, y) > q0 && sum(x + 1, y - r, x + r + 1, y) > q0 && sum(x - r, y + 1, x, y + r + 1) > q0 && sum(x + 1, y + 1, x + r + 1, y + r + 1) > q0) M[y * W + x] = 1; }
+  const out = [], S = [], min = kpx * kpx; for (let s = 0; s < W * H; s++) { if (M[s] !== 1) continue; let n = 0; const P = []; S.push(s); M[s] = 2; while (S.length) { const p = S.pop(); P.push(p); n++; for (const d of [1, -1, W, -W]) if (M[p + d] === 1) { M[p + d] = 2; S.push(p + d); } }
+    if (n < min) continue; P.sort((a, b) => a - b); for (let i = 0; i < P.length;) { let j = i; while (j + 1 < P.length && P[j + 1] === P[j] + 1) j++; const y = (P[i] / W) | 0; out.push([P[i] - y * W, P[j] - y * W + 1, y]); i = j + 1; } }
+  return out;
+}
+/* the crossed boxes of a picture (ducts), at any angle: a box's two diagonals cut it into four white triangles of one size, their middles in two pairs
+   square to each other round one point -> [[four corners]], pixels */
+function pixCross(gray, W, H, kpx){
+  const N = W * H, L = new Int32Array(N), par = [0], find = a => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; }, big = 16 * kpx * kpx, lit = i => gray[i] >= 190;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!lit(i)) continue; const l = x ? L[i - 1] : 0, u = y ? L[i - W] : 0; if (l && u) { L[i] = l; if (l !== u) { const a = find(l), b = find(u); if (a !== b) par[Math.max(a, b)] = Math.min(a, b); } } else if (l || u) L[i] = l || u; else { par.push(par.length); L[i] = par.length - 1; } }
+  const n = new Uint32Array(par.length), sx = new Float64Array(par.length), sy = new Float64Array(par.length); for (let i = 0; i < N; i++) if (L[i]) { const r = find(L[i]); n[r]++; const x = i % W; sx[r] += x; sy[r] += (i - x) / W; }
+  const C = []; for (let r = 1; r < n.length; r++) if (n[r] >= 8 && n[r] <= big) C.push({r, a: n[r], x: sx[r] / n[r] + 0.5, y: sy[r] / n[r] + 0.5});
+  const G = new Map(), S = 2 * kpx, key = (x, y) => Math.floor(x / S) + "," + Math.floor(y / S); C.forEach(c => { const q = key(c.x, c.y); if (!G.has(q)) G.set(q, []); G.get(q).push(c); });
+  const near = (c, d) => { const o = []; for (let x = Math.floor((c.x - d) / S); x <= Math.floor((c.x + d) / S); x++) for (let y = Math.floor((c.y - d) / S); y <= Math.floor((c.y + d) / S); y++) (G.get(x + "," + y) || []).forEach(q => { if (q !== c && !q.used && Math.hypot(q.x - c.x, q.y - c.y) <= d) o.push(q); }); return o; }, out = [];
+  const dark = (x, y) => { let g = 255; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = Math.floor(x) + i, Y = Math.floor(y) + j; if (X >= 0 && Y >= 0 && X < W && Y < H) g = Math.min(g, gray[Y * W + X]); } return g < 215; }, line = (a, b) => { const m = Math.max(6, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]))); let t = 0; for (let i = 0; i <= m; i++) if (dark(a[0] + (b[0] - a[0]) * i / m, a[1] + (b[1] - a[1]) * i / m)) t++; return t / (m + 1); };
+  /* each side moved onto the middle of its ink: a small duct loses an eighth of its area to one pixel */
+  const fit = P => { const m = [(P[0][0] + P[2][0]) / 2, (P[0][1] + P[2][1]) / 2], L = P.map((a, i) => { const b = P[(i + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], v = [(a[0] + b[0]) / 2 - m[0], (a[1] + b[1]) / 2 - m[1]], n = -u[1] * v[0] + u[0] * v[1] > 0 ? [-u[1], u[0]] : [u[1], -u[0]]; const pr = [], S = Math.max(6, Math.round(l)); for (let d = -1.5; d <= Math.max(2.5, 0.32 * kpx); d += 0.25) { let g = 0; for (let i2 = 0; i2 <= S; i2++) { const e = 0.28 + 0.44 * i2 / S, X = Math.floor(a[0] + u[0] * l * e + n[0] * d), Y = Math.floor(a[1] + u[1] * l * e + n[1] * d); if (X >= 0 && Y >= 0 && X < W && Y < H) g += 255 - gray[Y * W + X]; } pr.push([d, g]); }
+      const top = Math.max(...pr.map(q => q[1])), i0 = pr.findIndex(q => q[1] > 0.6 * top), i9 = pr.findIndex((q, i) => i > i0 && q[1] <= 0.6 * top), on = pr.slice(i0, i9 < 0 ? pr.length : i9), o2 = on.length ? on.reduce((s, q) => s + q[0] * q[1], 0) / on.reduce((s, q) => s + q[1], 0) : 0; return {p: [a[0] + n[0] * o2, a[1] + n[1] * o2], u}; });
+    return P.map((_, i) => { const a = L[(i + 3) % 4], b = L[i], den = a.u[0] * b.u[1] - a.u[1] * b.u[0], t = ((b.p[0] - a.p[0]) * b.u[1] - (b.p[1] - a.p[1]) * b.u[0]) / den; return [a.p[0] + a.u[0] * t, a.p[1] + a.u[1] * t]; }); };
+  C.sort((a, b) => b.a - a.a).forEach(c => { if (c.used) return; const Q = near(c, 5 * Math.sqrt(c.a) + 4).filter(q => q.a > 0.45 * c.a && q.a < 2.2 * c.a); let hit = null;
+    for (const o of Q) { const O = [(c.x + o.x) / 2, (c.y + o.y) / 2], u = [c.x - O[0], c.y - O[1]], lu = Math.hypot(...u); if (lu < 1.5) continue;
+      for (const p of Q) { if (p === o) continue; const v = [p.x - O[0], p.y - O[1]], lv = Math.hypot(...v); if (lv < 1.5 || Math.abs(u[0] * v[0] + u[1] * v[1]) > 0.15 * lu * lv + 0.6 * Math.min(lu, lv)) continue; const z = Q.find(q => q !== o && q !== p && Math.hypot(q.x - 2 * O[0] + p.x, q.y - 2 * O[1] + p.y) < 1.5 + 0.08 * lv); if (!z) continue;
+        const e = [u[0] / lu, u[1] / lu], f = [-e[1], e[0]], area = 9 * lu * lv, sum = c.a + o.a + p.a + z.a; if (sum > 1.15 * area || sum < 0.35 * area) continue;   // (each triangle's middle is a third of the way out: half sides 1.5 lu and 1.5 lv)
+        const side = (hu, hv) => { const at = (i, j) => [O[0] + e[0] * hu * i + f[0] * hv * j, O[1] + e[1] * hu * i + f[1] * hv * j]; return [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)]; }; let best = null;
+        const mx = Math.max(3, 0.2 * kpx); for (let a = -0.5 * Math.floor(0.25 * lu); a <= mx; a += 0.5) for (let b = -0.5 * Math.floor(0.25 * lv); b <= mx; b += 0.5) { const P = side(1.5 * lu + a, 1.5 * lv + b), s = P.reduce((t, q, i) => t + line(q, P[(i + 1) % 4]), 0) / 4, d = (line(P[0], P[2]) + line(P[1], P[3])) / 2; if (!best || s + d > best.v + 0.02) best = {v: s + d, s, d, P}; }
+        if (best.s < 0.8 || best.d < 0.8) continue; if (!hit || best.v > hit.v) hit = Object.assign(best, {T: [c, o, p, z]}); } }
+    if (hit) { hit.T.forEach(q => { q.used = true; }); out.push(fit(hit.P)); } });
+  /* a crossed shape of any outline (a triangle, a box with a corner cut): four white pieces round one point, at least two of the arms between them ending at its corners */
+  const small = new Map(); C.forEach(c => { if (!c.used) small.set(c.r, c); }); const DR = []; for (let i = 0; i < 24; i++) DR.push([Math.cos(i * Math.PI / 12), Math.sin(i * Math.PI / 12)]); const X = new Map(), root = i => L[i] ? find(L[i]) : 0;
+  const ringAt = (x, y, R) => { const q = []; for (const [c, s] of DR) { const a = Math.round(x + c * R), b = Math.round(y + s * R); if (a < 0 || b < 0 || a >= W || b >= H) return null; const l = root(b * W + a); if (!l) continue; if (!small.has(l)) return null; if (q[q.length - 1] !== l) q.push(l); } if (q.length > 1 && q[0] === q[q.length - 1]) q.pop(); return q.length === 4 && new Set(q).size === 4 ? q : null; }, RR = [0.18, 0.32, 0.5].map(v => Math.max(3, Math.round(v * kpx)));
+  const m0 = RR[2] + 1; for (let y = m0; y < H - m0; y++) for (let x = m0; x < W - m0; x++) { const i = y * W + x; if (gray[i] >= 190) continue; const a = root(i - RR[1]), b = root(i + RR[1]), c = root(i - RR[1] * W), d = root(i + RR[1] * W); if ((a && !small.has(a)) || (b && !small.has(b)) || (c && !small.has(c)) || (d && !small.has(d)) || !(a || b) || !(c || d)) continue;
+    for (const R of RR) { const q = ringAt(x, y, R); if (!q) continue; const id = q.slice().sort((p, z) => p - z).join(), h = X.get(id) || {q, n: 0, x: 0, y: 0}; h.n++; h.x += x; h.y += y; X.set(id, h); break; } }
+  [...X.values()].sort((a, b) => b.n - a.n).forEach(h => { const T = h.q.map(l => small.get(l)); if (T.some(c => c.used)) return; const sum = T.reduce((t, c) => t + c.a, 0); if (sum < 0.35 * kpx * kpx || sum > big) return; const ox = h.x / h.n, oy = h.y / h.n, rad = 3.2 * Math.sqrt(sum) + 6;
+    const x0 = Math.max(1, Math.floor(ox - rad)), y0 = Math.max(1, Math.floor(oy - rad)), x1 = Math.min(W - 2, Math.ceil(ox + rad)), y1 = Math.min(H - 2, Math.ceil(oy + rad)), w = x1 - x0 + 1, hh = y1 - y0 + 1, M = new Uint8Array(w * hh); let got = 0; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const j = h.q.indexOf(root(y * W + x)); if (j >= 0 && root(y * W + x)) { M[(y - y0) * w + x - x0] = j + 1; got++; } } if (got < 0.98 * sum) return;
+    // half a line's thickness, from the gaps between the pieces
+    const gaps = []; for (let y = 0; y < hh; y++) { let last = -1; for (let x = 0; x < w; x++) { const v = M[y * w + x]; if (!v) continue; if (last >= 0 && x - last > 1 && x - last < 0.4 * kpx && M[y * w + last] !== v) gaps.push(x - last - 1); last = x; } } if (gaps.length < 4) return;
+    const B = []; for (let i = 0; i < 180; i++) { const c = Math.cos(i * Math.PI / 90), z = Math.sin(i * Math.PI / 90); let b = null; for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { if (!M[y * w + x] || (M[y * w + x - 1] && M[y * w + x + 1] && M[(y - 1) * w + x] && M[(y + 1) * w + x])) continue; const d = x * c + y * z; if (!b || d > b.d) b = {d, p: [x + 0.5, y + 0.5]}; } if (b && (!B.length || Math.hypot(b.p[0] - B[B.length - 1][0], b.p[1] - B[B.length - 1][1]) > 0.01)) B.push(b.p); }   // (the outside of the four, taken convex)
+    const S = []; B.forEach((p, i) => { const q = B[(i + 1) % B.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > 0.1) S.push({a: p, b: q, l, t: Math.atan2(q[1] - p[1], q[0] - p[0])}); }); const turn = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+    let E2 = []; S.forEach(z => { const e = E2[E2.length - 1]; if (e && Math.abs(turn(e.t, z.t)) < 0.16) { e.b = z.b; e.t = Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]); } else E2.push({a: z.a, b: z.b, t: z.t}); }); if (E2.length > 2 && Math.abs(turn(E2[E2.length - 1].t, E2[0].t)) < 0.16) { E2[0].a = E2.pop().a; } E2.forEach(e => { e.l = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]); }); const per = E2.reduce((t, e) => t + e.l, 0); E2 = E2.filter(e => e.l > 0.045 * per); if (E2.length < 3 || E2.length > 6) return;
+    gaps.sort((a, b) => a - b); const LN = E2.map(e => { const u = [Math.cos(Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0])), Math.sin(Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]))]; let n = [u[1], -u[0]]; if ((e.a[0] + x0 - ox) * n[0] + (e.a[1] + y0 - oy) * n[1] < 0) n = [-n[0], -n[1]];
+      // outward to the middle of the side's own ink
+      const pr = [], K = Math.max(6, Math.round(e.l)); for (let d = -1; d <= 0.3 * kpx; d += 0.25) { let g = 0; for (let i = 0; i <= K; i++) { const f = 0.15 + 0.7 * i / K, X2 = Math.floor(x0 + e.a[0] + (e.b[0] - e.a[0]) * f + n[0] * d), Y2 = Math.floor(y0 + e.a[1] + (e.b[1] - e.a[1]) * f + n[1] * d); if (X2 >= 0 && Y2 >= 0 && X2 < W && Y2 < H) g += 255 - gray[Y2 * W + X2]; } pr.push([d, g / (K + 1)]); }
+      const top = Math.max(...pr.map(q => q[1])), i0 = pr.findIndex(q => q[1] > 0.6 * top), i9 = pr.findIndex((q, i) => i > i0 && q[1] <= 0.6 * top), on = pr.slice(i0, i9 < 0 ? pr.length : i9), o2 = on.reduce((t, q) => t + q[0] * q[1], 0) / (on.reduce((t, q) => t + q[1], 0) || 1); return {p: [x0 + e.a[0] + n[0] * o2, y0 + e.a[1] + n[1] * o2], u, top}; }); if (LN.some(l => l.top < 90)) return;
+    const Q = LN.map((l, i) => { const m = LN[(i + LN.length - 1) % LN.length], den = m.u[0] * l.u[1] - m.u[1] * l.u[0]; if (Math.abs(den) < 0.05) return null; const t = ((l.p[0] - m.p[0]) * l.u[1] - (l.p[1] - m.p[1]) * l.u[0]) / den; return [m.p[0] + m.u[0] * t, m.p[1] + m.u[1] * t]; }); if (Q.some(q => !q)) return;
+    const area = Math.abs(Q.reduce((t, p, i) => { const q = Q[(i + 1) % Q.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2; if (area > 2.2 * sum + 0.3 * kpx * kpx || area < sum || area > big) return;
+    let arms = 0; for (let j = 0; j < 4; j++) { let far = 0, at = null; for (let y = 2; y < hh - 2; y++) for (let x = 2; x < w - 2; x++) { if (M[y * w + x]) continue; const d = Math.hypot(x + x0 - ox, y + y0 - oy); if (d <= far) continue; let a = 0, b = 0; const t = Math.ceil(gaps[gaps.length >> 1] / 2) + 2; for (let q = -t; q <= t; q++) { const v = x + q >= 0 && x + q < w ? M[y * w + x + q] : 0, z = y + q >= 0 && y + q < hh ? M[(y + q) * w + x] : 0; if (v === j + 1 || z === j + 1) a = 1; if (v === (j + 1) % 4 + 1 || z === (j + 1) % 4 + 1) b = 1; } if (a && b) { far = d; at = [x + x0, y + y0]; } } if (!at || line([ox, oy], at) < 0.85) { arms = -9; break; } if (Q.some(q => Math.hypot(q[0] - at[0], q[1] - at[1]) < Math.max(0.35 * kpx, 0.06 * per))) arms++; }
+    if (arms < 2) return; T.forEach(c => { c.used = true; }); out.push(Q); });   // (a tread crossing a stair's string ends in the middle of the sides)
+  return out;
+}
+/* every dark pixel of a picture, as rows [x0, x1, y, …] */
+function pixInk(gray, W, H){
+  const o = []; for (let y = 0; y < H; y++) for (let x = 0, r = y * W; x < W; x++) if (gray[r + x] < 200) { const a = x; while (x + 1 < W && gray[r + x + 1] < 200) x++; o.push(a, x, y); }
+  return o;
+}
+/* the page read as a picture: its lines level and upright, then turned to each other angle its walls run at. full (the slab): the concrete hatch, the ink itself and the
+   crossed boxes too, these at twice the size — a duct is a few points wide */
+async function beamPicture(rect, k, full){
   const B = rect || [0, 0, S.base.width, S.base.height], w = B[2] - B[0], h = B[3] - B[1], key = S.key + "|" + B.map(v => Math.round(v)).join(",");
-  S.beamPix = S.beamPix || {}; if (S.beamPix[key]) return S.beamPix[key];
-  const px = Math.max(0.25, Math.sqrt(w * h / 24e6)), W = Math.max(1, Math.round(w / px)), H = Math.max(1, Math.round(h / px));   // (4 pixels a point, at most 24 million pixels)
-  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const ctx = cv.getContext("2d", {willReadFrequently: true}); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
-  await sliced(S.page.render({...lay(S.fileId), canvasContext: ctx, viewport: S.page.getViewport({scale: 1 / px}), transform: [1, 0, 0, 1, -B[0] / px, -B[1] / px]})).promise; await breathe();
-  let gray = new Uint8Array(W * H); { const d = ctx.getImageData(0, 0, W, H).data; for (let i = 0, j = 0; j < gray.length; i += 4, j++) gray[j] = Math.min(d[i], d[i + 1], d[i + 2]); }
-  cv.width = cv.height = 1; await breathe();
-  const R = beamPixLines(gray, W, H, 1 / px, k / px); gray = null;
-  const segs = R.segs.map(s => [B[0] + s[0] * px, B[1] + s[1] * px, B[0] + s[2] * px, B[1] + s[3] * px, s[4], s[5], s[6]]);
-  const out = {segs, styles: BEAM_PIX_STYLES, px, boxes: R.boxes}; S.beamPix = {[key]: out}; return out;   // (one kept at a time)
+  S.beamPix = S.beamPix || {}; { const had = S.beamPix[key]; if (had && (had.fill || !full)) return had; }
+  const px = Math.max(0.25, Math.sqrt(w * h / 24e6)), W = Math.max(1, Math.round(w / px)), H = Math.max(1, Math.round(h / px)), page = S.page, file = S.fileId;   // (4 pixels a point, at most 24 million pixels)
+  const shot = async (q, deg, b) => { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), cv = document.createElement("canvas"), W2 = cv.width = b[2] - b[0], H2 = cv.height = b[3] - b[1], ctx = cv.getContext("2d", {willReadFrequently: true}); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W2, H2);
+    await sliced(page.render({...lay(file), canvasContext: ctx, viewport: page.getViewport({scale: 1 / q}), transform: [c, -s, s, c, -(B[0] * c + B[1] * s) / q - b[0], (B[0] * s - B[1] * c) / q - b[1]]})).promise; await breathe();
+    const gray = new Uint8Array(W2 * H2), n = 1 << 21; for (let y = 0, r = Math.max(1, Math.floor(n / W2)); y < H2; y += r) { const d = ctx.getImageData(0, y, W2, Math.min(r, H2 - y)).data; for (let i = 0, j = y * W2; i < d.length; i += 4, j++) gray[j] = Math.min(d[i], d[i + 1], d[i + 2]); } cv.width = cv.height = 1; await breathe(); return {gray, W: W2, H: H2}; };
+  let G = await shot(px, 0, [0, 0, W, H]); const R = beamPixLines(G.gray, W, H, 1 / px, k / px), segs = R.segs.map(s => [B[0] + s[0] * px, B[1] + s[1] * px, B[0] + s[2] * px, B[1] + s[3] * px, s[4], s[5], s[6]]); await breathe();
+  const angles = pixAngles(G.gray, W, H), out = {segs, styles: BEAM_PIX_STYLES, px, boxes: R.boxes, angles: angles.map(a => +a.deg.toFixed(2))}; await breathe();
+  if (full) { out.fill = pixFill(G.gray, W, H, k / px).map(q => [B[0] + q[0] * px, B[0] + q[1] * px, B[1] + q[2] * px]); await breathe(); const I = pixInk(G.gray, W, H); out.ink = new Float32Array(I.length); for (let i = 0; i < I.length; i += 3) { out.ink[i] = B[0] + I[i] * px; out.ink[i + 1] = B[0] + I[i + 1] * px; out.ink[i + 2] = B[1] + I[i + 2] * px; } await breathe(); }
+  G = null; let id = segs.reduce((m, s) => Math.max(m, s[5]), 0) + 10;
+  for (const a of angles) { const b = a.box.map(v => Math.round(v)), T = await shot(px, a.deg, b), Z = beamPixLines(T.gray, T.W, T.H, 1 / px, k / px), c = Math.cos(a.deg * Math.PI / 180), s = Math.sin(a.deg * Math.PI / 180), back = (x, y) => { const X = (x + b[0]) * px, Y = (y + b[1]) * px; return [B[0] + X * c - Y * s, B[1] + X * s + Y * c]; };
+    Z.segs.forEach(z => { const p = back(z[0], z[1]), q = back(z[2], z[3]), m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; if (m[0] >= B[0] && m[0] <= B[2] && m[1] >= B[1] && m[1] <= B[3]) segs.push([...p, ...q, z[4], id + z[5], z[6]]); }); id = segs.reduce((m, z) => Math.max(m, z[5]), id) + 10; await breathe(); }
+  if (full) { const q = px > 0.3 ? px / 2 : px, w2 = Math.round(w / q), h2 = Math.round(h / q), n = q < px ? 2 : 1, m = Math.round(8 * k / q), out2 = [], mid = P => [P.reduce((t, p) => t + p[0], 0) / P.length, P.reduce((t, p) => t + p[1], 0) / P.length];
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const bx = [Math.max(0, Math.round(a * w2 / n) - m), Math.max(0, Math.round(b * h2 / n) - m), Math.min(w2, Math.round((a + 1) * w2 / n) + m), Math.min(h2, Math.round((b + 1) * h2 / n) + m)], T = await shot(q, 0, bx);
+      pixCross(T.gray, T.W, T.H, k / q).forEach(P => { const Q = P.map(v => [B[0] + (v[0] + bx[0]) * q, B[1] + (v[1] + bx[1]) * q]), c = mid(Q); if (!out2.some(z => dist(mid(z), c) < 0.25 * k)) out2.push(Q); }); await breathe(); }
+    out.cross = out2; }
+  S.beamPix = {[key]: out}; return out;   // (one kept at a time)
 }
 /* no beam layer (a scan's lines, or a framing plan PDF with no layers): any straight line may be a beam's edge; the outlines of filled
    shapes (a column drawn solid) and small closed boxes (a column drawn as its outline, 4" to 4 ft a side) are the supports, and the lines
@@ -19592,15 +19679,16 @@ function slabSource(rect, k, pic){
   src.segs.forEach((q, i) => { if (src.kind[i] === 3) return; used.add(key(q)); segs.push([q[0], q[1], q[2], q[3], q[4], -1]); kind.push(src.kind[i]); });
   ids.forEach(i => { const q = g.segs[i]; if (!used.has(key(q))) { segs.push([q[0], q[1], q[2], q[3], q[4], q[6] || 0]); kind.push(6); } });
   /* the beams' two edges in one piece each (a flat PDF draws the inner beams dashed: a bay would leak through the gaps), the RCC walls' faces as the columns' agent reads them */
+  if (pic && pic.fill) pic.fill.forEach(q => { segs.push([q[0], q[2], q[1], q[2], 0, -1]); kind.push(7); });
   F.runs.forEach(r => { const Q = r.pts || [r.a, r.b], h = r.w * k / 2; for (let i = 1; i < Q.length; i++) { const a = Q[i - 1], b = Q[i], l = dist(a, b); if (!(l > 0)) continue; const n = [-(b[1] - a[1]) / l * h, (b[0] - a[0]) / l * h]; [1, -1].forEach(z => { segs.push([a[0] + z * n[0], a[1] + z * n[1], b[0] + z * n[0], b[1] + z * n[1], 0, -1]); kind.push(1); }); } });
   if (!pic && WL) rccHere(k, rect).walls.forEach(w => [w.f.P, ...(w.f.holes || [])].forEach(P2 => P2.forEach((a, i) => { const b = P2[(i + 1) % P2.length]; segs.push([a[0], a[1], b[0], b[1], 0, -1]); kind.push(2); })));
-  return {segs, kind, how: pic ? "picture" : "lines", names: src.names, runs: F.runs, score: F.runs.length ? beamScore(F, k) : 0, px: pic ? pic.px : 0};
+  return {segs, kind, how: pic ? "picture" : "lines", names: src.names, runs: F.runs, score: F.runs.length ? beamScore(F, k) : 0, px: pic ? pic.px : 0, ink: pic ? pic.ink : null, crosses: pic ? pic.cross : null};
 }
 /* every slab button and sentence comes here: the page's lines first; a scan, or a sheet printed as a picture, is read off its picture */
 async function slabsRun(o){
   await slabsReady; await measReady; o = o || {}; const k = curScale(), g = S.geo[S.key];
   if (k && g && !scaleDoubt() && !slabLayers(g) && (g.images > 0 || !g.segs.length)) { const rect = o.page ? null : (o.rect || viewRect()); if (o.busy) o.busy("Reading the slab off the page's picture…");
-    const A = g.segs.length ? slabSource(rect, k) : {score: 0}, pic = await beamPicture(rect, k), B = slabSource(rect, k, pic); o = Object.assign({}, o, {src: B.score > A.score ? B : A.segs ? A : B}); }
+    const A = g.segs.length ? slabSource(rect, k) : {score: 0}, pic = await beamPicture(rect, k, true), B = slabSource(rect, k, pic); o = Object.assign({}, o, {src: B.score > A.score ? B : A.segs ? A : B}); }
   return slabsAgent(o);
 }
 function slabsAgent(o){
@@ -19610,7 +19698,7 @@ function slabsAgent(o){
   const g = S.geo[S.key]; if (!g || (!g.segs.length && !o.src)) return {error: "This page has no lines to read (a scan is read from its picture: use ▦ Slabs)."};
   // (the structure's layers are read even when switched off for the view: hiding the beams to see the slab does not take them away)
   const rect = o.page ? null : (o.rect || viewRect()), src = o.src || slabSource(rect, k); if (!src.kind.some(x => x === 1 || x === 2)) return {error: "No beams, columns or walls found " + (rect ? "in this view" : "on this page") + " — the slab is traced from them.", none: true};
-  const T = S.texts[S.key] || [], R = SLB.slabCore(src.segs, src.kind, T, k, Object.assign({bool: polyBool, flat: src.how !== "named"}, o, {src: null}));
+  const T = S.texts[S.key] || [], R = SLB.slabCore(src.segs, src.kind, T, k, Object.assign({bool: polyBool, flat: src.how !== "named", ink: src.ink, crosses: src.crosses}, o, {src: null}));
   if (!R.slabs.length) return {error: "No slab traced " + (rect ? "in this view" : "on this page") + " — the beams, columns and walls must close round it." + asideSay(k, rect).replace(/<[^>]+>/g, " "), none: true};
   const bx = runBox(); if (bx) { R.slabs = R.slabs.filter(s => boxHas({kind: "shape", cond: "", pts: s.pts}, bx)); R.gaps = (R.gaps || []).filter(x => inArea(bx, x.at)); if (!R.slabs.length) return {error: "No slab traced inside the boxed area — its middle must be in the box.", none: true}; }
   const made = [], maybe = [], other0 = [], edges = [], had = new Set(P.proj.items.map(i => i.id)); let gross = 0, ded = 0, nOpen = 0, nKept = 0, cutS = {n: 0, sft: 0}; const by0 = (a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1], inch = t => f3(t * 12).replace(/\.?0+$/, "") + "\"";
@@ -19676,7 +19764,8 @@ function slabReport(r){   // gross, each deduction, net, concrete and shuttering
   const ck = rows.filter(q => q.check).sort((a, b) => b.sft - a.sft), mb = (r.maybe || []).slice().sort((a, b) => (b.sft || 0) - (a.sft || 0));
   if (ck.length) say("bot", `<b>Check first: ${ck.length} opening${ck.length === 1 ? "" : "s"}</b> deducted, but not certain (${uArea(ck.reduce((a, q) => a + q.sft, 0))}):` + some(ck, 12, q => `<div style="margin-top:4px">${at(q, esc(q.what) + " · " + f2(uV(q.sft, "Sft")), "Show it")} ${esc(SLAB_WHY[q.how] || "check that it is an opening")}</div>`));
   if (mb.length) say("bot", `<b>Not deducted: ${mb.length} likely opening${mb.length === 1 ? "" : "s"}</b>. If one is open, press Deduct:` + mb.slice(0, 15).map(m => { const z = at(m, esc(m.note || m.what) + (m.sft ? " · " + f2(uV(m.sft, "Sft")) : ""), "Show it"), i = go.length - 1; return `<div style="margin-top:4px">${z} ${esc(m.why)}${m.pts ? ` <button class="btn sm" data-slded="${i}">Deduct</button>` : ". Draw it with ✂ Cut-out"}</div>`; }).join("") + (mb.length > 15 ? `<div class="small">… and ${mb.length - 15} more, smaller</div>` : ""));
-  if (r.edges && r.edges.length) say("bot", `Taken into the slab past the beams, by ${r.edges.length === 1 ? "its note" : "their notes"}: ${r.edges.map(e => at(e, esc(e.what) + " · " + f2(uV(e.sft, "Sft")), "Show it")).join(" ")}. Check that ${r.edges.length === 1 ? "it is" : "they are"} cast with this slab.`);
+  const byNote = (r.edges || []).filter(e => !e.ink), byInk = (r.edges || []).filter(e => e.ink); if (byInk.length) say("bot", `Read off the scan's own lines past the beams (a balcony, a chajja, a bay with a break in its beams): ${byInk.map(e => at(e, f2(uV(e.sft, "Sft")), "Show it")).join(" ")}. Look along the slab's edge there.`);
+  if (byNote.length) say("bot", `Taken into the slab past the beams, by ${byNote.length === 1 ? "its note" : "their notes"}: ${byNote.map(e => at(e, esc(e.what) + " · " + f2(uV(e.sft, "Sft")), "Show it")).join(" ")}. Check that ${byNote.length === 1 ? "it is" : "they are"} cast with this slab.`);
   if (r.note_t && r.note_t.length) aiLog("bot", `You typed ${uLenT(r.said_t / 12)}: it is used in place of the drawing's note (${r.note_t.map(q => esc(q.slab) + " " + uLenT(q.t)).join(", ")}).`);
   if (r.wordless) aiLog("bot", "The lettering of this page is not text (it is drawn as lines, or a picture), so <b>an opening known only by its note is not found</b>: look for VOID, DOUBLE HEIGHT and LIFT, and cut them out with ✂ Cut-out.");
   if (r.skipped && r.skipped.length) aiLog("bot", "Left out: " + r.skipped.length + " " + esc(r.skipped[0]) + (r.skipped.length > 1 ? " (and " + (r.skipped.length - 1) + " more)" : "") + ".");
