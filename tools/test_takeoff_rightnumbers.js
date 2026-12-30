@@ -8,6 +8,10 @@
      slabs   slab area typed twice after a void is checked; a beam's note is no opening; thickness in feet, inches and fractions; a doubtful scale
      beams   two depths of one width; the depth below the slab; tapering and curved beams, and what is not measured
      blocks  block masonry with a wide opening in each room, inside 12" walls, with a 6" wall, and on a second floor of another height
+     price   the report and the legend price a wall by what its rate is per (its cft), as the bill does
+     detail  a detail at another scale beside the plan: the walls, block masonry, beams and slab agents leave it out, and say so
+     gap     a short break in the perimeter beam: no bay lost; a wider one is said
+     doors   the same doors by type, by mark and by their swings: in the bill once; a checked count keeps its marks
      symbols Find similar and My symbols on symbols closer together than they are long
      old     two made-up projects saved by the version of that day (tools/takeoff_old_projects.json): the same totals when opened now
    python -m http.server 8765 --bind 127.0.0.1        (from the repo root)
@@ -363,6 +367,64 @@ PARTS.blocks = async browser => {
   ok(!s6.err && near(s6.rows[S6][0], 28.66, 0.1) && near(s6.rows[S6][1], 28.66 * 0.5 * 11.375, 0.6) && s6.rows[S6][2] === null && s6.rows[I][0] === 0 && near(s6.rows[E][0], 137.32, 0.1), "a 6\" wall across: its own item, 28.66 × 0.5 × 11.375 = 163.00 cft, no number of blocks (" + JSON.stringify(s6.err || s6.rows) + ")");
   ok(!op.err && Object.values(op.rows).reduce((a, x) => a + x[0], 0) > 100, "one whole side open: its walls are taken or listed, never “no walls found” (" + JSON.stringify([op.err || op.rows, op.left, op.open]) + ")");
   ok(g.floors[1].length === 2 && JSON.stringify(g.floors[1][0]) === JSON.stringify(g.floors[0][0]) && near(g.floors[1][1][1], 13.375) && near(g.floors[1][1][2], 121.32 * 0.67 * 13.375, 1), "a second floor 14 ft high: its walls go into a condition of their own, and the first floor's quantity stays (" + JSON.stringify(g.floors) + ")");
+};
+PARTS.price = async browser => {
+  const A = await open(browser, "Price", PDF1("plan.pdf", 800, 600, [[100, 100, 300, 100], [100, 107.5, 300, 107.5]])), {T} = A; await T(AH);
+  const r = await T(() => { const Z = zdTakeoff, src = {rateSrc: "test", rateDate: "2026-12-30"}, bill = c => { const l = Z.billLines().find(x => x.c === c); return +(l.qty * l.rate).toFixed(2); }, out = {};
+    H.clean(); const a = H.C(Object.assign({name: "Wall vol", type: "linear", unit: "ft", h: 10, t: 0.75, bq: "vol", rate: 300}, src)), it = H.I(a, "shape", [[100, 100], [300, 100]]), b = H.C(Object.assign({name: "Floor", rate: 50}, src)); H.I(b, "shape", H.R(0, 5, 10, 10)); const c = H.C({name: "No rate", type: "linear", unit: "ft", h: 10, t: 0.75}); H.I(c, "shape", [[100, 300], [300, 300]]);
+    const rep = () => { const R = Z.reportBuild({grp: "cond", rows: "items"}), g = R.byCond.find(x => x.c === a); return [+g.amt.toFixed(2), +g.qty.toFixed(3), g.unit, +R.amt.toFixed(2)]; };
+    out.plain = [bill(a), rep()]; const R = Z.reportBuild({}); out.floor = +R.byCond.find(x => x.c === b).amt.toFixed(2); out.none = [R.byCond.find(x => x.c === c).qty, R.byCond.find(x => x.c === c).unit];
+    out.rows = R.groups.flatMap(g => g.rows).filter(x => x.c === a).map(x => [+x.qty.toFixed(3), x.unit, x.rate, +x.amt.toFixed(2)]);
+    H.I(a, "open", [[150, 100], [180, 100]], {ow: 3, oh: 7}); it.nos = 2; out.door = [bill(a), rep()]; out.sum = Z.reportBuild({rows: "sum", grp: "page"}).amt; const d = document.createElement("div"); d.innerHTML = "<svg>" + Z.pageOverlaySvg(Z.S.fileId, 1, 1, 800, 600, {legend: "tl", lsz: "m", meas: true, lbl: false, mk: false, lcols: ["amt"]}) + "</svg>"; out.leg = [...d.querySelectorAll("text")].map(x => x.textContent); return out; });
+  ok(near(r.plain[0], 45000) && near(r.plain[1][0], 45000), "20 ft × 10 × 0.75 = 150 cft at PKR 300: the report says 45,000 as the bill does, not 6,000 (" + JSON.stringify(r.plain) + ")");
+  ok(r.rows.length === 1 && near(r.rows[0][0] * r.rows[0][2], r.rows[0][3]) && r.rows[0][1] === "cft", "…its line shows the 150 cft the rate is for, so quantity × rate = amount (" + JSON.stringify(r.rows) + ")");
+  ok(near(r.door[0], 2 * 45000 - 3 * 7 * 0.75 * 300) && near(r.door[1][0], r.door[0]) && near(r.sum, r.door[0] + 5000), "Nos 2 and a 3 × 7 door: bill and report the same (" + JSON.stringify([r.door, r.sum]) + ")");
+  ok(near(r.floor, 5000) && near(r.none[0], 20) && r.none[1] === "ft", "a floor in Sft and a wall with no rate read as before (" + JSON.stringify([r.floor, r.none]) + ")");
+  ok(r.leg.includes("85,275.00"), "the legend on a marked-up page: the same amount (" + JSON.stringify(r.leg) + ")");
+  await A.close();
+};
+PARTS.detail = async browser => {
+  const w = (x0, y0, x1, y1, t) => [[x0, y0, x1, y0], [x0, y1, x1, y1], [x0, y0, x0, y1], [x1, y0, x1, y1]], A = await open(browser, "Detail", PDF1("plan.pdf", 800, 600, [...w(100, 100, 500, 107.5), ...w(100, 400, 300, 407.5)])), {T} = A; await T(AH);
+  const r = await T(() => { const Z = zdTakeoff, P = Z.P.proj, out = {}; H.clean(); const len = () => +P.items.filter(i => i.wallAuto || i.blockAuto).reduce((a, i) => a + Math.hypot(i.pts[1][0] - i.pts[0][0], i.pts[1][1] - i.pts[0][1]) / 10, 0).toFixed(2);
+    Z.wallsAgent({t: 0.75, page: true}); out.none = len(); H.clean(); P.viewports = {[Z.S.key]: [{id: "v1", name: "Detail A", r: [60, 360, 360, 460], ptPerFt: 20, text: "test"}]};
+    const a = Z.wallsAgent({t: 0.75, page: true}); out.walls = [len(), a.detail]; out.th = Z.wallThicknesses(null).map(x => +x.len.toFixed(1)); H.clean(); P.viewports = {[Z.S.key]: [{id: "v1", name: "Detail A", r: [60, 360, 360, 460], ptPerFt: 10, text: "test"}]};
+    Z.wallsAgent({t: 0.75, page: true}); out.same = len(); return out; });
+  ok(near(r.none, 60), "no detail marked: 40 + 20 ft of 9\" wall, as before (" + r.none + ")");
+  ok(near(r.walls[0], 40) && JSON.stringify(r.walls[1] || "").includes("Detail A"), "the 20 ft is a 4½\" wall 10 ft long in a detail at twice the scale: only the plan's 40 ft is measured, and the detail is named (" + JSON.stringify(r.walls) + ")");
+  ok(near(r.same, 60), "a viewport at the page's own scale is measured (" + r.same + ")");
+  await A.close();
+};
+PARTS.gap = async browser => {
+  const S2 = (g, at) => { const x = at || 480, side = y => g ? [...DL("S-Beam", 0, y, x, y), ...DL("S-Beam", x + g, y, 720, y)] : DL("S-Beam", 0, y, 720, y), inn = y => g ? [...DL("S-Beam", 12, y, x, y), ...DL("S-Beam", x + g, y, 708, y)] : DL("S-Beam", 12, y, 708, y);
+    return [...side(0), ...inn(12), ...DL("S-Beam", 0, 0, 0, 480), ...DL("S-Beam", 720, 0, 720, 480), ...DL("S-Beam", 0, 480, 720, 480), ...DL("S-Beam", 12, 12, 12, 468), ...DL("S-Beam", 708, 12, 708, 468), ...DL("S-Beam", 12, 468, 708, 468), ...DL("S-Beam", 354, 12, 354, 468), ...DL("S-Beam", 366, 12, 366, 468), ...DT("Text", 120, -40, 12, "BEAMS FRAMING LAYOUT PLAN"), ...DT("Text", 120, -70, 9, 'SLAB THICKNESS = 6"')]; };
+  const run = async (n, g) => { const A = await open(browser, n, DXF("slab.dxf", S2(g))); await A.T(AH); const r = await A.T(() => { H.wipe(); const Z = zdTakeoff, r = Z.slabsAgent({page: true}), c = Z.P.proj.conds.find(x => /slab/i.test(x.name)); return {net: c ? +Z.condTotals(c).net.toFixed(2) : 0, err: r && r.error, gaps: r && r.gaps, log: H.log().slice(-700)}; }); await A.close(); return r; };
+  const [a, b] = await Promise.all([run("Whole", 0), run("Break 9", 9)]), [c, d] = await Promise.all([run("Break 24", 24), run("Break 60", 60)]);
+  ok(near(a.net, 2400, 1), "a 60 × 40 ft slab, its beam unbroken: 2,400 Sft (" + a.net + ")");
+  ok(near(b.net, 2400, 10) && b.gaps && b.gaps.length, "a 9\" break in the perimeter beam: 2,400 Sft, not 1,121, and the break is said (" + JSON.stringify([b.net, b.gaps]) + ")");
+  ok(near(c.net, 2400, 10), "a 2 ft break: the same (" + c.net + ")");
+  ok(d.net < 1300 && /left out|open/i.test(JSON.stringify(d.gaps || "") + d.log) && d.gaps && d.gaps.some(x => x.open), "a 5 ft break is not closed, and the bay it leaves out is said (" + JSON.stringify([d.net, d.gaps]) + ")");
+};
+PARTS.doors = async browser => {
+  const A = await open(browser, "Doors", APT()), {T} = A; await T(AH);
+  const r = await T(async () => { const Z = zdTakeoff, P = Z.P.proj, out = {}, D = () => P.items.reduce((a, i) => { const c = P.conds.find(x => x.id === i.cond); return a + (c.type === "count" && /^(D\d|Doors)/.test(c.name) ? i.pts.length : 0); }, 0), by = () => { const o = {}; P.items.forEach(i => { const c = P.conds.find(x => x.id === i.cond); o[c.name] = (o[c.name] || 0) + i.pts.length; }); return o; };
+    H.wipe(); await Z.agentCount("DOORS", "page", "type"); out.type = D(); await Z.agentCount("DOORS", "page", "mark"); out.mark = [D(), by()]; await Z.agentSwings(); out.swing = [D(), by(), H.log().slice(-500)];
+    H.wipe(); await Z.agentSwings(); out.sw0 = D(); await Z.agentCount("DOORS", "page", "mark"); out.sw1 = [D(), by()];
+    H.wipe(); await Z.agentCount("D1", "page", "mark"); out.d1 = D(); P.items[0].qa = "checked"; await Z.agentCount("DOORS", "page", "type"); out.part = [D(), by()]; await Z.agentCount("WINDOWS", "page", "mark"); out.win = H.nos(/^W/); return out; });
+  ok(r.type === 8 && r.mark[0] === 8 && r.swing[0] === 8, "8 doors counted by type, then by mark, then by their swings: 8 in the bill, not 16 or 24 (" + JSON.stringify([r.type, r.mark, r.swing.slice(0, 2)]) + ")");
+  ok(r.sw0 === 8 && r.sw1[0] === 8, "by their swings first, then by mark: 8 (" + JSON.stringify([r.sw0, r.sw1]) + ")");
+  ok(r.d1 === 5 && r.part[0] === 8 && r.win > 0, "D1 counted and checked, then the doors by type: only the 3 not counted yet are added (" + JSON.stringify([r.d1, r.part, r.win]) + ")");
+  const s = await T(async () => { const Z = zdTakeoff, P = Z.P.proj, by = () => { const o = {}; P.items.forEach(i => { const c = P.conds.find(x => x.id === i.cond); o[c.name] = (o[c.name] || 0) + i.pts.length; }); return o; };
+    H.wipe(); await Z.agentCount("DOORS", "page", "type"); await Z.agentCount("DOORS", "page", "mark"); const b = [...document.querySelectorAll("[data-twin]")].pop(); if (b) b.click(); const swap = by(); Z.undoAny(); const back = by();
+    H.wipe(); await Z.agentCount("D1", "page", "mark"); const c = H.C({name: "Doors", type: "count", unit: "Nos"}); H.I(c, "shape", P.items[0].pts.map(q => q.slice())); return {swap, back, chk: Z.validate().map(x => x.msg).filter(x => /counted twice/.test(x))}; });
+  ok(JSON.stringify(s.swap) === '{"D1":5,"D2":2,"D3":1}' && JSON.stringify(s.back) === '{"Doors":8}', "“Count them by mark instead” moves them, one undo puts them back (" + JSON.stringify([s.swap, s.back]) + ")");
+  ok(s.chk.length === 1 && /5 doors/.test(s.chk[0]), "an older project with the same 5 doors in two conditions: Check takeoff names both (" + s.chk.join("; ") + ")");
+  const cut = await T(async () => { const Z = zdTakeoff, k = Z.S.key, was = Z.LIM.lines, n = Z.S.geo[k].segs.length; Z.LIM.lines = 50; delete Z.S.geo[k]; await Z.indexPage(); const g = Z.S.geo[k], out = [n, g.segs.length, g.cut, document.getElementById("toast") ? document.getElementById("toast").textContent : document.body.innerText.match(/more than 50 lines[^\n]*/) + "", Z.validate().map(x => x.msg).filter(x => /not read/.test(x)).length]; Z.LIM.lines = was; delete Z.S.geo[k]; await Z.indexPage(); out.push(Z.S.geo[k].cut); return out; });
+  ok(cut[1] === 50 && cut[2] === cut[0] - 50 && /not read/.test(cut[3]) && cut[4] === 1 && cut[5] === 0, "lines past the page's limit: their number said when the page opens and in Check takeoff (" + JSON.stringify(cut) + ")");
+  const c = await T(() => { const Z = zdTakeoff, P = Z.P.proj; H.wipe(); const c = H.C({name: "Marks", type: "count", unit: "Nos"}), it = H.I(c, "shape", [[120, 120], [140, 120]], {qa: "checked", qaBy: "Tester"}); Z.S.cond = c.id; return [c.id, it.id]; });
+  await T(id => { zdTakeoff.S.cond = id; zdTakeoff.setTool && zdTakeoff.setTool("count"); zdTakeoff.refresh(); }, c[0]); const at = await T(() => { const Z = zdTakeoff, v = Z.S.view, b = document.getElementById("stage").getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+  await A.page.mouse.click(at[0], at[1]); await A.wait(400); const m = await T(id => zdTakeoff.P.proj.items.filter(i => i.cond === id).map(i => [i.qa || "", i.pts.length]), c[0]);
+  ok(m.length === 2 && m[0][0] === "checked" && m[0][1] === 2 && m[1][0] !== "checked" && m[1][1] === 1, "a mark clicked into a checked count starts a new one, to check; the checked one keeps its 2 (" + JSON.stringify(m) + ")");
+  await A.close();
 };
 PARTS.symbols = async browser => {
   const R = (x, y, w, h) => [[x, y, x + w, y], [x + w, y, x + w, y + h], [x + w, y + h, x, y + h], [x, y + h, x, y]], L = [];   // 10 pt = 1 ft

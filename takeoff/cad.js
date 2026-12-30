@@ -1284,15 +1284,15 @@ export async function cadDrawAsync(ctx, pg, v, o, stale){
    noise to snap to) unless o.hatch (the vector trace: a wall's hatch tells a 9" wall from a 9" gap, a column from a pocket); its text
    as [{s, x, y, w, h, r}] (x, y the baseline's start, r its turn) */
 export function cadIndex(pg, max, ed, o){   // ed: AutoCAD-mode edits — the objects taken out are left out, the edited ones put in; s[8] says where a line came from (its primitive, or -1 - the edited object's index)
-  const segs = [], styles = [], six = new Map(), O = pg.ops, X = pg.xy, hp = ed && ed.hp, ht = ed && ed.ht; let sp = 0; max = max || 600000;
+  const segs = [], styles = [], six = new Map(), O = pg.ops, X = pg.xy, hp = ed && ed.hp, ht = ed && ed.ht; let sp = 0, cut = 0; max = max || 600000;   // cut: the lines past max, not read
   const mn = Math.min(0.05, Math.max(0.01, 0.06 * (pg.ptPerFt > 0 ? pg.ptPerFt : 1)));   // pieces shorter than this (pt) are left out: 0.05 pt, or 0.06 ft on a drawing laid out small (a wall's 4" end stays in at 1:2400)
   const kix = key => { let si = six.get(key); if (si === undefined) { si = styles.length; styles.push(key); six.set(key, si); } return si; };
   const styleOf = (st, fill) => { const w = fill ? 0 : st.wid > 0 ? st.wid : st.lw * 72 / 25.4; return kix((st.c === INK ? "#000000" : hex6(st.c)) + "|" + Math.round(w * 10) / 10); };
-  for (let i = 0; i < pg.n && segs.length < max; i++) {
+  for (let i = 0; i < pg.n; i++) {
     const kd = pg.kind[i]; if (kd === 3 || (pg.pf[i] === 1 && !(o && o.hatch)) || (hp && hp[i])) continue;
     const st = pg.styles[pg.sty[i]], fill = kd === 1 || kd === 2, si = styleOf(st, fill);
     const f0 = (fill ? 4 : st.dash ? 2 : 0) | (pg.pf[i] === 1 ? 16 : 0), li = pg.lay[i];
-    const push = (a, b, c, d, f) => { if (Math.abs(a - c) + Math.abs(b - d) > mn && segs.length < max) segs.push([a, b, c, d, f, sp, si, li, i]); };
+    const push = (a, b, c, d, f) => { if (Math.abs(a - c) + Math.abs(b - d) > mn) { if (segs.length < max) segs.push([a, b, c, d, f, sp, si, li, i]); else cut++; } };
     let q = pg.q0[i], cx = 0, cy = 0, sx = 0, sy = 0;
     for (let j = pg.p0[i], e = pg.p0[i + 1]; j < e; j++) { const op = O[j];
       if (op === 0) { cx = sx = X[q]; cy = sy = X[q + 1]; sp++; q += 2; }
@@ -1307,7 +1307,7 @@ export function cadIndex(pg, max, ed, o){   // ed: AutoCAD-mode edits — the ob
     ix.segs.forEach(g => { if (g[5] > top) top = g[5]; segs.push([g[0], g[1], g[2], g[3], g[4], sp0 + g[5], kix(ix.styles[g[6]]), g[7], -1 - (nA + k)]); }); sp = sp0 + top + 1;
     ix.texts.forEach(t => texts.push(t)); });
   for (let i = 0; i < pg.tn; i++) { if (ht && ht[i]) continue; const m = 6 * i, M = pg.tM, em = Math.hypot(M[m + 2], M[m + 3]); texts.push({s: pg.tS[i], x: M[m + 4], y: M[m + 5], w: Math.hypot(M[m], M[m + 1]) * pg.tW[i], h: em || 6, r: Math.atan2(M[m + 1], M[m]), li: pg.tL[i]}); }   // r: the baseline's turn on the page, as a PDF's text has it
-  return {segs, styles, texts};
+  return {segs, styles, texts, cut};
 }
 
 /* ------------------------------------------------------------------ copies: AutoCAD-mode Move, Copy, Rotate, Mirror and Scale, and Paste
