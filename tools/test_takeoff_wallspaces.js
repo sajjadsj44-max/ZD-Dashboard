@@ -123,5 +123,12 @@ let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) fails++; console.log((
     ok(one(S([[0, 0], [10, 0], [10, 1], [5.5, 1], [5.5, 6], [4.5, 6], [4.5, 1], [0, 1]]), 15, 15, 0), "a T: the through wall 10 ft, the other 5 ft from its face");
     ok(one([...B(0, 0, 10, 1), ...B(0, 0, 10, 1), [20, 0, 70, 0]], 10, 10, 0), "drawn twice, counted once"); const two = F([...B(0, 0, 10, 1), ...B(10, 0, 1, 8)]); ok(two.length === 2 && nr(two[0].A + two[1].A, 18), "two walls sharing a side are two");
     ok(M.rccFaces([[0, 0, 100, 0], [100, 0, 100, 50]], k).length === 0 && nr(M.rccFaces([[0, 0, 100, 0], [100, 0, 100, 50]], k).open, 150), "lines that close nothing are no wall, and their length is told"); }
+  console.log("a framing plan over a floor plan, and the beams over its walls");
+  { const A = []; for (let i = 0; i < 8; i++) for (let j = 0; j < 5; j++) A.push({x: i * 25, y: j * 20, a: 2, b: (i + j) % 3 ? 3 : 2}); const B = A.filter((_, i) => i % 7).map(p => ({...p, x: p.x + 312.4, y: p.y - 77.13})), nr = (a, b) => Math.abs(a - b) < 1e-6;
+    const s = M.planShift(A, B); ok(s && s.n === 34 && nr(s.dx, 312.4) && nr(s.dy, -77.13) && M.planSure(s), "40 columns, six not drawn on the other plan: moved by 312.40, −77.13 ft, all 34 meet");
+    const g = M.planShift(A, B.map(p => ({...p, a: p.a + 0.4, b: p.b + 0.4}))); ok(g && g.n === 34 && nr(g.dx, 312.4) && !g.sized, "the columns another size on that floor: lined up by their places");
+    const U = A.map(p => ({...p, b: 2})), amb = M.planShift(U, U.filter(p => p.x >= 25)); ok(!M.planSure(amb), "one size, one bay cut off: it fits two ways, so it is not sure"); ok(M.planShift(A.slice(0, 2), B) === null, "two columns line nothing up");
+    const w = [{a: [0, 0], b: [20, 0], t: 0.667}, {a: [0, 10], b: [20, 10], t: 0.333}, {a: [5, 0], b: [5, 10], t: 0.333}], R = M.beamsOnWalls(w, [{a: [2, 0.1], b: [18, 0.1], w: 1, d: 1.75}, {a: [10, 0], b: [19, 0], w: 1, d: 2.5}, {a: [0, 10.8], b: [20, 10.8], w: 1, d: 1.75}]), of = j => R.filter(r => r.j === j);
+    ok(R.length === 2 && nr(of(1)[0].L, 9) && nr(of(0)[0].L, 8), "two beams over one wall: the deeper has its 9 ft, the other the 8 ft left of its 16 — no foot twice"); ok(!R.some(r => r.i > 0), "a beam beside a wall, or across it, is not over it"); }
   console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall ${n} passed`); process.exit(fails ? 1 : 0);
 })();
