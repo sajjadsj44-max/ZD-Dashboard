@@ -64,5 +64,10 @@ let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) fails++; console.log((
     ok(M.missedWalls([p(0.5, 0, 0.585, 20, 0.585, "width")], [p(0.67, 0, 0, 20, 0)], k).length === 0, "two lines one of which is a wall's own face are the space beside that wall, not a second wall");
     const G = [{u: [1, 0], n: [0, 1], L: [{o: 0, t0: 0, t1: 5 * k}, {o: 0, t0: 5.05 * k, t1: 10 * k}, {o: 0.54 * k, t0: 0, t1: 10 * k}, {o: 3 * k, t0: 0, t1: 10 * k}]}], q = M.loosePairs(G, k);
     ok(q.length === 1 && Math.abs(q[0].t - 0.54) < 1e-6 && Math.abs(q[0].b[0] - q[0].a[0] - 10 * k) < 1e-6 && Math.abs(q[0].a[1] - 0.27 * k) < 1e-6, "a pair 6 1/2\" apart, one face drawn in two pieces: one candidate 10 ft long on its centre line"); }
+  console.log("lintels");
+  { const R = M.lintelRows([{mark: "D4", w: 2.5, t: 0.33, nos: 63}, {mark: "D2", w: 3.5, t: 0.67, nos: 44}, {mark: "D2", w: 3.5, t: 0.67, nos: 1}, {mark: "D2", w: 3.5, t: 0.33, nos: 39}, {mark: "W9", w: 13, t: 0.67}, {mark: "X", w: 0, t: 0.67}]), f = (m, t) => R.find(r => r.mark === m && r.t === t);
+    ok(R.length === 4 && f("D2", 0.67).nos === 45 && f("D2", 0.67).L === 6.5 && f("D2", 0.67).D === 1 && f("D4", 0.33).L === 5.5, "by mark, width and wall: D2 in 8\" 44 + 1 = 45 Nos × 6.50 × 0.67 × 1.00, D4 in 4\" 63 Nos × 5.50 × 0.33 × 1.00");
+    ok(Math.abs(f("D2", 0.33).cft - 39 * 6.5 * 0.33) < 0.001 && f("W9", 0.67).D === 0 && f("W9", 0.67).cft === 0, "39 × 6.5 × 0.33 = 83.655 cft; one 16 ft long has no depth of its own: to be given");
+    ok([4, 4.01, 8, 8.01, 15, 15.01].map(M.lintelDepth).join() === "0.75,1,1,1.25,1.25,0", "depth 0.75 up to 4 ft long, 1.00 up to 8, 1.25 up to 15"); }
   console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall ${n} passed`); process.exit(fails ? 1 : 0);
 })();

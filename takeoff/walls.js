@@ -170,3 +170,12 @@ export function missedWalls(no, taken, k, least = 2){
   no.map(r => ({r, d: dir(r)})).sort((p, q) => (p.r.why === "width") - (q.r.why === "width") || q.d.L - p.d.L).forEach(({r, d}) => left(r, d, T).forEach(([a, b]) => { if (b - a < least * k) return; const at = v => [r.a[0] + d.x * v, r.a[1] + d.y * v], m = {t: r.t, a: at(a), b: at(b), why: r.why, ft: (b - a) / k}; out.push(m); T.push({r: m, d: dir(m)}); }));
   return out.sort((p, q) => q.ft - p.ft);
 }
+/* lintels: one over every opening a wall runs through. Length = the opening's width + its bearing on both sides (1.5 ft each unless typed); width = the
+   wall; depth by the length: 0.75 ft up to 4 ft long, 1.00 up to 8, 1.25 up to 15, over that to be given (0). ops: [{mark, w, t, nos}] -> rows [{mark, w, t, nos, L, D, cft}],
+   openings of one mark, width and wall together, the thickest wall and widest opening first */
+export const lintelDepth = L => L <= 4 ? 0.75 : L <= 8 ? 1 : L <= 15 ? 1.25 : 0;
+export function lintelRows(ops, bearing = 1.5){
+  const M = new Map(), r2 = v => Math.round(v * 100) / 100;
+  ops.forEach(o => { if (!(o.w > 0) || !(o.t > 0)) return; const w = r2(o.w), t = r2(o.t), key = (o.mark || "") + "|" + w + "|" + t, m = M.get(key) || {mark: o.mark || "", w, t, nos: 0, of: []}; m.nos += o.nos > 0 ? o.nos : 1; if (o.id) m.of.push(o.id); M.set(key, m); });
+  return [...M.values()].map(m => { const L = r2(m.w + 2 * bearing), D = lintelDepth(L); return Object.assign(m, {L, D, cft: Math.round(m.nos * L * m.t * D * 1000) / 1000}); }).sort((a, b) => b.t - a.t || b.w - a.w || (a.mark < b.mark ? -1 : 1));
+}

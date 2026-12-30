@@ -9,6 +9,7 @@
      beams   two depths of one width; the depth below the slab; tapering and curved beams, and what is not measured
      blocks  block masonry with a wide opening in each room, inside 12" walls, with a 6" wall, and on a second floor of another height
      review  the review list: largest first, accept / reject / ignore remembered, a wall of an odd thickness listed as "wall?", the part to review beside each total
+     lintels one over every opening of the walls: length with its bearings, depth by the length, corrected in the list, run again
      price   the report and the legend price a wall by what its rate is per (its cft), as the bill does
      detail  a detail at another scale beside the plan: the walls, block masonry, beams and slab agents leave it out, and say so
      gap     a short break in the perimeter beam: no bay lost; a wider one is said
@@ -418,6 +419,25 @@ PARTS.review = async browser => {
   ok(at.svg === 1 && b9 && b9.on === "wall?", "the dashed line on the drawing opens its row (" + JSON.stringify([at.svg, b9 && b9.on]) + ")");
   await page.focus("#rvBox"); await page.keyboard.press("Escape"); await wait(200); ok(await box() === null, "Esc closes the list");
   if (process.env.TK_SHOTS) { await T(() => zdTakeoff.reviewOpen("")); await wait(500); await page.screenshot({path: path.join(process.env.TK_SHOTS, "review.png")}); }
+  await A.close();
+};
+/* lintels over a 4 ft and a 3 ft doorway in an 8" wall: 4 + 1.5 + 1.5 = 7 ft and 6 ft long, both 1 ft deep: (7 + 6) × 0.67 × 1 = 8.71 cft */
+PARTS.lintels = async browser => {
+  const A = await open(browser, "Lintels", PLAN({out: 0.67, cross: 0.67, doors: [[6, 10], [26, 29]]})), {page, T, wait} = A; await T(AH);
+  await T(() => { H.clean(); const Z = zdTakeoff, at = p => [200 + p[0] * 10, 150 + p[1] * 10]; Z.refresh(); Z.blockMasonryAgent({floor: 12, slab: 7.5, dh: 7, page: true, tags: {D2: {w: 4, h: 7, at: [at([8, 28.5])]}}}); });
+  const net = () => T(() => +zdTakeoff.P.proj.conds.filter(c => c.blockKey).reduce((a, c) => a + zdTakeoff.condTotals(c).net, 0).toFixed(3)), n0 = await net();
+  const st = () => T(() => { const Z = zdTakeoff, P = Z.P.proj, L = P.items.filter(i => i.lintAuto), k = P.scales[Z.S.key].ptPerFt; return {n: L.length, L: L.map(i => +(Math.hypot(i.pts[1][0] - i.pts[0][0], i.pts[1][1] - i.pts[0][1]) / k).toFixed(3)).sort(), lab: L.map(i => i.label).sort(), c: P.conds.filter(c => c.lintKey).map(c => [c.name, c.t, c.h, +Z.condTotals(c).net.toFixed(3)])}; });
+  const go = async fn => { await T(() => { window.LP = zdTakeoff.lintelsDialog(); }); await page.waitForSelector("#ltL table"); if (fn) await fn(); const seen = await T(() => document.getElementById("ltL").innerText.replace(/\s+/g, " ")); await page.click("#dlgOk"); await T(() => window.LP); await wait(150); return seen; };
+  const s1 = await go(), a = await st();
+  ok(a.n === 2 && a.L.join() === "6,7" && a.lab.join() === "Lintel over D2,Lintel over Doorway, no tag" && a.c.length === 1 && a.c[0][0] === 'RCC lintel 8" × 12"' && near(a.c[0][3], 13 * 0.67, 0.02) && /2 Nos · 8.71/.test(s1), "over a 4 ft D2 and a 3 ft doorway: 7 and 6 ft long, 1 ft deep, 13 × 0.67 × 1 = 8.71 cft (" + JSON.stringify(a) + ")");
+  ok(near(await net(), n0), "the masonry is as it was: lintels are not taken off it");
+  const b = (await go(async () => { await page.fill("#ltB", "0.75"); await page.fill('[data-ld="0"]', "0.5"); }), await st());
+  ok(b.n === 2 && b.L.join() === "4.5,5.5" && b.c.length === 2 && near(b.c.reduce((q, c) => q + c[3], 0), 5.5 * 0.67 * 0.5 + 4.5 * 0.67 * 1, 0.02), "again with 0.75 ft bearings and the first one 0.5 ft deep: the earlier two go, 5.5 × 0.67 × 0.5 + 4.5 × 0.67 × 1 = 4.86 cft (" + JSON.stringify(b.c) + ")");
+  const f = await T(() => { const Z = zdTakeoff, P = Z.P.proj, o = P.items.find(i => i.kind === "open" && /D2/.test(i.label)); o.oh = P.conds.find(c => c.id === o.cond).h; const r = Z.lintelOps(true); o.oh = 7; P.floors = {[Z.S.key]: [{id: "FLa", name: "Typical", n: 4, r: [0, 0, 800, 600]}]}; const t = Z.lintelOps(true).ops.map(x => x.nos); P.floors = {}; return {n: r.ops.length, full: r.full, t}; });
+  ok(f.n === 1 && f.full === 1 && f.t.join() === "4,4", "an opening as high as its wall has none; on a typical floor × 4 each stands for 4 (" + JSON.stringify(f) + ")");
+  const ask = await T(async () => { const n = setInterval(() => { const c = document.getElementById("dlgBack"); if (c.classList.contains("on")) { window.LT = document.getElementById("dlgT").innerText; document.getElementById("dlgCancel") ? document.getElementById("dlgCancel").click() : document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true})); } }, 40); try { await Promise.race([zdTakeoff.agentCmd("make the lintel list"), new Promise(r => setTimeout(r, 4000))]); } finally { clearInterval(n); } return window.LT; });
+  ok(/^Lintels/.test(ask || ""), "“make the lintel list” opens it (" + ask + ")");
+  if (process.env.TK_SHOTS) { await page.keyboard.press("Escape"); await T(() => { zdTakeoff.lintelsDialog(); }); await wait(400); await page.screenshot({path: path.join(process.env.TK_SHOTS, "lintels.png")}); await page.keyboard.press("Escape"); }
   await A.close();
 };
 PARTS.price = async browser => {
