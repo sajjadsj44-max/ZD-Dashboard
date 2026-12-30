@@ -72,7 +72,7 @@ const near = (a, b, e) => Math.abs(a - b) <= (e == null ? 1e-3 : e);
   ok(near(R.wall.cft, 134.25) && near(R.wall.vol, 134.25), "…the same as the wall measured in cft (" + R.wall.cft + ", " + R.wall.vol + ")");
   ok(near(R.wall.area, 179), "its wall area: 200 − 21 = 179 Sft (" + R.wall.area + ")");
   ok(near(R.wall.sft, 358) && near(R.wall.sftVol, 179 * 0.05), "a 2-face finish in Sft: 2 × 179 = 358 Sft, its volume one face × T (" + R.wall.sft + ", " + R.wall.sftVol + ")");
-  ok(near(R.wall.noH, 127.5), "an opening with no height given still goes off at the wall's height, as before (" + R.wall.noH + ")");
+  ok(near(R.wall.noH, 150), "an opening with no height given takes nothing off (the export check lists it as an error) (" + R.wall.noH + ")");
   ok(/Wall area \(× H, less openings\): 179\.000/.test(R.wall.panel) && /Volume \(× H × T, less openings\): 134\.250/.test(R.wall.panel), "the condition panel shows the same (" + R.wall.panel + ")");
   ok(/= 134\.250 cft/.test(R.wall.mat) && /openings at their own height/.test(R.wall.mat), "the materials work on the same volume (" + R.wall.mat + ")");
   ok(near(R.wall.legArea, 179) && near(R.wall.legVol, 134.25), "the legend's wall area / volume too (" + R.wall.legArea + ", " + R.wall.legVol + ")");

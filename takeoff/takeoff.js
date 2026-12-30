@@ -3606,8 +3606,9 @@ function rowsOf(it, k, one){   // one: a single floor — a typical floor folder
   }
   else if (c.type === "linear") {
     if (it.kind === "open") {
-      const sch = schOf(it.sch), w = sch ? +sch.w : it.ow ? +it.ow : rD(dist(it.pts[0], it.pts[1]) / k), h = sch ? +sch.h : +it.oh || 0, faces = c.unit === "Sft" ? (+c.faces || 1) : 1;
+      const sch = schOf(it.sch), w = sch ? +sch.w : it.ow ? +it.ow : rD(dist(it.pts[0], it.pts[1]) / k), h = openDH(it, c), faces = c.unit === "Sft" ? (+c.faces || 1) : 1;
       const r = c.unit === "ft" ? R({nos, L: rD(w), desc: "opening"}) : c.unit === "Sft" ? R({nos: nos * faces, L: rD(w), H: rD(h), desc: "opening"}) : R({nos, L: rD(w), W: rD(+c.t || 0), H: rD(h), desc: "opening"});
+      if (c.unit !== "ft" && openH(it) > h) r.tall = openH(it);
       if (c.unit !== "ft" && r3(w) * r3(h) <= (+c.dedMin || 0)) r.below = true;
       rows = [r];
     } else {
@@ -3630,17 +3631,59 @@ function rowsOf(it, k, one){   // one: a single floor — a typical floor folder
     if (it.kind === "ded") { const tot = rows.reduce((a, r) => a + Math.abs(qty(r)), 0) / nos; if (tot <= (+c.dedMin || 0)) rows.forEach(r => { r.below = true; }); }   // (each one against the threshold, not Nos × it)
     if (crossed(it)) rows.forEach(r => { r.bad = "crosses"; });   // its sides cross: no quantity (the area by coordinates is not the area drawn)
   }
+  if (it.kind === "ded" && c.type === "area" && rows[0] && !rows[0].bad) {   // a void: only its part inside its areas, and not what another void takes off already (dedCut)
+    const x = dedCut(it, k);
+    if (x) { const q = x.ring ? rectilinear(x.ring.map(ft), 0.002 * Math.max(1, Math.sqrt(x.a / k / k))) : null, one1 = q && q.length === 1 && Math.abs(q[0].L * q[0].W - x.a / k / k) <= Math.max(0.005, 1e-6 * x.a / k / k);
+      rows = [R(Object.assign({nos, H: rows[0].H, how: "cut", sides: x.sides, out: x.out / k / k, dup: x.dup / k / k, whole: x.whole / k / k}, one1 ? {L: rD(q[0].L), W: rD(q[0].W)} : {A: rA(x.a / k / k)}))]; rows[0].below = x.below; } }
   const rp = one ? 1 : repOf(it); if (rp > 1) rows.forEach(r => { r.T = rp; });   // in a typical floor folder (× N floors): one more printed factor, after the threshold test (that is per floor)
   rows.forEach(r => { r.qty = r.below || r.bad ? 0 : qty(r); });
   return rows;
 }
+/* what a void (a deduction in an area condition) really takes off: the part of it inside the areas of its condition on its page, less what
+   the voids counted before it take off there already — so overlapping voids come off once and a void past the edge only as far as the
+   edge. Those with the most Nos go first. A void under the condition's threshold takes nothing off, and nothing from the others.
+   -> null: as drawn (wholly inside and on no other void, or a page with no area of its condition to look at) — its row stays L × W;
+   else {a: what counts, whole, out: outside every area, dup: taken off already (pt²), ring: its outline when it is one ring, below}.
+   A hair (0.05 Sft) over an edge or on another void is left as drawn. Worked out for all the voids of a condition on a page together, and kept until something there changes (a fingerprint of every
+   corner there: a void is asked for on every redraw). */
+const DEDC = {src: null, n: 0, v: -1, ix: null, seen: null};   // seen: the groups looked at in one adding-up (dedOnce) — nothing moves in the middle of one, so each is checked once
+function dedOnce(fn){ if (DEDC.seen) return fn(); DEDC.seen = new Set(); try { return fn(); } finally { DEDC.seen = null; } }
+function dedGroup(it){   // the measurements of its condition on its page
+  const L = P.proj.items, v = S.ver || 0, key = it.cond + "|" + it.file + "|" + it.page;
+  if (DEDC.ix && DEDC.src === L && DEDC.n === L.length && DEDC.v === v) { const g = DEDC.ix.get(key); if (g && g.its.every(o => o.cond === it.cond && o.page === it.page) && g.its.includes(it)) return g; }
+  const old = DEDC.src === L ? DEDC.ix : null, ix = new Map();
+  L.forEach(o => { if (o.kind === "open" || !Array.isArray(o.pts)) return; const q = o.cond + "|" + o.file + "|" + o.page; let e = ix.get(q); if (!e) ix.set(q, e = {its: [], s1: NaN, s2: NaN, cut: null}); e.its.push(o); });
+  if (old) ix.forEach((e, q) => { const p = old.get(q); if (p && p.its.length === e.its.length && p.its.every((o, n) => o === e.its[n])) Object.assign(e, {s1: p.s1, s2: p.s2, cut: p.cut}); });   // (the same measurements: their fingerprint tells whether they moved)
+  Object.assign(DEDC, {src: L, n: L.length, v, ix});
+  return ix.get(key) || null;
+}
+function dedCut(it, k){
+  const g = dedGroup(it), c = cond(it.cond); if (!g || !c) return null;
+  if (DEDC.seen && DEDC.seen.has(g) && g.cut) return g.cut.get(it) || null;
+  let s1 = (+c.dedMin || 0) * 3.1 + (+c.t || 0) * 5.3 + (+c.pitch || 0) * 7.7 + (c.unit === "cft" ? 0.37 : 0), s2 = s1 * 1.9, m = 1;
+  g.its.forEach(o => { const w = (o.kind === "ded" ? 1.31 : 2.17) + (+o.nos || 1) * 0.73 + (+o.pitch || 0) * 0.91 + (+o.dep || 0) * 0.57; s1 += w * ++m; s2 += w * w * m; o.pts.forEach(p => { m++; s1 += p[0] * (m + 1.37) + p[1] * (0.61 * m + 2.11); s2 += (p[0] + 0.29) * (p[1] + 0.53) * (m + 0.5); }); });
+  if (!g.cut || g.s1 !== s1 || g.s2 !== s2) { g.s1 = s1; g.s2 = s2; g.cut = new Map();
+    const areas = g.its.filter(o => o.kind === "shape" && (o.shape === "circle" ? o.pts.length >= 2 : o.pts.length >= 3) && !crossed(o)).map(o => { const q = itemPoly(o); return {q, bb: bbOf(q)}; });
+    if (areas.length) { const took = [];
+      g.its.filter(o => o.kind === "ded" && (o.shape === "circle" ? o.pts.length >= 2 : o.pts.length >= 3) && !crossed(o)).map((o, n) => ({o, n})).sort((x, y) => (+y.o.nos || 1) - (+x.o.nos || 1) || x.n - y.n).forEach(({o}) => {
+        const kk = qScale(o); if (!kk) return; const q = itemPoly(o), A = polyArea(q); if (!(A > 0)) return; const bb = bbOf(q), hair = 0.05 * kk * kk, near = areas.filter(x => bbHit(x.bb, bb)), F1 = pitchOf(o, c) > 0 ? slopeF(pitchOf(o, c)) : 1, H1 = c.unit === "cft" ? (+o.dep > 0 ? +o.dep : rD(+c.t || 0)) : 1;
+        let X = [q], inA = A;
+        if (!near.some(x => q.every(p => pointInPoly(p, x.q)) && isConvex(x.q))) {   // (inside one convex area: nothing to cut)
+          const U = near.length > 1 ? near.slice(1).reduce((u, x) => polyBool(u, x.q, "union"), [near[0].q]) : near.map(x => x.q);
+          X = U.length ? polyBool(q, U, "inter") : []; inA = boolArea(X); if (A - inA <= hair) { X = [q]; inA = A; } }
+        const exact = o.shape === "circle" ? itemAreaFt(o, kk) * kk * kk / A : 1, below = rA(inA * exact / kk / kk) * F1 * H1 <= (+c.dedMin || 0);   // (a circle's outline has 72 sides: its figures by its own area)
+        let Y = X, left = inA; if (!below) { took.forEach(t => { if (left > 0 && bbHit(t.bb, bb)) Y = polyBool(Y, t.q, "diff"); }); if (Y !== X) left = boolArea(Y); if (inA - left <= hair) { left = inA; Y = X; } took.push({q, bb}); }
+        g.cut.set(o, inA === A && left === inA ? null : {a: left * exact, whole: A * exact, out: (A - inA) * exact, dup: (inA - left) * exact, ring: Y.length === 1 && exact === 1 ? Y[0] : null, sides: Y.reduce((n, R) => n + R.length, 0), below}); }); } }
+  if (DEDC.seen) DEDC.seen.add(g);
+  return g.cut.get(it) || null;
+}
 function condTotals(c){
   const out = {gross: 0, ded: 0, net: 0, n: 0, noScale: 0};
-  P.proj.items.filter(i => i.cond === c.id).forEach(it => {
+  dedOnce(() => P.proj.items.filter(i => i.cond === c.id).forEach(it => {
     const k = qScale(it);
     if (!k) { out.noScale++; return; }
     rowsOf(it, k).forEach(r => { if (r.sign > 0) out.gross += r.qty; else out.ded += -r.qty; out.n++; });
-  });
+  }));
   out.net = out.gross - out.ded;
   return out;
 }
@@ -3905,10 +3948,13 @@ function rccV(c, v, only){
   if (!rccOwnV(c)) return 0;
   const q = condQ(c, billQ(c) || "q", only, v); return q && String(q.unit).toLowerCase() === "cft" ? q.v : 0;
 }
-/* an opening's face on its wall (Sft, one face): Nos × its width × its own height — no height given: the wall's (as before); at or under
-   the condition's threshold: none (the house rule, as its row) */
+/* the height an opening is taken off its wall at, wherever that wall is counted by its face or volume (rows, wall area, volume, BOQ, Excel):
+   its own, never more than the wall's; none given: 0 — nothing is taken off, and the export check says so as an error */
+function openDH(it, c){ const h = openH(it), H = +c.h || 0; return h > 0 ? (H > 0 ? Math.min(h, H) : h) : 0; }
+/* an opening's face on its wall (Sft, one face): Nos × its width × that height; at or under the condition's threshold: none (the
+   house rule, as its row) */
 function openArea(it, k, c){
-  const H = +c.h || 0, w = openW(it, k), h0 = openH(it), h = h0 > 0 ? (H > 0 ? Math.min(h0, H) : h0) : H;
+  const w = openW(it, k), h = openDH(it, c);
   return r3(w) * r3(h) <= (+c.dedMin || 0) ? 0 : (+it.nos || 1) * rD(w) * rD(h);
 }
 /* a wall's net face (Sft, one face) over some of its measurements: length × H less every opening — null when it is not a wall with H */
@@ -4080,7 +4126,7 @@ async function wbXls(){ if (!P.proj) return toast("Open a project first", 2000);
    loaded with takeoff.js's ?v= when it is first opened, given the app's own figures (conditions, their measurement rows, floors, rates, dialogs) */
 let BOQK = null;
 const boqMod = () => BOQK || (BOQK = import("./boq.js" + CADV).catch(e => { BOQK = null; throw e; }));
-const boqApi = () => ({P, S, ver: CADV, save, refresh, toast, busy, ask, choose, esc, f2, f3, fq, uL, uV, isM, dmy, today, uid, cond, condQ, condQTypes, QT_NAMES, condVars, condTotals, measLines,
+const boqApi = () => ({P, S, ver: CADV, save, refresh, toast, busy, ask, choose, esc, f2, f3, fq, uL, uV, isM, dmy, today, uid, cond, condQ, condQTypes, QT_NAMES, condVars, condTotals, measLines, repOf, repFloor,
   billLines, rateOf, raLib, boqMatches, normU, loadExcel, saveBlob, fileBase, xlLetter, locOf, floorSort, floorGroups, pageName, kindName});
 async function openBoq(opts){ if (!P.proj) return toast("Open a project first", 2000); try { (await boqMod()).open(boqApi(), opts && opts.book ? {book: true} : null); } catch (e) { toast("The BOQ could not be loaded — " + (e.message || e), 5000); } }
 async function boqXls(){ if (!P.proj) return toast("Open a project first", 2000); try { await (await boqMod()).exportExcel(boqApi()); } catch (e) { toast("The BOQ could not be loaded — " + (e.message || e), 5000); } }
@@ -4107,13 +4153,13 @@ const condQTypes = c => (c.type === "linear" ? ["len", "area", "vol", "n"] : c.t
    [{it, sign, nos, L, A, W, H, F, qty, zero, note}], qty = sign × Nos × (A or L) × W × H × F over the figures given (zero: a row shown
    but not counted — under the deduction threshold, an outline crossing itself). They add up to condQ(c, qt, only) as printed (3 dp per
    dimension); the one difference: a wall whose openings are larger than the wall is not held at 0 here. A run in ft billed by its wall
-   area or volume: its length × H (× T), each opening less its width × its own height (the wall's when it has none); faces go into Nos */
+   area or volume: its length × H (× T), each opening less its width × its own height (openDH); faces go into Nos */
 function measLines(c, qt, only){
   qt = qt || "q"; const out = [], H = rD(+c.h || 0), T = rD(+c.t || 0), fc = +c.faces || 1;
   if (!condQ(c, qt, null, {Q: 0, A: 0, P: 0, PD: 0, D: 0, L: 0, N: 0, OA: 0, H: +c.h || 0, T: +c.t || 0})) return out;
   const put = (it, o) => { const r = Object.assign({it, sign: 1, nos: null, L: null, A: null, W: null, H: null, F: null, zero: false, note: ""}, o);
     r.qty = r.zero ? 0 : r.sign * [r.nos, r.A != null ? r.A : r.L, r.W, r.H, r.F].filter(v => v != null).reduce((a, v) => a * v, 1); out.push(r); };
-  const nm = (it, r) => (r && r.rise ? (r.rise > 0 ? "rise " : "drop ") + f3(Math.abs(r.rise)) + " ft" : r && r.how === "poly" ? r.sides + "-sided outline, area in L" : r && r.how === "circle" ? "circle dia " + f3(r.D) + " ft" : "")
+  const nm = (it, r) => (r && r.rise ? (r.rise > 0 ? "rise " : "drop ") + f3(Math.abs(r.rise)) + " ft" : r && r.how === "poly" ? r.sides + "-sided outline, area in L" : r && r.how === "circle" ? "circle dia " + f3(r.D) + " ft" : r && r.how === "cut" ? cutTxt(r, f2) + (r.A != null ? ", area in L" : "") : "")
     + (r && r.F != null ? (r.rise || r.how ? " · " : "") + "× slope " + r.F.toFixed(4) : "");
   P.proj.items.filter(i => i.cond === c.id && (!only || only(i))).forEach(it => {
     const k = qScale(it); if (!k) return;
@@ -4128,8 +4174,8 @@ function measLines(c, qt, only){
       return; }
     // a run: its length (len), its wall area (Nos × faces × L × H) or its volume (Nos × L × T × H) — openings at their own height
     if (op) { if (qt === "len") return;
-      const w = rD(openW(it, k)), h0 = openH(it), h = rD(h0 > 0 ? (+c.h > 0 ? Math.min(h0, +c.h) : h0) : +c.h || 0), z = r3(w) * r3(h) <= (+c.dedMin || 0);
-      put(it, {sign: -1, nos: qt === "area" ? nos * fc : nos, L: w, W: qt === "vol" ? T : null, H: h, zero: z, note: f3(w) + " × " + f3(h) + " ft" + (z ? " — not deducted (≤ " + f2(+c.dedMin || 0) + " Sft)" : "")}); return; }
+      const w = rD(openW(it, k)), h = rD(openDH(it, c)), z = r3(w) * r3(h) <= (+c.dedMin || 0);
+      put(it, {sign: -1, nos: qt === "area" ? nos * fc : nos, L: w, W: qt === "vol" ? T : null, H: h, zero: z, note: f3(w) + " × " + f3(h) + " ft" + (z ? (h > 0 ? " — not deducted (≤ " + f2(+c.dedMin || 0) + " Sft)" : " — height missing, not deducted") : "")}); return; }
     rows.forEach(r => { const n0 = c.unit === "Sft" ? r.nos / fc : r.nos;
       put(it, {sign: r.sign, nos: qt === "area" ? n0 * fc : n0, L: r.L, W: qt === "vol" ? T : null, H: qt === "len" ? null : H, F: r.F, zero: zero(r), note: nm(it, r) + (qt === "area" && fc > 1 ? (nm(it, r) ? " · " : "") + fc + " faces" : "")}); });
   });
@@ -5341,7 +5387,7 @@ async function finish(pts){
       <p class="small" style="margin-top:8px">Deducted from <b>${esc(c.name)}</b> as its own row. Openings of ${uArea2(+c.dedMin || 0)} or less are listed but not deducted (house rule). A schedule mark's size wins over the clicked width.</p>`, "Add opening",
       () => { const sch = schOf($("dlgSch").value), W = uParse($("dlgW").value), H = uParse($("dlgH").value), lbl = $("dlgLbl").value.trim();
         if (sch) return {sch, W: sch.w, H: sch.h, lbl: sch.mark, keep: $("dlgKeep").checked};
-        if (!(W > 0)) return "Enter the width"; if (c.unit !== "ft" && !(H > 0)) return "Enter the height";
+        if (!(W > 0)) return "Enter the width"; if ((c.unit !== "ft" || byFace(c)) && !(H > 0)) return "Enter the height";
         if ($("dlgSave").checked) { if (!lbl) return "Give the mark (e.g. D1) to add it to the schedule"; if (!(H > 0)) return "Enter the height for the schedule"; if (OP.some(o => o.mark.toUpperCase() === lbl.toUpperCase())) return lbl + " is already in the schedule — pick it above"; }
         return {W, H, lbl, add: $("dlgSave").checked, type: $("dlgTyp").value, keep: $("dlgKeep").checked}; }, "dlgH");
     const syncSch = () => { const s = schOf($("dlgSch").value); ["dlgW", "dlgH", "dlgLbl", "dlgTyp", "dlgSave"].forEach(id => { $(id).disabled = !!s; }); if (s) { $("dlgW").value = uLenIn(s.w); $("dlgH").value = uLenIn(s.h); $("dlgLbl").value = s.mark; $("dlgTyp").value = s.type; } };
@@ -5864,7 +5910,7 @@ function condTotalsList(c, its){
   its.forEach(it => { const k = qScale(it); if (!k) { T0.noScale++; return; } if (crossed(it)) { T0.crossed++; return; } const poly = itemPoly(it), sgn = it.kind === "ded" || it.kind === "open" ? -1 : 1, nos = (+it.nos || 1) * repOf(it);   // (× N of a typical floor folder, as the quantity)
     if (sgn < 0 && c.type !== "count") { const rs = rowsOf(it, k); if (rs.length && rs.every(r => r.below)) { T0.n++; return; } }   // (at or under the threshold: not taken off, as on the sheet)
     if (c.type === "count") { T0.pts += it.pts.length * nos; return; }
-    if (c.type === "area") { const A = itemAreaFt(it, k) * nos; if (sgn > 0) T0.area += A; else T0.darea += A; T0.per += itemPerimFt(it, k) * nos * (sgn > 0 ? 1 : 0); }
+    if (c.type === "area") { const x = sgn < 0 ? dedCut(it, k) : null, A = (x ? x.a / k / k : itemAreaFt(it, k)) * nos; if (sgn > 0) T0.area += A; else T0.darea += A; T0.per += itemPerimFt(it, k) * nos * (sgn > 0 ? 1 : 0); }
     else { const L = (it.kind === "open" ? openW(it, k) : it.shape === "circle" ? itemPerimFt(it, k) : polyLen(it.pts) / k) * nos; if (sgn > 0) T0.len += L; else T0.ded += L; T0.segs += Math.max(1, it.pts.length - 1);
       if (it.kind !== "open" && it.shape !== "circle" && +it.rise) T0.rise = (T0.rise || 0) + sgn * Math.abs(+it.rise) * nos; }
     if (it.kind !== "open" && pitchOf(it, c) > 0) T0.sloped = (T0.sloped || 0) + 1;
@@ -9524,7 +9570,9 @@ function exportSegmentsCsv(){
 function loadExcel(){ return window.ExcelJS ? Promise.resolve(window.ExcelJS) : new Promise((ok, bad) => { const s = document.createElement("script"); s.src = EXCELJS; s.onload = () => ok(window.ExcelJS); s.onerror = () => bad(new Error("Excel library could not be loaded (offline?) — use CSV")); document.head.appendChild(s); }); }
 function saveBlob(blob, name){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
 const fileBase = () => (P.proj.name || "takeoff").replace(/[^A-Za-z0-9]+/g, "_") + "_" + today();
-function rowDesc(x){ const {r, it, i} = x, c = cond(it.cond); return (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") + " " + uLenT(Math.abs(r.rise)) : "") + (r.F != null ? " × slope " + pitchIn(pitchOf(it, c)) + " (√(1 + p²) = " + r.F.toFixed(4) + ")" : "") + (r.T != null ? " × " + r.T + " floors (" + ((repFloor(it) || {}).name || "typical floor") + ")" : "") + (r.below ? " (≤ " + f2(+c.dedMin || 0) + " — not deducted)" : "") + (r.bad ? " — ⚠ OUTLINE CROSSES ITSELF: its area by coordinates is not the area drawn, left out of the total until the points are fixed" : r.how === "poly" ? " (plan area, " + r.sides + "-sided outline — area in the L column)" : r.how === "circle" ? " (circle dia " + uLenT(r.D) + (r.A != null ? ", π/4 × D² — area in the L column)" : ", π × D)") : ""); }
+/* why a void counts less than it was drawn: "part of a 16.00 Sft cut-out: 12.00 outside the area, 0.00 taken off already" */
+const cutTxt = (r, f) => "part of a " + f(r.whole) + " " + uL("Sft") + " cut-out: " + [r.out > 0.005 ? f(r.out) + " outside the area" : "", r.dup > 0.005 ? f(r.dup) + " taken off already by another" : ""].filter(Boolean).join(", ");
+function rowDesc(x){ const {r, it, i} = x, c = cond(it.cond); return (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") + " " + uLenT(Math.abs(r.rise)) : "") + (r.F != null ? " × slope " + pitchIn(pitchOf(it, c)) + " (√(1 + p²) = " + r.F.toFixed(4) + ")" : "") + (r.T != null ? " × " + r.T + " floors (" + ((repFloor(it) || {}).name || "typical floor") + ")" : "") + (r.below ? " (≤ " + f2(+c.dedMin || 0) + " — not deducted)" : "") + (r.bad ? " — ⚠ OUTLINE CROSSES ITSELF: its area by coordinates is not the area drawn, left out of the total until the points are fixed" : r.how === "poly" ? " (plan area, " + r.sides + "-sided outline — area in the L column)" : r.how === "circle" ? " (circle dia " + uLenT(r.D) + (r.A != null ? ", π/4 × D² — area in the L column)" : ", π × D)") : r.how === "cut" ? " (" + cutTxt(r, v => fq(v, "Sft")) + (r.A != null ? " — area in the L column)" : ")") : "") + (r.tall ? " (drawn " + uLenT(r.tall) + " high, taken off to the wall's height)" : ""); }
 async function exportExcel(){
   busy("Building Excel…");
   try {
@@ -9562,8 +9610,8 @@ async function exportExcel(){
         rr.getCell(1).value = i === 0 ? ++sn : null;
         rr.getCell(2).value = rowDesc(x);
         rr.getCell(3).value = pageName(it);
-        const oH = ww && it.kind === "open" && +g.c.h > 0 ? (openH(it) > 0 ? rD(Math.min(openH(it), +g.c.h)) : rD(+g.c.h)) : null, oBelow = oH != null && r3(openW(it, qScale(it) || 1)) * r3(oH) <= (+g.c.dedMin || 0);   // an opening: its own height (none given: the wall's)
-        const W = ww ? (+g.c.t > 0 ? rD(+g.c.t) : null) : r.W, H = ww ? (oH != null ? (oBelow ? 0 : oH) : +g.c.h > 0 ? rD(+g.c.h) : null) : r.H;
+        const oH = ww && it.kind === "open" && +g.c.h > 0 ? rD(openDH(it, g.c)) : null, oBelow = oH != null && r3(openW(it, qScale(it) || 1)) * r3(oH) <= (+g.c.dedMin || 0);   // an opening: its own height (none given: nothing off)
+        const W = ww ? (+g.c.t > 0 ? +g.c.t : null) : r.W, H = ww ? (oH != null ? (oBelow ? 0 : oH) : +g.c.h > 0 ? +g.c.h : null) : r.H;   // (a wall in ft: H and T whole, shown to 3 dp — its volume is the bill's, 8" = 0.6667)
         (r.bad ? [r.nos, null, null, null] : [r.nos, r.A != null ? uX(r.A, "Sft") : uX(r.L, "ft"), uX(W, "ft"), uX(H, "ft")]).forEach((v, j) => {   // (an outline crossing itself: no dimensions, Qty 0 in yellow)
           const cell = rr.getCell(4 + j);
           if (j === 1 && r.runs && r.runs.length > 1 && !r.bad) cell.value = {formula: r.runs.map(x => isM() ? String(uX(x, "ft")) : f3(x)).join("+"), result: uX(r.L, "ft")};
@@ -9575,10 +9623,10 @@ async function exportExcel(){
         const q = rr.getCell(8), cols = ww ? `D${row}:E${row}` : `D${row}:G${row}`, tT = r.T != null ? "*" + LT + row : "";   // (a wall in ft: its Qty its length — W and H not in it)
         q.value = r.below || r.bad ? {formula: "0", result: 0} : {formula: (r.sign < 0 ? "-" : "") + "PRODUCT(" + [cols].concat(r.F != null ? ["L" + row] : [], r.T != null ? [LT + row] : []).join(",") + ")", result: uV(r.qty, r.unit)};
         q.fill = r.below || r.bad ? YELLOW : GREEN; q.numFmt = qFmt(r.unit);
-        if (ww) {   // its wall area and volume, as its Properties work them out (on plan: no slope)
-          const n0 = r.sign * (r.nos || 1) * (uX(r.L, "ft") || 0) * (r.T || 1), neg = r.sign < 0 ? "-" : "";   // (× N floors of a typical floor folder too)
-          if (H != null) { const c2 = rr.getCell(cA); c2.value = {formula: `${neg}D${row}*E${row}*G${row}` + (faces > 1 ? "*" + faces : "") + tT, result: n0 * uX(H, "ft") * faces}; c2.fill = GREEN; c2.numFmt = qFmt("Sft"); }
-          if (H != null && W != null) { const c3 = rr.getCell(cV); c3.value = {formula: `${neg}D${row}*E${row}*F${row}*G${row}` + tT, result: n0 * uX(W, "ft") * uX(H, "ft")}; c3.fill = GREEN; c3.numFmt = qFmt("cft"); }
+        if (ww) {   // its wall area and volume, as the bill works them out (along a slope)
+          const sF = r.F != null ? "*L" + row : "", n0 = r.sign * (r.nos || 1) * (uX(r.L, "ft") || 0) * (r.F || 1) * (r.T || 1), neg = r.sign < 0 ? "-" : "";   // (× N floors of a typical floor folder too)
+          if (H != null) { const c2 = rr.getCell(cA); c2.value = {formula: `${neg}D${row}*E${row}*G${row}` + (faces > 1 ? "*" + faces : "") + sF + tT, result: n0 * uX(H, "ft") * faces}; c2.fill = GREEN; c2.numFmt = qFmt("Sft"); }
+          if (H != null && W != null) { const c3 = rr.getCell(cV); c3.value = {formula: `${neg}D${row}*E${row}*F${row}*G${row}` + sF + tT, result: n0 * uX(W, "ft") * uX(H, "ft")}; c3.fill = GREEN; c3.numFmt = qFmt("cft"); }
         }
         rr.getCell(9).value = uL(r.unit);
         if (i === 0) { rr.getCell(10).value = locTextN(it); rr.getCell(11).value = QA_NAMES[it.qa || ""] + (it.qa === "checked" ? " — " + it.qaBy + ", " + dmy(it.qaAt) : "") + (it.ai && it.qa !== "checked" ? " · AI-generated" : "") + (it.copied && it.qa !== "checked" ? " · copied, not checked" : "") + (verOf(it) ? " · " + VER_NAMES[verOf(it)] : "");
@@ -9591,7 +9639,7 @@ async function exportExcel(){
       if (ww) [[cA, "Sft", +g.c.h > 0], [cV, "cft", +g.c.h > 0 && +g.c.t > 0]].forEach(([n, u, on]) => { if (!on) return; const L1 = xlLetter(n), tc = tr.getCell(n);
         tc.value = row <= first ? {formula: "0", result: 0} : {formula: `SUM(${L1}${first}:${L1}${row - 1})`, result: g.rows.reduce((a, x) => { const v = ws.getRow(first + g.rows.indexOf(x)).getCell(n).value; return a + (v && typeof v.result === "number" ? v.result : 0); }, 0)}; tc.numFmt = qFmt(u); tc.fill = GREY; });
       tr.font = {bold: true}; for (let n = 1; n <= 9; n++) tr.getCell(n).fill = GREY;
-      totals.push({c: g.c, cell: "H" + row, t: g.t}); row++;
+      totals.push({c: g.c, cell: "H" + row, t: g.t, area: ww && +g.c.h > 0 ? tr.getCell(cA) : null, vol: ww && +g.c.h > 0 && +g.c.t > 0 ? tr.getCell(cV) : null}); row++;
     }
     await ws.protect("", {selectLockedCells: true, selectUnlockedCells: true, formatColumns: true});
     const bl = wb.addWorksheet("Bill");
@@ -9670,9 +9718,15 @@ async function exportExcel(){
     if (anyBq) { const b0 = 5 + XC.length + (anyVer ? 2 : 0);
       [["Billed as", 26], ["Bill qty", 14], ["Bill unit", 9]].forEach(([h, w], j) => { const c2 = sm.getRow(1).getCell(b0 + j); c2.value = h; c2.fill = HEAD; c2.font = {bold: true, color: {argb: "FFFFFFFF"}}; sm.getColumn(b0 + j).width = w; });
       totals.forEach((t, i) => { const bx = billQty(t.c), r = sm.getRow(2 + i); if (!bx.bq) return; const fc = +t.c.faces || 1;
-        r.getCell(b0).value = QT_NAMES[bx.bq] + (bx.bq === "vol" ? " = L × H × T" : " = L × H" + (fc > 1 ? " × " + fc + " faces" : ""));
-        const f = bx.bq === "vol" ? `B${r.number}*${xlNum(uX(+t.c.h, "ft"))}*${xlNum(uX(+t.c.t, "ft"))}` : bx.bq === "area" && t.c.unit === "ft" ? `B${r.number}*${xlNum(uX(+t.c.h, "ft"))}` + (fc > 1 ? "*" + fc : "") : null;
-        const q = r.getCell(b0 + 1); q.value = f ? {formula: f, result: uV(bx.qty, bx.unit)} : +uV(bx.qty, bx.unit).toFixed(6); q.numFmt = qFmt(bx.unit); q.fill = GREEN; r.getCell(b0 + 2).value = uL(bx.unit); }); }
+        const ar = t.c.type === "area", own = bx.unit === t.c.unit;   // (own: the condition measures in what it is billed in)
+        const lht = t.c.unit !== "ft" || !(+t.c.h > 0) ? null : bx.bq === "vol" ? [t.c.h, t.c.t] : bx.bq === "area" ? [t.c.h] : null;   // (nothing deducted or at another height: plain L × H × T)
+        const plain = lht && !t.t.ded && Math.abs(lht.reduce((a, v) => a * uX(+v, "ft"), uV(t.t.net, "ft")) * (bx.bq === "area" ? fc : 1) - uV(bx.qty, bx.unit)) < 5e-4 ? "B" + r.number + lht.map(v => "*" + xlNum(uX(+v, "ft"))).join("") + (bx.bq === "area" && fc > 1 ? "*" + fc : "") : "";
+        r.getCell(b0).value = QT_NAMES[bx.bq] + (own || !["vol", "area"].includes(bx.bq) ? "" : bx.bq === "vol" ? (ar ? " = area × T" : " = L × H × T") : " = L × H" + (fc > 1 ? " × " + fc + " faces" : "")) + (!plain && (t.vol || t.area) ? ", less openings" : "");
+        /* live on the Measurement sheet: a wall in ft its wall area / volume total there (each opening at its own height), else its
+           quantity (column B) — as it is, or × T (a wall in Sft: one face) */
+        const src = t.c.unit === "ft" ? (bx.bq === "vol" ? t.vol : bx.bq === "area" ? t.area : null) : null, B = "B" + r.number;
+        const f = plain || (src ? "Measurement!" + src.address : own ? B : bx.bq === "vol" && t.c.unit === "Sft" ? B + (!ar && fc > 1 ? "/" + fc : "") + "*" + xlNum(uX(+t.c.t, "ft")) : null);
+        const q = r.getCell(b0 + 1); q.value = f ? {formula: f, result: src && !plain ? src.value.result : uV(bx.qty, bx.unit)} : +uV(bx.qty, bx.unit).toFixed(6); q.numFmt = qFmt(bx.unit); q.fill = GREEN; r.getCell(b0 + 2).value = uL(bx.unit); }); }
     const SG = segRows();
     if (SG.length) {   // every wall / run leg and every side of every area, with its ends: the segment-by-segment audit trail
       const sg = wb.addWorksheet("Segments", {views: [{state: "frozen", ySplit: 1}]});
@@ -10855,7 +10909,7 @@ function cutOutOf(it, T){
   const A = itemPoly(it), adds = [], c0 = cond(it.cond);
   (T || cutTargets(it)).forEach(o => { const X = overlapPoly(A, itemPoly(o)); if (!X) return;
     const whole = Math.abs(polyArea(X) - polyArea(A)) < 0.005 * polyArea(A);
-    adds.push(Object.assign({id: uid("I"), cond: o.cond, file: o.file, page: o.page, kind: "ded", nos: 1, label: "Cut-out: " + (it.label || (c0 ? c0.name : "area"))}, whole ? (it.shape === "circle" ? {pts: it.pts.map(p => p.slice()), shape: "circle"} : {pts: it.pts.map(p => p.slice())}) : {pts: X})); });
+    adds.push(Object.assign({id: uid("I"), cond: o.cond, file: o.file, page: o.page, kind: "ded", nos: +o.nos || 1, label: "Cut-out: " + (it.label || (c0 ? c0.name : "area"))}, whole ? (it.shape === "circle" ? {pts: it.pts.map(p => p.slice()), shape: "circle"} : {pts: it.pts.map(p => p.slice())}) : {pts: X})); });
   if (!adds.length) return toast("Nothing to cut: this area overlaps no other area (or both outlines are irregular — draw the cut-out with Deduct, D)", 5000);
   mutate(() => { P.proj.items.push(...adds); }, "Cut out of " + adds.length + " area" + (adds.length > 1 ? "s" : ""));
   toast("Cut out of " + adds.map(a => (cond(a.cond) || {}).name).filter((x, i, A2) => A2.indexOf(x) === i).join(", ") + " as a deduction" + (adds.length > 1 ? "s" : "") + " — the area itself stays", 3500);
@@ -13477,6 +13531,8 @@ function sizeMismatch(it, k){
   if (o <= 1 / 12 + 1e-6) return "";
   return isFinite(o) ? `written size ${uLen(sp.w)} × ${uLenT(sp.h)} is not between its sides (nearest ${(o * 12).toFixed(1)}" off)` : `written size ${uLen(sp.w)} × ${uLenT(sp.h)} — no two pairs of facing square sides`;
 }
+/* a wall measured in ft whose face or volume is counted: its bill line, a BOQ item linked to it, or a formula of its assembly on its openings */
+const byFace = c => c.type === "linear" && +c.h > 0 && (["area", "vol"].includes(billQ(c)) || (((P.proj.zb || {}).rows) || []).some(r => (r.links || []).some(l => l.cond === c.id && ["area", "vol"].includes(l.qt))) || (c.asm || []).some(a => /\bOA\b/i.test(a.f || "")));
 function validate(){
   const out = [], E = (lvl, msg) => out.push({lvl, msg});
   if (!P.proj.items.length) E("WARNING", "Nothing is measured yet");
@@ -13491,8 +13547,13 @@ function validate(){
     if (!String(c.boq || "").trim()) E("WARNING", `${c.name}: no BOQ code`);
     const t = condTotals(c); if (t.net < 0) E("ERROR", `${c.name}: net quantity is negative (${fq(t.net, c.unit)} ${uL(c.unit)}) — deductions exceed the gross`);
     its.forEach(it => { const k = qScale(it); if (!k) return; const q = rowsOf(it, k).reduce((a, r) => a + Math.abs(r.qty), 0);
-      if (!(q > 0) && !rowsOf(it, k).some(r => r.below || r.bad)) E("ERROR", `${c.name} — ${it.label || kindName(it, c)} on ${pageName(it)}: zero quantity`);
-      if (it.kind === "open" && c.unit !== "ft" && !(openH(it) > 0)) E("ERROR", `${c.name} — opening ${it.label || ""} on ${pageName(it)}: height missing`);
+      if (!(q > 0) && !rowsOf(it, k).some(r => r.below || r.bad || r.how === "cut") && !(it.kind === "open" && c.unit !== "ft" && !(openH(it) > 0))) E("ERROR", `${c.name} — ${it.label || kindName(it, c)} on ${pageName(it)}: zero quantity`);
+      if (it.kind === "open" && (c.unit !== "ft" || byFace(c))) { const oh = openH(it);   // (a wall in ft too, when its face or volume is billed)
+        if (!(oh > 0)) E("ERROR", `${c.name} — opening ${it.label || ""} on ${pageName(it)}: height missing — nothing is taken off for it`);
+        else if (+c.h > 0 && oh > +c.h + 0.0005) E("WARNING", `${c.name} — opening ${it.label || ""} on ${pageName(it)}: ${uLenT(oh)} high, taller than the wall (${uLenT(+c.h)}) — taken off to the wall's height`); }
+      if (it.kind === "ded" && c.type === "area") { const x = dedCut(it, k), nm = `${c.name} — ${it.label || kindName(it, c)} on ${pageName(it)}`, sq = v => uArea2(v / k / k);
+        if (x && !(x.a > 0) && !(x.dup > 0)) E("ERROR", `${nm}: ${sq(x.whole)} outside every area of this condition on its page — nothing is taken off for it`);
+        else if (x) { if (x.out > 0) E("WARNING", `${nm}: ${sq(x.out)} of its ${sq(x.whole)} lies outside the area — only the part inside is taken off`); if (x.dup > 0) E("WARNING", `${nm}: ${sq(x.dup)} of its ${sq(x.whole)} is taken off already by another cut-out there — taken off once`); } }
       if (crossed(it)) E("ERROR", `${c.name} — ${it.label || kindName(it, c)} on ${pageName(it)}: the outline crosses itself, so its area by coordinates is not the area drawn — left out of the totals until its points are fixed`);
       if (c.type === "area" && it.kind === "shape" && it.shape !== "circle") { const w = sizeMismatch(it, k); if (w) E("WARNING", `${c.name} — ${it.label} on ${pageName(it)}: ${w}`); }
       if (!locOf(it).floor) noFloor.add(c.name); });
@@ -17316,7 +17377,7 @@ async function qsChecks(key){
       const rows = rowsOf(it, s.k, true), q = rows.reduce((a, r) => a + (r.below ? 0 : r.qty), 0), nos = +it.nos || 1, Fs = rows[0] && rows[0].F || 1, poly = itemPoly(it), sg = it.kind === "shape" ? 1 : -1;   // (one floor: a typical folder's × N is not geometry)
       const geo = sg * nos * Fs * (c.type === "area" ? polyArea(poly) / s.k / s.k : (it.shape === "circle" ? polyLen(poly, true) : polyLen(it.pts)) / s.k) + (c.type === "linear" ? rows.filter(r => r.rise).reduce((a, r) => a + r.qty, 0) : 0);
       const tol = 0.002 * nos * Fs * Math.max(1, it.pts.length) + 0.01;
-      if (!rows.some(r => r.below || r.bad) && Math.abs(q - geo) > tol) F("err", "sheet", `${pn} — <b>${nm}</b>: the sheet says ${fq(q, c.unit)} ${uL(c.unit)}, its outline on the drawing measures ${fq(geo)} ${c.unit} — the quantity does not match the geometry`, [it.id]);
+      if (!rows.some(r => r.below || r.bad || r.how === "cut") && Math.abs(q - geo) > tol) F("err", "sheet", `${pn} — <b>${nm}</b>: the sheet says ${fq(q, c.unit)} ${uL(c.unit)}, its outline on the drawing measures ${fq(geo)} ${c.unit} — the quantity does not match the geometry`, [it.id]);
     }
   }
   if (M) {   // walls in two conditions of one thickness lying on one another: the same wall in two quantities
