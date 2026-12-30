@@ -10,6 +10,7 @@
      blocks  block masonry with a wide opening in each room, inside 12" walls, with a 6" wall, and on a second floor of another height
      review  the review list: largest first, accept / reject / ignore remembered, a wall of an odd thickness listed as "wall?", the part to review beside each total
      lintels one over every opening of the walls: length with its bearings, depth by the length, corrected in the list, run again
+     wallpick  one click on either face of a wall: centre line, thickness, length, its doorway; Shift+click the walls joined to it
      price   the report and the legend price a wall by what its rate is per (its cft), as the bill does
      detail  a detail at another scale beside the plan: the walls, block masonry, beams and slab agents leave it out, and say so
      gap     a short break in the perimeter beam: no bay lost; a wider one is said
@@ -438,6 +439,26 @@ PARTS.lintels = async browser => {
   const ask = await T(async () => { const n = setInterval(() => { const c = document.getElementById("dlgBack"); if (c.classList.contains("on")) { window.LT = document.getElementById("dlgT").innerText; document.getElementById("dlgCancel") ? document.getElementById("dlgCancel").click() : document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true})); } }, 40); try { await Promise.race([zdTakeoff.agentCmd("make the lintel list"), new Promise(r => setTimeout(r, 4000))]); } finally { clearInterval(n); } return window.LT; });
   ok(/^Lintels/.test(ask || ""), "“make the lintel list” opens it (" + ask + ")");
   if (process.env.TK_SHOTS) { await page.keyboard.press("Escape"); await T(() => { zdTakeoff.lintelsDialog(); }); await wait(400); await page.screenshot({path: path.join(process.env.TK_SHOTS, "lintels.png")}); await page.keyboard.press("Escape"); }
+  await A.close();
+};
+/* wall pick, with the mouse on the drawing: a 40 × 30 ft plan with 8" walls and a 4 ft doorway in the bottom one, a 7" wall 8 ft long */
+PARTS.wallpick = async browser => {
+  const A = await open(browser, "Wall pick", PLAN({out: 0.67, cross: 0.67, doors: [[6, 10]], odd: true})), {page, T, wait} = A; await T(AH);
+  await T(() => { H.clean(); zdTakeoff.S.undo.length = 0; zdTakeoff.refresh(); });
+  const scr = (x, y) => T(([x, y]) => { const S = zdTakeoff.S, r = document.getElementById("stage").getBoundingClientRect(); return [r.left + (200 + x * 10) * S.view.s + S.view.tx, r.top + (150 + y * 10) * S.view.s + S.view.ty]; }, [x, y]);
+  const st = () => T(() => { const Z = zdTakeoff, P = Z.P.proj, k = P.scales[Z.S.key].ptPerFt, len = i => +(i.pts.reduce((a, p, n) => n ? a + Math.hypot(p[0] - i.pts[n - 1][0], p[1] - i.pts[n - 1][1]) : 0, 0) / k).toFixed(2); return {w: P.items.filter(i => i.kind === "shape").map(i => [P.conds.find(c => c.id === i.cond).name, len(i), i.pts.length]), o: P.items.filter(i => i.kind === "open").map(i => [i.label, i.ow, i.oh]), c: P.conds.map(c => [c.name, c.t, c.h, c.unit]), toast: document.getElementById("toast").textContent}; });
+  const pick = async (x, y, shift) => { const p = await scr(x, y); if (await T(() => zdTakeoff.S.tool) !== "wallpick") await T(() => zdTakeoff.setTool("wallpick")); await page.mouse.move(p[0] + 3, p[1] + 3); await page.mouse.move(p[0], p[1]); if (shift) await page.keyboard.down("Shift"); await page.mouse.down(); await page.mouse.up(); if (shift) await page.keyboard.up("Shift"); await wait(350); return st(); };
+  const a = await pick(30, 0);
+  ok(a.w.length === 1 && a.w[0][0] === 'Wall 8"' && near(a.w[0][1], 39.33, 0.06) && a.c[0][1] === 0.67 && !a.o.length, "the outer face of the top wall: 39.33 ft on its centre line, 8\" thick, in a wall item made for it (" + JSON.stringify([a.w, a.c]) + ")");
+  const again = await pick(30, 0.67); ok(again.w.length === 1 && /already/.test(again.toast), "its other face: the same wall, not taken twice (" + again.toast + ")");
+  const b = await pick(30, 30); ok(b.w.length === 2 && near(b.w[1][1], 39.33, 0.06) && b.o.length === 1 && near(b.o[0][1], 4, 0.05) && b.o[0][2] === 0 && /no height yet/.test(b.toast), "the bottom wall runs through its 4 ft doorway, which is put in with no height, and said (" + JSON.stringify([b.w[1], b.o, b.toast]) + ")");
+  const c = await pick(5, 15); ok(c.w.length === 3 && c.w[2][0] === 'Wall 7"' && near(c.w[2][1], 8, 0.05) && near(c.c.find(x => x[0] === 'Wall 7"')[1], 0.583, 0.002), "a wall 7\" thick, 8 ft long: its own item (" + JSON.stringify(c.w[2]) + ")");
+  await T(() => { H.clean(); const Z = zdTakeoff, c = H.C({name: "Masonry 8 in", type: "linear", unit: "cft", h: 10, t: 0.67}); Z.S.cond = c.id; Z.refresh(); });
+  const d = await pick(0, 5, true); ok(d.w.length === 1 && d.w[0][0] === "Masonry 8 in" && near(d.w[0][1], 137.32, 0.2) && d.w[0][2] === 5 && d.o.length === 1, "Shift+click: the four outer walls as one closed run, 2 × (39.33 + 29.33) = 137.32 ft, in the 8\" condition picked (" + JSON.stringify([d.w, d.o]) + ")");
+  await T(() => H.key("z")); await wait(150); const u = await st(); ok(!u.w.length && !u.o.length, "one Ctrl+Z takes the run and its opening back");
+  const hv = await scr(30, 0); await T(() => zdTakeoff.setTool("wallpick")); await page.mouse.move(hv[0] + 2, hv[1] + 2); await page.mouse.move(hv[0], hv[1]); await wait(400); const h = await T(() => zdTakeoff.S.wpk && [zdTakeoff.S.wpk.pts.length, +zdTakeoff.S.wpk.t.toFixed(2)]);
+  ok(h && h[0] === 2 && near(h[1], 0.67, 0.01), "the wall under the pointer is shown before the click (" + JSON.stringify(h) + ")");
+  if (process.env.TK_SHOTS) await page.screenshot({path: path.join(process.env.TK_SHOTS, "wallpick.png")});
   await A.close();
 };
 PARTS.price = async browser => {

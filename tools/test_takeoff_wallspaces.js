@@ -69,5 +69,12 @@ let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) fails++; console.log((
     ok(R.length === 4 && f("D2", 0.67).nos === 45 && f("D2", 0.67).L === 6.5 && f("D2", 0.67).D === 1 && f("D4", 0.33).L === 5.5, "by mark, width and wall: D2 in 8\" 44 + 1 = 45 Nos × 6.50 × 0.67 × 1.00, D4 in 4\" 63 Nos × 5.50 × 0.33 × 1.00");
     ok(Math.abs(f("D2", 0.33).cft - 39 * 6.5 * 0.33) < 0.001 && f("W9", 0.67).D === 0 && f("W9", 0.67).cft === 0, "39 × 6.5 × 0.33 = 83.655 cft; one 16 ft long has no depth of its own: to be given");
     ok([4, 4.01, 8, 8.01, 15, 15.01].map(M.lintelDepth).join() === "0.75,1,1,1.25,1.25,0", "depth 0.75 up to 4 ft long, 1.00 up to 8, 1.25 up to 15"); }
+  console.log("one wall picked, and the walls joined to it");
+  { const r = (x0, y0, x1, y1) => ({a: [x0 * k, y0 * k], b: [x1 * k, y1 * k]}), t = 0.67, ft = q => q.pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - q.pts[i - 1][0], p[1] - q.pts[i - 1][1]) : 0, 0) / k;
+    const box = [r(0, 0, 40, 0), r(40, 0.3, 40, 30), r(40, 30, 0, 30), r(0, 30, 0, 0.2), r(20, 0, 20, 30)];
+    ok(M.runAt(box, [10 * k, 0.33 * k], t, k) === 0 && M.runAt(box, [20 * k, 12 * k], t, k) === 4 && M.runAt(box, [10 * k, 5 * k], t, k) === -1, "a point on a face picks its wall; one in the room picks none");
+    const c = M.connected(box, 0, t, k); ok(c.closed && c.pts.length === 4 && c.of.length === 4, "round the four outer walls and back: closed, 4 corners, the cross wall left out (" + JSON.stringify([c.closed, c.pts.length, c.of]) + ")");
+    const L = [r(0, 0, 10, 0), r(10.2, 0.1, 10.2, 8), r(0, 20, 30, 20), r(10.2, 8, 10.2, 19.7)], q = M.connected(L, 0, t, k); ok(!q.closed && q.pts.length >= 3 && Math.abs(ft(q) - (10.2 + 19.7)) < 0.05 && q.of.length === 3, "an L that ends against another wall's side stops there: 10.20 + 19.70 = 29.90 ft (" + ft(q).toFixed(2) + ")");
+    ok(ft(M.connected(L, 2, t, k)) === 30, "a wall with nothing at its ends is itself"); }
   console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall ${n} passed`); process.exit(fails ? 1 : 0);
 })();

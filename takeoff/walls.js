@@ -179,3 +179,24 @@ export function lintelRows(ops, bearing = 1.5){
   ops.forEach(o => { if (!(o.w > 0) || !(o.t > 0)) return; const w = r2(o.w), t = r2(o.t), key = (o.mark || "") + "|" + w + "|" + t, m = M.get(key) || {mark: o.mark || "", w, t, nos: 0, of: []}; m.nos += o.nos > 0 ? o.nos : 1; if (o.id) m.of.push(o.id); M.set(key, m); });
   return [...M.values()].map(m => { const L = r2(m.w + 2 * bearing), D = lintelDepth(L); return Object.assign(m, {L, D, cft: Math.round(m.nos * L * m.t * D * 1000) / 1000}); }).sort((a, b) => b.t - a.t || b.w - a.w || (a.mark < b.mark ? -1 : 1));
 }
+/* one wall picked by a click. runAt: the run whose band (t ft wide, a little more) holds p and which p stands beside, the nearest -> its index, or -1.
+   connected: that run and the walls joined to it end to end, round every corner (the straightest way where several start), both ways; it stops where an end
+   meets the side of another wall. The corners are where the centre lines cross -> {pts, closed, of: [index]} */
+export function runAt(runs, p, t, k){
+  let best = -1, bd = Infinity;
+  runs.forEach((r, i) => { const L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]); if (!(L > 0)) return; const u = [(r.b[0] - r.a[0]) / L, (r.b[1] - r.a[1]) / L], s = (p[0] - r.a[0]) * u[0] + (p[1] - r.a[1]) * u[1], d = Math.abs((p[1] - r.a[1]) * u[0] - (p[0] - r.a[0]) * u[1]);
+    if (s < -(t / 2 + 0.1) * k || s > L + (t / 2 + 0.1) * k || d > (t / 2 + 0.15) * k) return; const e = d + Math.max(0, -s, s - L); if (e < bd) { bd = e; best = i; } });
+  return best;
+}
+export function connected(runs, i0, t, k){
+  const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), un = (a, b) => { const l = D(a, b) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }, used = new Set([i0]), reach = (t + 0.3) * k;
+  const cross = (a, u, b, v) => { const det = u[0] * v[1] - u[1] * v[0]; if (Math.abs(det) < 0.05) return null; const s = ((b[0] - a[0]) * v[1] - (b[1] - a[1]) * v[0]) / det; return [a[0] + u[0] * s, a[1] + u[1] * s]; };
+  let closed = false;
+  const walk = (from, end) => { const pts = [end]; let a = from, b = end;   // on from the end b of the leg a → b
+    for (let n = 0; n < 2000; n++) { const u = un(a, b); let best = null;
+      runs.forEach((q, i) => { if (used.has(i) && i !== i0) return; [["a", "b"], ["b", "a"]].forEach(([e, f]) => { if (i === i0 && (n === 0 || D(q[e], first) > 1e-6)) return; if (D(q[e], b) > reach) return; const v = un(q[e], q[f]), c = u[0] * v[0] + u[1] * v[1]; if (c < -0.95) return; if (!best || c > best.c) best = {i, e, f, c, v}; }); });
+      if (!best) break; const q = runs[best.i], x = cross(a, u, q[best.e], best.v) || q[best.e]; pts[pts.length - 1] = x; if (best.i === i0) { closed = true; return {pts, x}; } used.add(best.i); pts.push(q[best.f]); a = x; b = q[best.f]; }
+    return {pts}; };
+  const r = runs[i0]; let first = r.a; const fw = walk(r.a, r.b); if (closed) return {pts: [fw.x].concat(fw.pts.slice(0, -1)), closed: true, of: [...used]};
+  first = [NaN, NaN]; const bw = walk(r.b, r.a); return {pts: bw.pts.slice().reverse().concat(fw.pts), closed: false, of: [...used]};
+}
