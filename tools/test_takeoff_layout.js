@@ -127,7 +127,7 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   ok(await T(() => { const b = document.getElementById("bCmd").querySelector("use"); return b && b.getAttribute("href") === "#i-cmdpal"; }), "Commands shows a command-palette icon");
 
   console.log("each Auto-tab button runs its Auto takeoff menu entry");
-  const MENU = {fulltakeoff: "Full takeoff — rooms", rooms: "Rooms — every named room", tracefloor: "Trace floor — the whole floor", apartment: "Apartment — one unit", walls: "Walls — from", beams: "Beams — centre", slabs: "Slabs — outline", blocks: "Block masonry —",
+  const MENU = {fulltakeoff: "Full takeoff — rooms", rooms: "Rooms — every named room", tracefloor: "Trace floor — the whole floor", apartment: "Apartment — one unit", walls: "Walls — from", beams: "Beams — centre", slabs: "Slabs — outline", blocks: "Block masonry —", lintels: "Lintels — ",
     doorswin: "Doors / windows — tags", finishes: "Finishes — plaster", namerooms: "Name rooms by contents", learnapply: "Apply skills —", learned: "Learned skills — how", ocr: "Read (OCR) —", scanlines: "Scan lines — show the lines",
     details: "Drawing details", checktakeoff: "Check takeoff —", askagent: "Takeoff agent — ask"};
   const keys = await T(() => Object.keys(zdTakeoff.AUTO_RUN).sort().join());

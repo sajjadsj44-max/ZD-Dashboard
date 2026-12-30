@@ -587,8 +587,8 @@ if (TABCH) TABCH.onmessage = e => { const m = e.data || {}; if (!P.proj || m.tab
   const first = !S.otherTab; S.otherTab = m.t === "saved" ? "changed in another tab or window at " + dmyHm(m.at).slice(-5) : "also open in another tab or window";
   renderSheet(); if (first) toast("⚠ This project is " + S.otherTab + " — two open copies overwrite each other's work. Keep one open (the measurement sheet has Reload this one).", 9000); };
 const UNDO_KEYS = ["units", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "mkLayers", "mkStatuses", "mkFilters", "cadEd", "bbImp", "cols", "rot", "pageOrder", "pageHide", "flShare",
-  "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF", "missed"];   // (not vec: scan lines are large and only change with the PDF)
-const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF", "missed"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
+  "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed"];   // (not vec: scan lines are large and only change with the PDF)
+const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
 function snapshot(){ const o = {}; UNDO_KEYS.forEach(k => { o[k] = P.proj[k]; }); return JSON.stringify(o); }
 /* every change goes through mutate(): the project before it is kept for Ctrl+Z (200 steps), with a name for the
    undo / redo buttons ("Undo: Move 3 measurements") */
@@ -19557,12 +19557,27 @@ async function agentSlabsCmd(t){ const r = slabsAgent({page: !/\b(view|screen|he
 const BLOCK_TYPES = [{key: "4", name: 'Block masonry 4"x8"x12"', t: 0.33, vol: 0.33 * 0.67 * 1}, {key: "8i", name: 'Block masonry 8"x8"x12"', t: 0.67, vol: 0.67 * 0.67 * 1},
   {key: "8e", name: 'Block masonry 8"x8"x16"', t: 0.67, vol: 0.67 * 0.67 * 1.33},
   {key: "6", name: 'Masonry 6" thick', t: 0.5, vol: 0, own: true},   // (a 6" wall is neither block: its cft on its own, no number of blocks until its block is known; made only where one is drawn)
+  {key: "b4", name: 'Brick masonry 4½" wall', t: 0.375, vol: 0, own: true, brick: true}, {key: "b9", name: 'Brick masonry 9" wall', t: 0.75, vol: 0, own: true, brick: true}, {key: "b13", name: 'Brick masonry 13½" wall', t: 1.125, vol: 0, own: true, brick: true},   // (brick, when the legend or you say so: made only where one is drawn; the bricks are counted on the Material tab)
   {key: "p4", name: 'Parapet / screen wall 4"', t: 0.33, vol: 0, own: true, par: true}, {key: "p8", name: 'Parapet / screen wall 8"', t: 0.67, vol: 0, own: true, par: true}];   // (open on both sides: its running length only, until its own height is given)
 const BLOCK_OUT_RX = /\b(BALCONY|OPEN\s+TO\s+SKY|LOOK\s+BELOW|VOID|COURT\s*YARD|TERRACE|SET\s*BACK|LAWN|SKY\s*LIGHT|DOUBLE\s+HEIGHT)\b/i;
 const BLOCK_VOID_RX = /\b(VOID|LOOK(ING)?\s+BELOW|DOUBLE\s+HEIGHT)\b/i;   // outside only when the space holds no room's name (an atrium over a lobby is inside)
 const BLOCK_ROOM_RX = /\b(BED\s*ROOM|LOUNGE|KITCHEN|BATH|DINING|STORE|LOBBY|HALL|ROOM|DRESS|LAUNDRY|PASSAGE|CORRIDOR|STAIR|LIFT|OFFICE|SHOP|ATRIUM|FOYER|CLOSET|TOILET|STUDY)\b/i;
 const midOfLine = l => { const c = Math.cos(l.r || 0), n = Math.sin(l.r || 0); return [l.x + c * l.w / 2 + n * l.h / 2, l.y + n * l.w / 2 - c * l.h / 2]; };   // the middle of a written line, turned with it
-function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this page (or in rect), centre-line pieces
+/* what this page's walls are made of -> walls.js masonryOf: the legend and notes written on it (with the fill or hatch of the swatch left of each when both
+   brick and block are named), else the sizes the walls are drawn at. drawn: [[inches, ft]] */
+function masonryHere(drawn){
+  const g = S.geo[S.key], said = WL.masonrySaid(textLines(S.texts[S.key] || []).filter(l => !l.tag));
+  if (new Set(said.map(x => x.mat)).size > 1 && g) said.forEach(x => { const l = x.l, h = l.h || 6, y0 = l.y - 2 * h, y1 = l.y + h, x0 = l.x - 14 * h, near = []; segsIn(g, x0, y0, l.x, y1).forEach(i => near.push(g.segs[i]));
+    const B = beamShapes(near, h, []).boxes.map(b => { const xs = b.P.map(p => p[0]), ys = b.P.map(p => p[1]); return {b, x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys)}; }).filter(q => q.x1 <= l.x + 0.5 * h && q.y0 < l.y && q.y1 > l.y - h).sort((a, b) => b.x1 - a.x1)[0];
+    if (B) x.look = WL.lookOf(B.b.ids.concat(B.b.inside).map(i => near[i]), B.b.P, h); });   // (a swatch is sized by its text, not by the plan's scale)
+  return WL.masonryOf(said, drawn || []);
+}
+function wallLook(r, k){   // the fill or hatch between a wall's faces
+  const g = S.geo[S.key], L = dist(r.a, r.b), u = [(r.b[0] - r.a[0]) / L, (r.b[1] - r.a[1]) / L], n = [-u[1], u[0]], h = r.t * k / 2 + 0.03 * k, P = [[r.a, -1], [r.b, -1], [r.b, 1], [r.a, 1]].map(([p, s]) => [p[0] + n[0] * h * s, p[1] + n[1] * h * s]), IN = [];
+  segsIn(g, Math.min(...P.map(p => p[0])), Math.min(...P.map(p => p[1])), Math.max(...P.map(p => p[0])), Math.max(...P.map(p => p[1]))).forEach(i => { const q = g.segs[i], o = [0, 2].map(j => [(q[j] - r.a[0]) * u[0] + (q[j + 1] - r.a[1]) * u[1], Math.abs((q[j] - r.a[0]) * n[0] + (q[j + 1] - r.a[1]) * n[1])]); if (o.every(p => p[1] <= h) && Math.max(o[0][0], o[1][0]) > 0 && Math.min(o[0][0], o[1][0]) < L) IN.push(q); });
+  return WL.lookOf(IN, P, k);
+}
+function blockRuns(rect, mat){   // mat: null (block) or a test of a run -> "brick" | "block". -> [{type: "4" | "8i" | "8e" | "b4" | "b9" …, t, a, b}] on this page (or in rect), centre-line pieces
   const k = curScale(), g = S.geo[S.key]; if (!k || !g || !g.segs.length) return null;
   if (!WL) return null;   // (walls.js still loading)
   /* the thicknesses drawn here, the main ones first, then the block sizes that are only a little of the plan (6" ducts and shafts on a floor of 4" and
@@ -19600,6 +19615,7 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
     const r = idAt((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); if (r >= 0) LN.info[r].diag = (LN.info[r].diag || 0) + 1; });
   let bx0 = W, by0 = H, bx1 = 0, by1 = 0; for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) if (st[i] === 1 || st[i] === 3) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
   LN.info.forEach(o => { const bw = o.x1 - o.x0 + 1, bh = o.y1 - o.y0 + 1; o.outside = (o.diag || 0) >= 2 || ((bw >= 0.35 * (bx1 - bx0) || bh >= 0.35 * (by1 - by0)) && (o.n < 0.3 * bw * bh || Math.max(bw, bh) >= 6 * Math.min(bw, bh))); });
+  const typeOf = (r, ext) => r.t >= 0.475 && r.t < 0.56 ? "6" : mat && mat(r, k) === "brick" ? (r.t < 0.475 ? "b4" : r.t < 0.95 ? "b9" : "b13") : r.t < 0.475 ? "4" : ext ? "8e" : "8i";   // (a 6" wall is neither)
   const out = [], bare = [], conc = concreteHere(k); let cutFt = 0;   // the columns and RCC walls the runs are cut at, and how much of them was cut
   const sideOf = (r, nx, ny) => {
     // each side, sampled every 2 ft: walking out from the face, the first open space decides — and a narrow strip (a balcony)
@@ -19619,24 +19635,25 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
     const cls = S1.map((a, i) => a < 0 || S2[i] < 0 ? null : a && S2[i] ? 2 : a || S2[i] ? 1 : 0); if (cls.filter(c => c === null).length > n / 2) cls.forEach((c, i) => { if (c === null) cls[i] = Math.max(S1[i], S2[i], 0); });
     WL.stretches(cls, 3).forEach((q, _, Q) => { const w = {t: r.t, of: r, cont: Q.some(z => z.c !== 2), a: [r.a[0] + ux * L * q.from / n, r.a[1] + uy * L * q.from / n], b: [r.a[0] + ux * L * q.to / n, r.a[1] + uy * L * q.to / n]};
       if (q.c === 2) bare.push(w);   // outside on both sides: a parapet or a screen wall, not block work
-      else put(w, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : q.c ? "8e" : "8i"); });
+      else put(w, typeOf(r, q.c)); });
   });
   /* walls with the open on both sides are left out as parapets, and listed — unless they are most of the plan: then the plan does not close
      (a side left open, a part of a sheet), nothing can be said of inside and outside, and they are taken as external walls to check */
   const sumL = L => L.reduce((a, r) => a + dist(r.a, r.b), 0) / k, all = sumL(runs), bl = sumL(bare);
-  if (bl > 0.4 * all) { bare.forEach(r => put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : "8e")); done(out); out.open = +bl.toFixed(2); }
+  if (bl > 0.4 * all) { bare.forEach(r => put(r, typeOf(r, true))); done(out); out.open = +bl.toFixed(2); }
   else {
     /* …with lines between its faces it is a railing or glass. An empty band is a wall: a balcony's side wall (from the building to where the railing
        starts) is block work as the rest, a loop closed all round is a parapet, in an item of its own */
     const solid = [], rail = []; bare.forEach(r => (between(r) ? rail : solid).push(r));
     const O = WL.openWalls(solid, walls.filter(w => !bare.some(q => q.of === w)), k, byColumn);
-    O.walls.forEach(r => put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : "8i")); O.parapets.forEach(r => put(r, r.t < 0.5 ? "p4" : "p8"));
+    O.walls.forEach(r => put(r, typeOf(r, false))); O.parapets.forEach(r => put(r, r.t < 0.5 ? "p4" : "p8"));
     bare.splice(0, bare.length, ...rail); rail.forEach(r => no.push({t: r.t, a: r.a, b: r.b, why: "rail"}));
     done(out); const by = new Map(); bare.forEach(r => { const kk = Math.round(r.t * 24) / 2; by.set(kk, (by.get(kk) || 0) + dist(r.a, r.b) / k); }); out.left = [...by.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})); }
+  if (mat) { thick.forEach(r => { if (Math.abs(r.t * 12 - 13.5) <= 0.5 && mat(r, k) === "brick") put(r, "b13"); }); if (out.some(r => r.type === "b13")) out.other = out.other.filter(x => Math.abs(x.t_in - 13.5) > 0.5); }   // (13½" is no block, but it is a brick wall)
   out.cut = +cutFt.toFixed(2);
   /* the openings on the walls kept: the middle of each on a run of its own thickness */
   out.missed = WL.missedWalls(no.concat(G ? WL.loosePairs(G, k) : []).flatMap(q => WL.cutAt(q, conc, k, 2).map(p => Object.assign({}, q, p))), out.concat(thick), k);   // (a column or an RCC wall is no missed wall)
-  out.missed.forEach(m => { const L = dist(m.a, m.b), side = sideOf(m, -(m.b[1] - m.a[1]) / L, (m.b[0] - m.a[0]) / L), c = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2]; m.type = m.t < 0.42 ? "4" : m.t < 0.585 ? "6" : side(c, 1) === 1 || side(c, -1) === 1 ? "8e" : "8i"; });   // (the block it would be)
+  out.missed.forEach(m => { const L = dist(m.a, m.b), side = sideOf(m, -(m.b[1] - m.a[1]) / L, (m.b[0] - m.a[0]) / L), c = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2]; m.type = m.t >= 0.42 && m.t < 0.585 && !(m.t < 0.475 && mat && mat(m, k) === "brick") ? "6" : typeOf(m, side(c, 1) === 1 || side(c, -1) === 1); });   // (the block it would be)
   out.gaps = gaps.filter((q, i) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return out.some(r => r.t === q.t && !/^p/.test(r.type) && distSeg(m, r.a, r.b) <= 0.15 * k) && !gaps.some((z, j) => j < i && Math.abs(z.t - q.t) < 0.2 && distSeg(m, z.a, z.b) <= 0.3 * k); });
   return out;
   function between(r){   // a line along the wall between its two faces, half its length or more
@@ -19676,13 +19693,13 @@ const BLOCK_DOOR_DEF = {D1: [4, 7], D1A: [4.17, 7], D2: [3.5, 7], D3: [3, 7], D4
    run keeps the user's choice for every piece lying on a corrected run. */
 function blockFixHtml(it){
   if (!it || !it.blockAuto || it.kind !== "shape") return "";
-  const c = cond(it.cond) || {}, opts = BLOCK_TYPES.filter(b => b.key !== c.blockKey && !b.own);   // (the blocks: a 6" wall is told by its thickness on the drawing)
-  return `<div class="row" style="margin-top:6px;gap:6px;align-items:center;flex-wrap:wrap"><span class="small"><b>🧱 Wrong block?</b> Move this run (and its openings) to:</span>${opts.map(b => `<button class="btn sm" data-act="blockFix" data-to="${b.key}">${esc(b.name.replace("Block masonry ", ""))}</button>`).join("")}</div>`;
+  const c = cond(it.cond) || {}, opts = BLOCK_TYPES.filter(b => b.key !== c.blockKey && (!b.own || (b.brick && P.proj.conds.some(x => /^b/.test(x.blockKey || "")))));   // (the blocks, and the bricks where the project has any: a 6" wall is told by its thickness on the drawing)
+  return `<div class="row" style="margin-top:6px;gap:6px;align-items:center;flex-wrap:wrap"><span class="small"><b>🧱 Wrong block?</b> Move this run (and its openings) to:</span>${opts.map(b => `<button class="btn sm" data-act="blockFix" data-to="${b.key}">${esc(b.name.replace("Block masonry ", "").replace(" masonry", ""))}</button>`).join("")}</div>`;
 }
 function blockCond(b, H){   // a new condition for block b at wall height H (its name with the height when the plain name is taken)
   const nm = P.proj.conds.some(x => x.type === "linear" && x.name === b.name) ? b.name + " — " + f3(H).replace(/\.?0+$/, "") + " ft high" : b.name;
   if (b.par) return {id: uid("C"), name: b.name, type: "linear", unit: "ft", color: COLORS[(P.proj.conds.length + 3) % COLORS.length], faces: 1, dedMin: 0, t: b.t, h: 0, agentWall: true, blockKey: b.key, mat: {kind: "none"}};
-  return Object.assign({id: uid("C"), name: nm, type: "linear", unit: "cft", color: COLORS[(P.proj.conds.length + 3) % COLORS.length], faces: 1, dedMin: 0, t: b.t, h: H, agentWall: true, blockKey: b.key}, b.own ? {mat: {kind: "none"}} : {});
+  return Object.assign({id: uid("C"), name: nm, type: "linear", unit: "cft", color: COLORS[(P.proj.conds.length + 3) % COLORS.length], faces: 1, dedMin: 0, t: b.t, h: H, agentWall: true, blockKey: b.key}, b.own && !b.brick ? {mat: {kind: "none"}} : {});
 }
 function blockFix(id, to){
   const it = P.proj.items.find(i => i.id === id), b = BLOCK_TYPES.find(x => x.key === to); if (!it || !b) return;
@@ -19696,7 +19713,7 @@ function blockFix(id, to){
       const v = [o.pts[1][0] - o.pts[0][0], o.pts[1][1] - o.pts[0][1]], Lv = Math.hypot(v[0], v[1]) || 1;
       if (Math.abs(u[0] * v[1] - u[1] * v[0]) / L / Lv < 0.02 && Math.abs(((o.pts[0][0] - A[0]) * u[1] - (o.pts[0][1] - A[1]) * u[0]) / L) < 0.15 * k && Math.min(...o.pts.map(p => Math.min(dist(p, A), dist(p, Z)))) < 2.5 * k) runs.push(o); });
     if (!P.proj.conds.includes(tc)) P.proj.conds.push(tc);
-    runs.forEach(r => { r.cond = tc.id; r.ai = false; r.label = (to === "8e" ? "External wall" : to === "8i" ? "Internal wall" : "Partition") + " (corrected)"; n++;
+    runs.forEach(r => { r.cond = tc.id; r.ai = false; r.label = (to === "8e" ? "External wall" : to === "8i" ? "Internal wall" : b.brick ? "Brick wall" : "Partition") + " (corrected)"; n++;
       P.proj.items.forEach(o => { if (o.blockAuto && o.kind === "open" && o.cond === fc && o.file === r.file && o.page === r.page && on(o.pts[0], r) && on(o.pts[1], r)) o.cond = tc.id; }); });
     const lr = P.proj.blockLearn = P.proj.blockLearn || []; runs.forEach(r => lr.push({file: r.file, page: r.page, pts: r.pts.map(q => q.slice()), to}));
   }, "Block masonry: move run");
@@ -19707,7 +19724,10 @@ function blockMasonryAgent(o){
   if (scaleDoubt()) return {error: "The page scale is doubtful — the drawing measures " + scaleDoubt().label + ", not the note. Settle it first (scale chip)."};
   if (!S.geo[S.key] || !S.geo[S.key].segs.length) return {error: "This page has no vector lines (a scan?) — walls are found from their face lines" + " — read its lines first: Auto takeoff › Read the drawing (OCR), free, in this browser."};
   if (!WL) return {error: "The wall engine is still loading — try again in a moment (or reload the page)."};
-  const rect = o.page ? null : viewRect(), pieces = blockRuns(rect);
+  /* brick or block: as given (o.mat), else what the drawing says, else what you chose for this project, else block */
+  const said = !o.mat || o.mat === "said" ? masonryHere() : null, matN = o.mat && o.mat !== "said" ? o.mat : said && said.why === "said" ? said.mat : P.proj.wallMat || "block", looks = new Map();
+  const mat = matN === "brick" ? () => "brick" : matN === "both" ? (r, k2) => { let l = looks.get(r); if (l == null) looks.set(r, l = wallLook(r, k2)); return said.of(r.t, l); } : null;
+  const rect = o.page ? null : viewRect(), pieces = blockRuns(rect, mat);
   if (!pieces || !pieces.length) return {error: "No 4\" or 8\" walls found " + (o.page ? "on this page" : "in this view") + "." + (pieces ? blockLeftSay(pieces) : "")};
   const bx = runBox(), lim = rect || bx;
   if (bx) { const L = pieces.splice(0, pieces.length); L.forEach(q => { const c = clipSeg(q.a, q.b, bx); if (c && dist(c[0], c[1]) > 0.5) pieces.push(Object.assign({}, q, {a: c[0], b: c[1]})); }); if (!pieces.length) return {error: "No 4\" or 8\" walls found inside the boxed area."}; }
@@ -19715,7 +19735,7 @@ function blockMasonryAgent(o){
     if (no.length) pieces.splice(0, pieces.length, ...pieces.flatMap(q => runClear([q.a, q.b], no, k, 0.33).map(p => Object.assign({}, q, {a: p[0], b: p[p.length - 1]})))); }
   const learnt = (P.proj.blockLearn || []).filter(l => l.file === S.fileId && l.page === S.pageNo);   // the user's corrections on this page
   if (learnt.length) pieces.forEach(q => { const mid = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2], l = learnt.find(l => l.pts.some((a, i) => i && distSeg(mid, l.pts[i - 1], a) <= 0.6 * k)); if (l) q.type = l.to; });
-  const H = r3(o.floor - o.slab / 12), conds = {}, TY = BLOCK_TYPES.filter(b => !b.own || pieces.some(p => p.type === b.key) || P.proj.conds.some(c => c.blockKey === b.key));
+  const H = r3(o.floor - o.slab / 12), conds = {}, TY = BLOCK_TYPES.filter(b => (!b.own && !mat) || pieces.some(p => p.type === b.key) || P.proj.conds.some(c => c.blockKey === b.key));   // (with brick on the plan only the blocks that are drawn)
   TY.forEach(b => { const as = [b.name, b.name + (b.key === "8i" ? " (internal)" : b.key === "8e" ? " (external)" : "")];   // (the Quick items / New condition preset names carry "(internal)" / "(external)")
     if (b.par) { conds[b.key] = P.proj.conds.find(x => x.type === "linear" && (x.blockKey === b.key || x.name === b.name)) || blockCond(b, 0); return; }   // (its height and unit stay as you set them)
     let c = P.proj.conds.find(x => x.type === "linear" && x.name === b.name) || P.proj.conds.find(x => x.type === "linear" && as.includes(x.name));
@@ -19733,7 +19753,7 @@ function blockMasonryAgent(o){
     const on = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "shape" && !i.shape), onO = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "open"), th = placesOf(on);   // (a wall you checked or moved to another block stays in it: not drawn again in any of them)
     on.forEach(i => { const b = TY.find(x => fam[x.key].has(i.cond)); sum[b.key] = (sum[b.key] || 0) + (lim ? clipRun(i.pts, lim) : [i.pts]).reduce((a, q) => a + polyLen(q), 0) / k; });
     TY.forEach(b => chainRuns(pieces.filter(p => p.type === b.key), 0.05 * k).flatMap(p => th.length ? runClear(p, th, k, 0.33) : [p]).forEach((pts, n) => {
-      P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, blockAuto: true, label: (b.key === "8e" ? "External wall " : b.key === "8i" ? "Internal wall " : b.key === "6" ? "6\" wall " : b.par ? "Parapet " : "Partition ") + (n + 1)});
+      P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, blockAuto: true, label: (b.key === "8e" ? "External wall " : b.key === "8i" ? "Internal wall " : b.key === "6" ? "6\" wall " : b.brick ? "Brick wall " : b.par ? "Parapet " : "Partition ") + (n + 1)});
       sum[b.key] = (sum[b.key] || 0) + polyLen(pts) / k; }));
     /* openings: each one the walls are carried through is deducted in the run it sits in. A tag beside it (within 4 ft) gives its mark and size — the width
        drawn when none is given; one with no tag comes off at the width drawn and the height typed for those (none typed: listed, with no height). A tag with no
@@ -19760,9 +19780,9 @@ function blockMasonryAgent(o){
   });
   refresh();
   const parapets = TY.filter(b => b.par && sum[b.key] > 0).map(b => ({type: conds[b.key].name, t_in: Math.round(b.t * 12), run_ft: +sum[b.key].toFixed(1)}));
-  const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null}; });
+  const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null, brick: !!b.brick}; });
   const asB = new Map(); pieces.forEach(p => { const b = BLOCK_TYPES.find(x => x.key === p.type); if (Math.abs(p.t - b.t) <= 0.06) return; const kk = Math.round(p.t * 24) / 2 + "|" + b.key; asB.set(kk, (asB.get(kk) || 0) + dist(p.a, p.b) / k); });
-  return {height_ft: H, rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, missed: miss, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
+  return {height_ft: H, mat: matN, said: said && said.why === "said" ? said.s : "", rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, missed: miss, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
 }
 function blockLeftSay(r){   // what the block agent saw and did not take, or took for something near it
   const L = [], w = x => `${x.t_in}" walls, ${uLenT(x.ft)}`;
@@ -19828,7 +19848,11 @@ async function blockMasonryDialog(){
   const marks = Object.keys(plan).filter(m => /^(D|W|V|SD|FD|RS|KW|BW)\d/i.test(m)).sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
   const size = m => { const s = (P.proj.openings || []).find(x => x.mark.toUpperCase() === m) || sched[m]; if (s && +s.w && +s.h) return [+s.w, +s.h, "schedule"];
     const d = BLOCK_DOOR_DEF[m]; if (d) return [d[0], d[1], "your sheet"]; return /^V/.test(m) ? [2, 5, "your sheet"] : /^W/.test(m) ? ["", 8.5, ""] : ["", 7, ""]; };
-  const v = await ask("🧱 Block masonry", `<p>Every 4" and 8" wall on its centre line, by block: 4" → <b>4"×8"×12"</b>, 8" with outside / a balcony / a courtyard on one side → <b>8"×8"×16"</b>, other 8" → <b>8"×8"×12"</b>. Runs carry on through openings (deducted below), stop at columns and RCC walls. A balcony's side walls are taken; its railing is left out; a parapet goes into an item of its own by its running length. Each run is marked AI — check it and move any wrong one to the right block (✎ condition).</p>
+  /* brick or block: what the drawing says, else what was chosen for this project, else the sizes the walls are drawn at — to check; none of these: asked */
+  const MH = masonryHere(), PM = P.proj.wallMat, ev = MH.why === "said" || PM ? MH : masonryHere(wallThicknesses(null).map(w => [w.t * 12, w.len]));
+  const mSel = ev.why === "said" ? (ev.mat === "both" ? "said" : ev.mat) : PM || (ev.why === "drawn" ? ev.mat : ""), mSay = ev.why === "said" ? `the drawing says “${esc(ev.s.slice(0, 90))}”` : PM ? "as you chose for this project" : ev.why === "drawn" ? `<b>not said on this sheet</b>, but drawn at ${ev.mat === "brick" ? 'brick sizes (4½", 9")' : 'block sizes (4", 6", 8")'}: check` : `<b>${ev.s ? esc(ev.s) + ", without saying which is which" : "not said on this sheet"}: pick one</b> — asked once, kept for this project`;
+  const mOpt = [mSel ? null : ["", "Pick one…"], ev.mat === "both" ? ["said", "Brick and block, as the drawing says"] : null, ["block", "Block masonry"], ["brick", "Brick masonry"]].filter(Boolean);
+  const v = await ask("🧱 Block masonry", `<div class="fg" style="margin-bottom:8px"><label for="bmMat">The walls are — ${mSay}</label><select id="bmMat">${mOpt.map(([a, b]) => `<option value="${a}"${a === mSel ? " selected" : ""}>${b}</option>`).join("")}</select></div><p>Every 4" and 8" wall on its centre line, by block: 4" → <b>4"×8"×12"</b>, 8" with outside / a balcony / a courtyard on one side → <b>8"×8"×16"</b>, other 8" → <b>8"×8"×12"</b>. Brick by its thickness: <b>4½"</b>, <b>9"</b>, <b>13½"</b>. Runs carry on through openings (deducted below), stop at columns and RCC walls. A balcony's side walls are taken; its railing is left out; a parapet goes into an item of its own by its running length. Each run is marked AI — check it and move any wrong one to the right block (✎ condition).</p>
     <div class="grid" style="margin-top:8px"><div class="fg"><label>Floor to floor (ft)</label><input type="text" id="bmF" value="12"></div><div class="fg"><label>Slab thickness (in)</label><input type="text" id="bmS" value="7.5"></div>
       <div class="fg"><label>Beam depth (in, with the slab)</label><input type="text" id="bmBD" value="21"></div><div class="fg"><label>Beams over 4" walls (ft)</label><input type="text" id="bmB4" value="0"></div>
       <div class="fg"><label>Beams over 8" internal (ft)</label><input type="text" id="bmB8i" value="0"></div><div class="fg"><label>Beams over 8" external (ft)</label><input type="text" id="bmB8e" value="0"></div>
@@ -19838,15 +19862,16 @@ async function blockMasonryDialog(){
       <div class="fg w2"><label>Where</label>${whereSel("bmW", {view: true})}</div></div>
     <p class="small" style="margin-top:6px">${WHERE_SAY}</p>
     <p class="small">Every opening the walls run through is deducted: by the tag beside it, or — with no tag — at the width drawn and the height above (blank: listed, not deducted). Wall height = floor to floor − slab. Blocks = net cft × 0.9 ÷ block volume. A wardrobe pad or other additions: add them as their own rows.</p>`, "Take off",
-    () => { const F = parseFt($("bmF").value), Sl = +$("bmS").value, BD = +$("bmBD").value; if (!(F > 0) || !(Sl >= 0)) return "Give the floor height (ft) and slab (in)";
+    () => { const F = parseFt($("bmF").value), Sl = +$("bmS").value, BD = +$("bmBD").value; if (!(F > 0) || !(Sl >= 0)) return "Give the floor height (ft) and slab (in)"; const mat = $("bmMat").value; if (!mat) return "Say what the walls are: block or brick";
       const tags = {}; marks.forEach(m => { const w = parseFloat(document.querySelector(`[data-bmw="${m}"]`).value), h = parseFloat(document.querySelector(`[data-bmh="${m}"]`).value); tags[m] = {w, h, at: plan[m]}; });
-      return {floor: F, slab: Sl, beamD: BD || 0, beam: {"4": parseFt($("bmB4").value || "0") || 0, "8i": parseFt($("bmB8i").value || "0") || 0, "8e": parseFt($("bmB8e").value || "0") || 0}, tags, dh: parseFt($("bmDH").value || "0") || 0, wh: parseFt($("bmWH").value || "0") || 0, page: $("bmW").value !== "view", where: $("bmW").value}; });
+      return {mat, floor: F, slab: Sl, beamD: BD || 0, beam: {"4": parseFt($("bmB4").value || "0") || 0, "8i": parseFt($("bmB8i").value || "0") || 0, "8e": parseFt($("bmB8e").value || "0") || 0}, tags, dh: parseFt($("bmDH").value || "0") || 0, wh: parseFt($("bmWH").value || "0") || 0, page: $("bmW").value !== "view", where: $("bmW").value}; });
   if (!v) return; const bx = await whereBox(v.where); if (bx === false) return;
+  if (v.mat !== "said" && !(ev.why === "said" && ev.mat === v.mat)) P.proj.wallMat = v.mat;   // (your word: kept for the next page)
   if (bx) Object.values(v.tags).forEach(t2 => { t2.at = (t2.at || []).filter(p => inArea(bx, p)); });
   busy("Finding block walls…"); await new Promise(r => setTimeout(r, 20));
   let r; try { r = await areaRun("Block masonry", bx, () => blockMasonryAgent(v)); } finally { busy(""); }
   if (r.error) return aiLog("err", esc(r.error));
-  aiLog("tool", `<b>Block masonry</b>${r.scope === "box" ? " inside the boxed area" : ""} — wall height ${uLenT(r.height_ft)}<br>` + r.rows.map(x => `${esc(x.type)}: ${uLenT(x.run_ft)} run · ${f3(uV(x.gross_cft, "cft"))} − ${f3(uV(x.ded_cft, "cft"))} = <b>${uVol(x.net_cft)}</b>${x.blocks == null ? " · no block count: its block is not one of these" : ` · <b>${x.blocks.toLocaleString()} blocks</b>`}`).join("<br>") + blockLeftSay(r));
+  aiLog("tool", `<b>${r.mat === "brick" ? "Brick masonry" : r.mat === "both" ? "Brick and block masonry" : "Block masonry"}</b>${r.scope === "box" ? " inside the boxed area" : ""} — wall height ${uLenT(r.height_ft)}<br>` + r.rows.map(x => `${esc(x.type)}: ${uLenT(x.run_ft)} run · ${f3(uV(x.gross_cft, "cft"))} − ${f3(uV(x.ded_cft, "cft"))} = <b>${uVol(x.net_cft)}</b>${x.brick ? " · bricks, cement and sand on the Material tab" : x.blocks == null ? " · no block count: its block is not one of these" : ` · <b>${x.blocks.toLocaleString()} blocks</b>`}`).join("<br>") + blockLeftSay(r));
   aiLog("bot", keptSay(r.kept) + "Runs and openings are marked AI. Check the external / internal split on the drawing (red-flag any run on the wrong block and move it with ✎), and the opening sizes on the sheet." + (lintelOps(true).ops.length ? ' <button class="btn sm" data-lintels="1">Lintels over these openings…</button>' : ""));
 }
 /* ------------------------------------------------------------------ free agents II: ⚡ full takeoff · 🎨 finishes · ✅ check.
