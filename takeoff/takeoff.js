@@ -1170,7 +1170,7 @@ function setLayer(ids, on){
    applied, and the page shown, its key, scale and indexed lines are always set together — never page 2's key with page
    3's drawing */
 async function gotoPage(fileId, pageNo, pn = ACT){
-  if (S.autoPrev && autoPreview.end) autoPreview.end(null);   // an Auto area boundary waiting to be accepted belongs to the page left
+  leakHide(); if (S.autoPrev && autoPreview.end) autoPreview.end(null);   // an Auto area boundary waiting to be accepted belongs to the page left
   const seq = pn.navSeq = (pn.navSeq || 0) + 1, stale = () => seq !== pn.navSeq || !PANES.includes(pn), proj = pn.sess.proj, here = () => pn === ACT;
   let d;
   try { d = await doc(fileId, true); } catch (e) { if (!stale()) { toast(e.message, 6000); pn.el.drop.style.display = "flex"; } return; }
@@ -2980,7 +2980,7 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
   if (!k) return {err: "Set the page scale first (K) — the door gap and wall offsets are in feet."};
   const o = Object.assign(autoOpt(), over || {}), img = o.src !== "vector";
   if (!img && !g.segs.length) return {err: "This page has no vector lines — switch Auto area settings (⚙) to ‘walls from the drawing image’."};
-  for (const [half, pxFt] of [[45, 0.06], [110, 0.14], [240, 0.3]]) {
+  for (const [half, pxFt] of o.raster ? [[60, 0.1]] : [[45, 0.06], [110, 0.14], [240, 0.3]]) {
     const px = pxFt * k, W = Math.ceil(2 * half * k / px), H = W, x0 = seed[0] - half * k, y0 = seed[1] - half * k;
     const bf = o.layers ? segRoleFilter(g, o.wide ? BOUND_WIDE : BOUND) : null, ocb = o.layers && bf ? await boundCfg(S.fileId, !!o.wide) : null;   // the PDF's wall / door / window / column / railing layers only
     const ids = barrierIds(g, segsIn(g, x0, y0, x0 + W * px, y0 + H * px).filter(i => !bf || bf(i)), k, o);
@@ -3024,6 +3024,7 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
     await breathe();
     if (g.segs.length) { const cav = wallCavities(x0, y0, W, H, px, k, img ? ink.big : null, ids); for (let i = 0; i < N; i++) if (cav[i]) thin[i] = 1; }   // hollow walls are wall, not a recess of the room
     if (fences.length) { const fm = fenceMask(); for (let i = 0; i < N; i++) if (fm[i]) { thin[i] = 1; bar[i] = 1; } }   // the user's fences close what the drawing leaves open
+    if (o.raster) return {thin, x0, y0, px, W, H};
     { const done = P.proj.items.filter(it => it.file === S.fileId && it.page === S.pageNo && it.kind === "shape" && !hiddenItem(it) && (cond(it.cond) || {}).type === "area" && it.shape !== "circle" && !pointInPoly(seed, it.pts)).concat((o.solid || []).filter(x => !pointInPoly(seed, x.pts)));   // (+ a window scan's rooms not yet added)
       if (done.length) {   // rooms already measured are solid: a new outline stops where they begin — no area counted twice
         const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const ctx = cv.getContext("2d", {willReadFrequently: true});
@@ -3088,11 +3089,15 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
     Q = cleanPoly(Q);
     const inkPx = (x, y) => { const u = Math.round((x - x0) / px), v = Math.round((y - y0) / px); return u >= 0 && v >= 0 && u < W && v < H && !!thin[v * W + u]; };
     if (sq && !ids.length) Q = cleanPoly(pushSides(Q, inkPx, px, k));   // (before the tabs: a doorway's two jambs then line up)
-    if (sq) Q = cleanPoly(deTab(Q, k, (x, y) => { const xx = Math.round((x - x0) / px), yy = Math.round((y - y0) / px);
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const u = xx + dx, v = yy + dy; if (u >= 0 && v >= 0 && u < W && v < H && thin[v * W + u]) return true; } return false; }, px, o.gap, o.thresh !== false));
+    const inkBy = (x, y) => { const xx = Math.round((x - x0) / px), yy = Math.round((y - y0) / px);
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const u = xx + dx, v = yy + dy; if (u >= 0 && v >= 0 && u < W && v < H && thin[v * W + u]) return true; } return false; };
+    if (sq) Q = cleanPoly(deTab(Q, k, inkBy, px, o.gap, true));
     if (sq && !ids.length) Q = cleanPoly(pushSides(Q, inkPx, px, k));
     if (Q.length < 3 || polyArea(Q) < 1e-6) return {err: "No closed space found at that point.", passage};
     if (!ids.length) Q = cleanPoly(inkCentre(Q, x0, y0, W, H, px, k, img ? ink.raw : thin));   // a scan: to the middle of the wall line, as on a vector page
+    const thr = [];   // the doors' bays (the floor between the jambs, up to the closed door) taken off the room, each its own piece: a floor finish gets them as thresholds, a ceiling does not
+    if (sq) { const Q1 = cleanPoly(deTab(Q, k, inkBy, px, o.gap, false)); if (Q1.length >= 3 && Q1.length < Q.length) { let D0 = []; try { D0 = polyBool(Q, Q1, "diff").filter(r => polySigned(r) > 0 && polyArea(r) > 0.05 * k * k); } catch (e) { D0 = []; }
+      const gone = polyArea(Q) - polyArea(Q1), got = D0.reduce((a, r) => a + polyArea(r), 0); if (D0.length && gone > 0 && Math.abs(gone - got) < 0.02 * k * k + 0.01 * gone) { D0.forEach(r => { const x = r.map(q => q[0]), y = r.map(q => q[1]); thr.push({pts: r, w: Math.max(Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y)) / k}); }); Q = Q1; } } }
     // holes: a shaft / duct / void inside the room (its label inside, the room all round it) — deducted, not floor
     const holes = [];
     if (vm.n) { const mN = m.reduce((a, v) => a + v, 0), sIdx = csy * W + csx, inkT = img ? ink.thin : thin;
@@ -3118,7 +3123,7 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
         all++; if (L > 1.5 * k && e / (n - 1) > 0.6) on++; }
       if (on) warn = "bounded on " + (on === 1 ? "one side" : on + " sides") + " by a dashed line — a grid line or an open edge? Check the outline"; }
     if (!warn && g.segs.length && ids.length) { const sup = lineSupport(Q, g, k); if (sup < 0.75) warn = "only " + Math.round(sup * 100) + " % of the outline follows the drawing's lines — something (text, a watermark, a gap) may have broken a wall; check it"; }
-    return {pts: Q, rect: !!sq, passage, partial, holes, warn, wet: wetN};
+    return {pts: Q, rect: !!sq, passage, partial, holes, warn, wet: wetN, thr};
   }
   return {err: "The space leaks — an opening wider than the door gap (" + uLenT(autoOpt().gap) + ") joins it to the outside. Raise ‘Close gaps’ (⚙ next to Auto area) or draw it."};
 }
@@ -3194,7 +3199,7 @@ function maskUrl(m, W, H){   // what auto area treated as walls, for the "show d
   ctx.putImageData(im, 0, 0); return cv.toDataURL();
 }
 async function autoAt(p, nc){   // nc: a new area condition, added with the outline (in its step) — never on its own when the trace fails
-  const c = nc || (S.cond ? cond(S.cond) : null); if (!c) return;
+  const c = nc || (S.cond ? cond(S.cond) : null); if (!c) return; leakHide();
   if (P.proj.items.some(it => it.cond === c.id && it.file === S.fileId && it.page === S.pageNo && it.kind === "shape" && c.type === "area" && pointInPoly(p, it.pts)))
     return toast("Already measured — this point is inside an area of " + c.name);
   if (S.autoBusy) return toast("Still tracing the last room…", 1500);
@@ -3204,7 +3209,7 @@ async function autoAt(p, nc){   // nc: a new area condition, added with the outl
   const t0 = performance.now(); let res; try { res = await autoRoomGuarded(p); } catch (e) { res = {err: "Auto area failed: " + (e.message || e)}; }
   busy(""); S.autoBusy = false; kpiLog("auto", {ms: Math.round(performance.now() - t0), err: !!res.err, flag: !!(res.leak || res.short || res.warn), holes: (res.holes || []).length});
   if (S.key !== key || !(nc || cond(c.id))) return toast("The page changed while the room was traced — nothing added; click again", 4000);   // never a room of one page put on another
-  if (res.err) return toast(res.err, 6000);
+  if (res.err) { toast(res.err, 6000); if (/leaks|not closed|No closed/.test(res.err)) await leakShow(p, c); return; }   // (the gap it runs out through, marked with "Close here")
   if (autoOpt().confirm) {   // "show me the boundary before it is added": accept, trace again with a tighter / wider door gap, or cancel
     for (let round = 0; round < 6; round++) {
       const ans = await autoPreview(res, p); if (!ans) return draw();
@@ -3218,23 +3223,75 @@ async function autoAt(p, nc){   // nc: a new area condition, added with the outl
     }
   }
   if (S.key !== key || !(nc || cond(c.id))) return toast("The page changed — nothing added", 3000);   // (accepted after going to another page: never the room of one page on another)
-  const id = uid("I"), nm = S.lbl.autoName ? roomNameAt(res.pts) : "", kk = hereScale(p);
-  const det = {how: res.trace ? "trace" : "auto", src: res.trace ? trSrc() : autoOpt().src === "vector" ? "vector lines" : "drawing image", gap: +(res.gap || autoOpt().gap), note: res.note || "",
-    flag: res.leak ? "leaks — " + res.leak : res.short ? res.short : res.warn ? res.warn : res.rect || (res.holes || []).length ? "" : "not square — check the outline", a0: kk ? +(polyArea(res.pts) / kk / kk).toFixed(4) : null, pts0: res.pts.map(q => q.slice()), at: new Date().toISOString(),
-    holes: (res.holes || []).map(h => ({name: h.name, a: kk ? +(polyArea(h.pts) / kk / kk).toFixed(4) : null}))};
-  const nn = nosNew();
-  mutate(() => { if (nc && !P.proj.conds.includes(nc)) P.proj.conds.push(nc);
-    P.proj.items.push(Object.assign({id, cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: res.pts, nos: nn, label: nm || (res.trace && res.trace.kind !== "threshold" ? res.trace.names.join(" + ").slice(0, 60) : ""), det}, res.ver ? {ver: res.ver} : {}));
-    (res.holes || []).forEach(h => P.proj.items.push({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "ded", pts: h.pts, nos: nn, label: h.name + " (void in " + (nm || "room") + ")", det: {how: "auto-void", of: id, src: det.src, gap: det.gap, pts0: h.pts.map(q => q.slice()), a0: kk ? +(polyArea(h.pts) / kk / kk).toFixed(4) : null, at: det.at, flag: ""}})); }, "Auto area");
+  const nm = S.lbl.autoName ? roomNameAt(res.pts) : "", its = roomItems(res, c, {label: nm || (res.trace && res.trace.kind !== "threshold" ? res.trace.names.join(" + ") : ""), nos: nosNew(),
+    flag: res.leak ? "leaks — " + res.leak : res.short ? res.short : res.warn ? res.warn : res.rect || (res.holes || []).length ? "" : "not square — check the outline"}), id = its.room.id, ths = its.filter(i => i.det.how === "thresh");
+  mutate(() => { if (nc && !P.proj.conds.includes(nc)) P.proj.conds.push(nc); P.proj.items.push(...its); }, "Auto area");
   if (nc) { S.cond = nc.id; renderConds(); }
   S.sel = id; draw(); renderSheet(); renderProps();   // (Properties shows the room just traced, which its edits go to)
   const k = hereScale(p), per = " · perimeter " + uLenT(polyLen(res.pts, true) / k);   // the area and its perimeter
   if (res.short && !res.leak) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — " + res.short + ".", 9000);
+  if (res.leak && await leakShow(p, c, its.map(i => i.id))) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — it still leaks (" + res.leak + "): the gap is marked in orange", 7000);
   if (res.leak) { if (!autoOpt().show) { P.proj.auto = Object.assign({}, P.proj.auto || {}, {show: true}); save(); }
     return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — it still leaks (" + res.leak + "). The pink lines show the walls found: draw a Fence (orange) across the gap where it escapes, Ctrl+Z, and click again.", 9000); }
   if (res.wallOff) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — " + res.wallOff + ".", 9000);
   if (res.warn) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — " + res.warn + ".", 9000);
-  toast((nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + ((res.holes || []).length ? " less " + res.holes.map(h => h.name + " " + fq(polyArea(h.pts) / k / k, "Sft")).join(", ") + " " + uL("Sft") + " (deducted)" : "") + (res.note ? " · " + res.note : "") + (res.rect ? "" : " (not square — check the outline)") + " — Select (V) and drag points to adjust", 4200);
+  toast((nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + ((res.holes || []).length ? " less " + res.holes.map(h => h.name + " " + fq(polyArea(h.pts) / k / k, "Sft")).join(", ") + " " + uL("Sft") + " (deducted)" : "") + (ths.length ? " + " + ths.length + " door threshold" + (ths.length > 1 ? "s " : " ") + uArea(roomNet(ths, k)) + " (own piece" + (ths.length > 1 ? "s" : "") + ")" : "") + (res.note ? " · " + res.note : "") + (res.rect ? "" : " (not square — check the outline)") + " — Select (V) and drag points to adjust", 4200);
+}
+/* A room found by Auto area becomes measurements HERE, whoever found it — a click, the window scan or the agent: the room to its wall
+   faces, each column / shaft in it as its own deduction, and under a floor finish the floor of each door that opens into it as its
+   own piece (TH-…), one time only when two rooms share it. A ceiling (or paint, plaster) takes the room alone. All of it is pushed
+   inside the caller's one step, so one Ctrl+Z takes it back */
+const CEIL_RX = /CEILING|GYPSUM|SOFFIT|PAINT|PLASTER|PUTTY|DISTEMPER/i, FINISH_RX = /FLOOR|TILE|MARBLE|GRANITE|PORCELAIN|TERRAZZO|TRAVERTINE|CARPET|VINYL|WOOD|PARQUET|LAMINATE|EPOXY|SCREED|CHIPS|\bPCC\b|PAVER|PAVING|STONE/i, NOFIN_RX = /SLAB|SHUTTER|FORMWORK|WALL|DADO|SKIRT|ROOF/i;
+const roomRule = c => { const n = String((c && c.name) || ""); return CEIL_RX.test(n) ? "ceiling" : FINISH_RX.test(n) && !NOFIN_RX.test(n) ? "floor" : "room"; };   // what a room under this condition is: a floor finish (with its doors' thresholds), a ceiling, or the room alone
+function roomItems(res, c, o){   // res: autoRoom's result; o: {label, how, src, gap, flag, note, nos, ai, at} -> the measurements to push: the thresholds, the room (its .room), its voids
+  o = o || {}; const id = uid("I"), k = hereScale(res.pts[0]) || curScale(), at = o.at || new Date().toISOString(), base = Object.assign({file: S.fileId, page: S.pageNo, nos: o.nos || 1}, o.ai ? {ai: true} : {}), A = p => k ? +(polyArea(p) / k / k).toFixed(4) : null;
+  const how = o.how || (res.trace || res.ver ? "trace" : "auto"), src = o.src || (how === "trace" ? trSrc() : autoOpt().src === "vector" ? "vector lines" : "drawing image"), gap = +(o.gap || res.gap || autoOpt().gap), nm = String(o.label || "").slice(0, 60), H = res.holes || [];
+  const out = [Object.assign({id, cond: c.id, kind: "shape", pts: res.pts, label: nm}, base, {det: {how, src, gap, note: o.note != null ? o.note : res.note || "", flag: o.flag || "", a0: A(res.pts), pts0: res.pts.map(q => q.slice()), at, holes: H.map(h => ({name: h.name, a: A(h.pts)}))}}, res.ver ? {ver: res.ver} : {})];
+  H.forEach(h => out.push(Object.assign({id: uid("I"), cond: c.id, kind: "ded", pts: h.pts, label: h.name + " (void in " + (nm || "room") + ")"}, base, {det: {how: "auto-void", of: id, src, gap, pts0: h.pts.map(q => q.slice()), a0: A(h.pts), at, flag: ""}})));
+  if (roomRule(c) === "floor" && !(res.trace && res.trace.kind === "threshold")) { const fam = famIds(c), mine = P.proj.items.concat(o.also || []).filter(i => fam.has(i.cond) && i.file === S.fileId && i.page === S.pageNo && i.kind === "shape");
+    let n = P.proj.items.concat(o.also || []).filter(i => i.file === S.fileId && i.page === S.pageNo && i.det && i.det.how === "thresh").length;
+    (res.thr || []).forEach(t => { const m = polyCentroid(t.pts); if (mine.some(i => pointInPoly(m, itemPoly(i)))) return;   // (its floor is in this finish already: the room on its other side, or an outline drawn with it)
+      out.push(Object.assign({id: uid("I"), cond: c.id, kind: "shape", pts: t.pts.map(q => q.slice()), label: "TH-" + String(++n).padStart(3, "0") + " THRESHOLD " + (t.w ? apFtIn(t.w, 2) : "") + " (" + ([nm || "room", t.to].filter(Boolean).join(" | ")).slice(0, 70) + ")"}, base, {det: {how: "thresh", of: id, src, gap, pts0: t.pts.map(q => q.slice()), a0: A(t.pts), at, flag: "", note: "the floor in the door opening, its own piece"}}, res.ver ? {ver: {st: "walls", note: "between the two faces of the wall", by: res.ver.by, at}} : {})); }); }
+  const ths = out.filter(i => i.det.how === "thresh"), all = ths.concat(out.filter(i => !ths.includes(i))); all.room = out[0]; return all;
+}
+const roomNet = (its, k) => its.reduce((a, i) => a + (i.kind === "ded" ? -1 : 1) * polyArea(i.pts), 0) / k / k;
+/* ---- where a room leaks: the widest way out of the clicked space is followed on the walls' picture, and its first narrow place is
+   the opening nobody closed. It is marked in orange with its width and a "Close here" button, which draws a Fence across it (kept
+   with the page, like any fence) and measures the room again */
+async function leakGap(p){   // -> {a, b, w} (page points, ft) or null
+  const k = hereScale(p); if (!k) return null; let R0; try { R0 = await autoRoom(p, {raster: true, noTrace: true}); } catch (e) { return null; } if (!R0 || !R0.thin) return null;
+  const {thin, x0, y0, px, W, H} = R0, N = W * H, d = new Int32Array(N), INF = 1 << 28; for (let i = 0; i < N; i++) d[i] = thin[i] ? 0 : INF;
+  for (let y = 1; y < H; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; d[i] = Math.min(d[i], d[i - 1] + 3, d[i - W] + 3, d[i - W - 1] + 4, d[i - W + 1] + 4); }
+  for (let y = H - 2; y >= 0; y--) for (let x = W - 2; x > 0; x--) { const i = y * W + x; d[i] = Math.min(d[i], d[i + 1] + 3, d[i + W] + 3, d[i + W + 1] + 4, d[i + W - 1] + 4); }
+  await breathe(); let s0 = Math.floor((p[1] - y0) / px) * W + Math.floor((p[0] - x0) / px); if (!(s0 >= 0 && s0 < N)) return null;
+  for (let g = 0; g < 4000; g++) { let b = s0; for (const j of [s0 - 1, s0 + 1, s0 - W, s0 + W, s0 - W - 1, s0 - W + 1, s0 + W - 1, s0 + W + 1]) if (j >= 0 && j < N && d[j] > d[b]) b = j; if (b === s0) break; s0 = b; }   // (from the middle of the space)
+  if (!d[s0]) return null; const cap = Math.ceil(12 * k / px * 3), Q = Array.from({length: cap + 1}, () => []), par = new Int32Array(N).fill(-2), v = i => Math.min(cap, d[i]); let top = v(s0), end = -1; par[s0] = -1; Q[top].push(s0);
+  while (top > 0) { const q = Q[top]; if (!q.length) { top--; continue; } const i = q.pop(), x = i % W, y = (i - x) / W; if (x < 2 || y < 2 || x > W - 3 || y > H - 3) { end = i; break; }
+    for (const j of [i - 1, i + 1, i - W, i + W]) if (par[j] === -2 && d[j]) { par[j] = i; const w = v(j); Q[Math.min(w, cap)].push(j); if (w > top) top = w; } }
+  if (end < 0) return null;   // (closed all round: no leak)
+  const path = []; for (let i = end; i >= 0; i = par[i]) path.push(i); path.reverse();
+  let hi = 0, lo = Infinity, at = -1; for (const i of path) { const w = v(i); if (at >= 0 && w > 1.25 * lo + 3) break; if (w > hi && at < 0) hi = w; if (w < 0.8 * hi && w < lo) { lo = w; at = i; } }
+  if (at < 0) return null;
+  const cx = at % W, cy = (at - cx) / W, r = Math.ceil(d[at] / 3) + 3; let w1 = null; const walls = []; for (let dy = -2 * r; dy <= 2 * r; dy++) for (let dx = -2 * r; dx <= 2 * r; dx++) { const x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= W || y >= H || !thin[y * W + x]) continue; const q = {dx, dy, l: Math.hypot(dx, dy)}; walls.push(q); if (!w1 || q.l < w1.l) w1 = q; }
+  if (!w1) return null; let w2 = null; walls.forEach(q => { if ((q.dx * w1.dx + q.dy * w1.dy) / (q.l * w1.l || 1) < -0.6 && (!w2 || q.l < w2.l)) w2 = q; }); if (!w2) return null;
+  const g = S.geo[S.key], pt = q => { const P0 = [x0 + (cx + q.dx + 0.5) * px, y0 + (cy + q.dy + 0.5) * px]; let best = null; if (g && g.segs.length) segsIn(g, P0[0] - k, P0[1] - k, P0[0] + k, P0[1] + k).forEach(i => { const s = g.segs[i]; if (s[4] & 25) return; [[s[0], s[1]], [s[2], s[3]]].forEach(e => { const l = dist(e, P0); if (l < 0.45 * k && (!best || l < best.l)) best = {l, e}; }); }); return best ? best.e.slice() : P0; };   // (a jamb's corner near by is the end meant)
+  const a = pt(w1), b = pt(w2), w = dist(a, b) / k; return w > 0.3 && w < 30 ? {a, b, w} : null;
+}
+async function leakShow(p, c, from){   // from: the measurements the leaking room was added as (taken back when it is closed)
+  leakHide(); const key = S.key, G = await leakGap(p); if (!G || S.key !== key) return false;
+  S.leak = {key, p: p.slice(), cond: c && c.id, nc: c && !P.proj.conds.includes(c) ? c : null, from: from || [], ...G}; draw();
+  let bar = $("leakBar"); if (!bar) { bar = document.createElement("div"); bar.id = "leakBar"; bar.className = "gapbar"; document.body.appendChild(bar); }
+  bar.innerHTML = `<b>Open here: ${esc(uLenT(G.w))}</b><span class="small">The room runs out through the orange gap. Close it with a fence and measure the room again?</span><button class="btn pri sm" data-leak="close">Close here</button><button class="btn sm" data-leak="">Leave it <kbd>Esc</kbd></button>`;
+  bar.classList.add("on"); bar.onclick = e => { const b = e.target.closest("[data-leak]"); if (b) b.dataset.leak ? leakClose() : leakHide(); };
+  return true;
+}
+function leakHide(){ const bar = $("leakBar"); if (bar) bar.classList.remove("on"); if (S.leak) { S.leak = null; draw(); } }
+async function leakClose(){
+  const L = S.leak; if (!L || S.key !== L.key) return leakHide(); leakHide(); const c = L.nc || cond(L.cond); if (!c) return;
+  const u = dist(L.a, L.b) || 1, k = hereScale(L.p), e = Math.min(0.15 * k, 0.1 * u), v = [(L.b[0] - L.a[0]) / u * e, (L.b[1] - L.a[1]) / u * e], pts = [[L.a[0] - v[0], L.a[1] - v[1]], [L.b[0] + v[0], L.b[1] + v[1]]];   // (its ends a little into the walls)
+  return asOneStep("Gap closed, room measured again", async () => { const gone = new Set(L.from);
+    mutate(() => { P.proj.items = P.proj.items.filter(i => !(gone.has(i.id) && !i.locked && i.qa !== "checked" && !detEdited(i))); (P.proj.marks = P.proj.marks || []).push({id: uid("M"), type: "fence", file: S.fileId, page: S.pageNo, pts, text: "", color: "#ff7a00", at: new Date().toISOString()}); }, "Close a gap");
+    if (!L.nc) S.cond = c.id; await autoAt(L.p, L.nc); });
 }
 /* Preview before adding (Auto area settings ⚙ "Show the outline before adding it", or the agent rule "show me the boundary
    before accepting"): the outline is drawn dashed orange with its area; Accept (Enter), Tighter / Wider door gap, Cancel (Esc) */
@@ -3287,7 +3344,7 @@ async function autoRoomRetried(p){   // the trace retried with wider gaps / dash
       if (!r2.err && !r2.partial) { r2.note = why + " — check the outline"; r2.over = over; first = r2; break; }
     }
   }
-  if (first.err) return first;
+  if (first.err || first.trace) return first;   // (a traced room was checked against its names and written sizes by the trace itself)
   let F = null; try { F = await drawingFacts(S.fileId, S.pageNo); } catch (e) {}
   if (!F || !F.rooms.length) return first;
   const k = hereScale(p), o = autoOpt();
@@ -3433,13 +3490,18 @@ function traceOne(s, p, thr){   // a traced space as autoRoom's result (the part
     note: "vector trace" + (thr ? " — a door threshold" : ""), ver: {st, note: notes.join("; "), by: "vector trace", at: new Date().toISOString()},
     trace: {names: thr ? ["THRESHOLD"] : s.names, kind: thr ? "threshold" : s.kind, unit: s.unit || "", sizes: s.sizes || []}};
 }
+function thrOf(T, s, pts){   // the thresholds of the doors that open into a traced room (a door whose swing is not drawn: of both its rooms), those on this outline of it
+  const ix = T.spaces.indexOf(s), k = hereScale(pts[0]) || curScale();
+  return T.thresholds.filter(t => t.between.includes(ix) && (t.into == null || t.into < 0 || t.into === ix) && t.outer.length).map(t => ({pts: t.outer[0], w: Math.max(t.bw, t.bh), to: (T.spaces[t.between.find(i => i !== ix)] || {names: [""]}).names[0]}))
+    .filter(t => t.pts.some(q => pts.some((a, i) => distSeg(q, a, pts[(i + 1) % pts.length]) < 0.1 * k)));
+}
 async function traceAt(seed){   // the traced space at a point of this page, as autoRoom's result — or null (no trace here)
   if (autoOpt().trace === false) return null;
   if (!trScaleOk(seed)) return null;
   const FE = pageFences(); if (FE.length) await measReady;
   const take = T => { const s = T.spaces.find(x => trInside(seed, x)), t = s ? null : T.thresholds.find(x => trInside(seed, x)); if (!s && !t) return null;
     const r = traceOne(s || t, seed, !s); if (FE.length && s) { const A = fenceParts(r.pts, r.holes, FE, hereScale(seed)), a = A.find(q => pointInPoly(seed, q.pts)); if (a && a.cut) { r.pts = a.pts; r.holes = a.holes; r.ver.st = "manual"; r.ver.note = ["closed at a fence drawn by hand", r.ver.note].filter(Boolean).join("; "); r.note += " — closed at your fence"; } }
-    r.wallOff = wallOffNote(T); return r; };
+    if (s) r.thr = thrOf(T, s, r.pts); r.wallOff = wallOffNote(T); return r; };
   const T = await traceGet(null, false, seed), a = traceUsable(T) ? take(T) : null; if (a || !FE.length) return a;
   const TF = await traceGet(null, false, seed, FE); return traceUsable(TF) ? take(TF) : null;   // (a space open to the outside, closed only by a fence: the floor read again with it)
 }
@@ -3452,7 +3514,7 @@ async function traceWindow(win, c){   // every traced floor space whose middle i
     const m = polyCentroid(P0); if (!(m[0] >= x0 && m[0] <= x1 && m[1] >= y0 && m[1] <= y1) || !trScaleOk(m)) return;
     if (have.some(i => pointInPoly(m, i.pts))) { skipped.existing++; return; }
     const r = traceOne(s, m, false), kk = hereScale(m) || curScale(); if (part.cut) { r.pts = part.pts; r.holes = part.holes; r.ver.st = "manual"; r.note += " — closed at your fence"; }
-    cand.push({name: s.names.join(" + ").slice(0, 60), pts: r.pts, holes: r.holes, flag: r.warn, gap: 8.6, note: r.note, ver: r.ver, sft: polyArea(r.pts) / kk / kk}); })));
+    cand.push({name: s.names.join(" + ").slice(0, 60), pts: r.pts, holes: r.holes, flag: r.warn, gap: 8.6, note: r.note, ver: r.ver, thr: thrOf(T, s, r.pts), sft: polyArea(r.pts) / kk / kk}); })));
   if (!cand.length) return Object.values(skipped).some(Boolean) ? {added: 0, sft: 0, cond: null, skipped, gap: 8.6} : null;   // (no traced room in the window: the scan from the image)
   autoAreaAdd(cand, c, "vector trace (window)");
   return {added: cand.length, sft: +cand.reduce((a, x) => a + x.sft, 0).toFixed(2), cond: c.name, skipped, gap: 8.6, flagged: cand.filter(x => x.flag).length};
@@ -3603,6 +3665,10 @@ async function autoSettings(){
   if (v) { P.proj.auto = Object.assign({}, P.proj.auto || {}, v); if (!v.show) S.autoShow = null; save(); draw(); toast("Auto area settings saved"); }
   if (autoSettings.traceNow) { autoSettings.traceNow = false; await traceFloorUI(); }
 }
+document.addEventListener("click", async e => {   // "Show the gap" in the agent's list
+  const b = e.target.closest && e.target.closest("[data-leakat]"); if (!b || !P.proj) return; const c = cond(b.dataset.leakc), p = b.dataset.leakat.split(",").map(Number); if (!c) return;
+  busy("Looking for the gap…"); let ok; try { ok = await leakShow(p, c); } finally { busy(""); } if (!ok) toast("No single gap found — draw the room, or a Fence on its open side", 4000);
+});
 document.addEventListener("click", e => {   // auto-area dialog: pick / clear the wall pen
   if (e.target.id === "aoPick") { $("dlgCancel").click(); S.pickWall = true; setTool("auto"); toast("Click a wall line on the drawing", 4000); }
   if (e.target.id === "aoClr") { if (P.proj.auto) P.proj.auto.wall = null; save(); $("aoWall").textContent = "any drawing line"; e.target.remove(); }
@@ -5766,6 +5832,8 @@ function drawNow(){
   if (S.tool === "beampick" && S.bpk && S.bpk.key === S.key) { dyn.push(bpSvg(S.bpk.r)); live = "Beam pick: " + bpText(S.bpk.r); }
   if (S.tool === "linepick" && S.lpk && S.lpk.key === S.key && S.lpk.pts.length > 1) { dyn.push(lpSvg(S.lpk, c)); live = "Line pick: " + lpText(S.lpk, c); }   // the run a click would take
   if (S.tool === "stretch" && S.str && cur) dyn.push(...stretchPreview(cur));
+  if (S.leak && S.leak.key === S.key) { const a = toScr(S.leak.a), b = toScr(S.leak.b), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], xy = `x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}"`;
+    dyn.push(`<line ${xy} stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".8"/><line ${xy} stroke="#ff7a00" stroke-width="5" stroke-linecap="round" stroke-dasharray="9 7"/><circle cx="${m[0].toFixed(1)}" cy="${m[1].toFixed(1)}" r="22" fill="none" stroke="#ff7a00" stroke-width="2.5"/><text x="${(m[0] + 28).toFixed(1)}" y="${(m[1] + 5).toFixed(1)}" font-size="13" font-weight="700" fill="#b45309" stroke="#fff" stroke-width="3" paint-order="stroke">open ${esc(uLenT(S.leak.w))}</text>`); }
   if (S.autoPrev && S.autoPrev.key === S.key) { dyn.push(`<polygon points="${S.autoPrev.pts.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")}" fill="#e8a33d" fill-opacity=".18" stroke="#c77700" stroke-width="2.5" stroke-dasharray="8 5"/>`);
     (S.autoPrev.holes || []).forEach(h => dyn.push(`<polygon points="${h.pts.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")}" fill="#fff" fill-opacity=".6" stroke="#b42318" stroke-width="2" stroke-dasharray="4 3"/>`)); }
   if (S.agentPrev && S.agentPrev.key === S.key) S.agentPrev.cand.forEach(x => { const Q = x.pts.map(toScr), cx = Q.reduce((a, q) => a + q[0], 0) / Q.length, cy = Q.reduce((a, q) => a + q[1], 0) / Q.length;
@@ -7602,9 +7670,10 @@ function lockSel(){
 function delObjects(ids){
   const objs = [...ids].map(objById).filter(Boolean), lk = objs.filter(o => o.locked).length, del = new Set(objs.filter(o => !o.locked).map(o => o.id));
   if (!del.size) return lockedMsg();
-  mutate(() => { P.proj.items = P.proj.items.filter(i => !del.has(i.id) && !(i.beamCut && !isTheirs(i) && del.has(i.of))); P.proj.marks = (P.proj.marks || []).filter(m => !del.has(m.id)); }, "Delete " + del.size + " object" + (del.size > 1 ? "s" : ""));
+  const part = i => i.det && i.det.of && del.has(i.det.of) && (i.det.how === "auto-void" || i.det.how === "thresh") && !del.has(i.id) && !i.locked && i.qa !== "checked" && !detEdited(i), nPart = P.proj.items.filter(part).length;   // (the shafts cut out of a room and its doors' thresholds go with it)
+  mutate(() => { P.proj.items = P.proj.items.filter(i => !del.has(i.id) && !part(i) && !(i.beamCut && !isTheirs(i) && del.has(i.of))); P.proj.marks = (P.proj.marks || []).filter(m => !del.has(m.id)); }, "Delete " + del.size + " object" + (del.size > 1 ? "s" : ""));
   setSel([...ids].filter(id => !del.has(id))); refresh();
-  toast(del.size + " deleted" + (lk ? " · " + lk + " locked left" : "") + " — Ctrl+Z brings " + (del.size > 1 ? "them" : "it") + " back", 2600);
+  toast(del.size + " deleted" + (nPart ? " with " + nPart + " void" + (nPart > 1 ? "s" : "") + " / threshold" + (nPart > 1 ? "s" : "") + " of " + (del.size > 1 ? "theirs" : "its own") : "") + (lk ? " · " + lk + " locked left" : "") + " — Ctrl+Z brings " + (del.size > 1 ? "them" : "it") + " back", 2600);
 }
 /* delete what is selected: a markup, a count point, a selected point of an outline, or measurements (🗑, Delete) */
 function delSelected(){
@@ -16889,7 +16958,7 @@ async function autoAreaPage(inp){
     if (existing.concat(cand.map(x => ({pts: x.pts}))).some(i => overlapSft(i.pts, res.pts, k) > 1)) issues.push("overlaps an area already measured");
     if (r.sft && Math.abs(net - r.sft) / r.sft > 0.05) issues.push("differs from its written size " + r.size + " (" + uArea(r.sft) + ") by " + (100 * (net - r.sft) / r.sft).toFixed(1) + " %");
     const flag = [res.leak ? "leaks — " + res.leak : "", res.short || "", res.warn || ""].concat(issues).filter(Boolean).join("; ");
-    cand.push({name: nm, pts: res.pts, holes: res.holes || [], flag, gap: inp.gap_ft || autoOpt().gap, note: res.note || "", ver: res.ver});
+    cand.push({name: nm, pts: res.pts, holes: res.holes || [], thr: res.thr, flag, gap: inp.gap_ft || autoOpt().gap, note: res.note || "", ver: res.ver});
     out.push({name: nm, status: flag ? "flagged" : "ok", net_sft: +net.toFixed(2), written_sft: r.sft || null, voids_deducted: (res.holes || []).map(h => h.name), flag: flag || null});
   }
   if (!cand.length) return {ok: {rooms: out, added: 0, note: "No outline was created."}};
@@ -16900,10 +16969,7 @@ async function autoAreaPage(inp){
 }
 function autoAreaAdd(cand, c, src){   // src: what found them (default: the agent, by the Auto area source)
   const ids = {}, at = new Date().toISOString();
-  mutate(() => cand.forEach(x => { const id = uid("I"), k = hereScale(x.pts[0]) || curScale(); ids[x.name] = id;   // (each at its own scale: a viewport drawn at another)
-    P.proj.items.push({id, cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: x.pts, nos: 1, ai: true, label: x.name.slice(0, 60), ...(x.ver ? {ver: x.ver} : {}),
-      det: {how: x.ver ? "trace" : "auto", src: src || (x.ver ? trSrc() : autoOpt().src === "vector" ? "vector lines" : "drawing image") + " (agent)", gap: +x.gap, note: x.note, flag: x.flag, a0: +(polyArea(x.pts) / k / k).toFixed(4), pts0: x.pts.map(q => q.slice()), at, holes: x.holes.map(h => ({name: h.name, a: +(polyArea(h.pts) / k / k).toFixed(4)}))}});
-    x.holes.forEach(h => P.proj.items.push({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "ded", pts: h.pts, nos: 1, ai: true, label: h.name + " (void in " + x.name + ")"})); }), "Agent: Auto area");
+  mutate(() => cand.forEach(x => { const its = roomItems(x, c, {label: x.name, how: x.ver ? "trace" : "auto", src: src || (x.ver ? trSrc() : autoOpt().src === "vector" ? "vector lines" : "drawing image") + " (agent)", gap: x.gap, note: x.note || "", flag: x.flag, ai: true, at}); ids[x.name] = its.room.id; P.proj.items.push(...its); }), "Agent: Auto area");
   refresh(); return ids;
 }
 function rasterRooms(bar, W, H, px, k, thin, grow){   // the rooms in a barrier raster -> [{x, y, n, sft, dmax, edge, skip}]: a room is a free 4-connected pocket of bar (lines widened to the door gap, so doorways are shut), grown back out up to grow pixels through thin (the bare lines) to its walls; x, y its widest pixel (the seed for autoRoom), skip why it is no room (null: it is one)
@@ -17113,7 +17179,7 @@ async function autoAreaWindow0(win, o){   // the barrier raster's pockets are th
     const a = (polyArea(res.pts) - (res.holes || []).reduce((s2, h) => s2 + polyArea(h.pts), 0)) / kk / kk;
     if (over && a < 12) { sk.small++; tried.push(seed); return true; }   // (a pocket is smaller than its room by the lines' width: judged on the outline)
     const big = r.sft > 20 && a > 1.6 * r.sft ? "much bigger than its enclosed space (" + uArea(r.sft) + ") — leaked through an opening?" : "";   // (no room names on a DWG: the leak judge cannot run, the pocket size can)
-    cand.push({name: nm(roomKind({file: S.fileId, page: S.pageNo, pts: res.pts})), pts: res.pts, holes: res.holes || [], flag: [open ? "open-ended — check (closed at the scan window's edge)" : "", res.leak ? "leaks — " + res.leak : "", big, res.short || "", res.warn || ""].filter(Boolean).join("; "),
+    cand.push({name: nm(roomKind({file: S.fileId, page: S.pageNo, pts: res.pts})), pts: res.pts, holes: res.holes || [], thr: res.thr, flag: [open ? "open-ended — check (closed at the scan window's edge)" : "", res.leak ? "leaks — " + res.leak : "", big, res.short || "", res.warn || ""].filter(Boolean).join("; "),
       gap: over ? over.gap : o.gap, note: res.note || (over ? "narrower than the door gap: openings closed up to " + uLenT(over.gap) : ""), sft: a, pass2: !!over, open: !!open});
     return true; };
   for (let n = 0; n < todo.length; n++) if (!await trace(todo[n], "Auto area: " + (n + 1) + " of " + todo.length + " rooms…", skipped)) return LEFT;
@@ -18348,13 +18414,14 @@ async function agentMeasure0(filter, only, opt){   // only: these rooms (an apar
       const a = polyArea(res.pts) / k / k; if (!(a > 4)) continue;
       const own = pointInPoly(lc, res.pts);   // an outline that misses the room's own name is a neighbouring compartment (the shower of a bath, a wardrobe)
       const err = (r.sft ? Math.abs(a - r.sft) / r.sft : 0) + (own ? 0 : 10);
-      if (!best || err < best.err) best = {pts: res.pts, a, err, ver: res.ver, trace: res.trace};
+      if (!best || err < best.err) best = {pts: res.pts, a, err, ver: res.ver, trace: res.trace, res};
       if (err <= 0.05 || tried.some(t => Math.abs(t - a) / a < 0.005)) break;   // within 5 %, or the same outline twice: the room as drawn
       tried.push(a);
     }
     if (best && best.err >= 10) best.err -= 10;
     if (!best && agStopped()) { stopAt = n; break; }
-    if (!best) { res.push({name: r.name, error: "could not close the room"}); say("err", `${esc(r.name)}: auto area could not close the room — use the Fence tool on the open side, or draw it`); continue; }
+    if (!best) { let g = null; try { g = await autoRoomGuarded(lc); } catch (e) {} if (g && g.pts && !g.leak && pointInPoly(lc, g.pts)) { const a = polyArea(g.pts) / k / k; if (a > 4 && !(r.sft && a > 1.5 * r.sft)) best = {pts: g.pts, a, err: r.sft ? Math.abs(a - r.sft) / r.sft : 0, ver: g.ver, trace: g.trace, res: g}; } }   // (what a click does when a room will not close: wider gaps, the glass front)
+    if (!best) { res.push({name: r.name, error: "could not close the room"}); say("err", `${esc(r.name)}: auto area could not close the room — <button class="btn sm" data-leakat="${lc.map(v => v.toFixed(2)).join(",")}" data-leakc="${esc(c.id)}">Show the gap</button> or draw it`); continue; }
     const cen = q => [q.reduce((a, v) => a + v[0], 0) / q.length, q.reduce((a, v) => a + v[1], 0) / q.length];
     const same = got.find(o => Math.abs(o.a - best.a) / best.a < 0.005 && dist(cen(o.pts), cen(best.pts)) < k);
     if (same) { same2++; res.push({name: r.name, error: "leaked into " + same.name}); say("err", `${esc(r.name)}: came out as the same outline as <b>${esc(same.name)}</b> (${uArea(best.a)}) — the line between them is dashed or open. Draw a <b>Fence</b> on it and run again, or turn on dashed boundaries in ⚙.`); continue; }
@@ -18367,12 +18434,12 @@ async function agentMeasure0(filter, only, opt){   // only: these rooms (an apar
     if (others.length && r.sft) best.err = Math.abs(best.a - wrt) / wrt;
     got.push({name: nm, a: best.a, pts: best.pts, with: inside.filter(q => !got.some(o => sameRoom(o.room, q))), room: r});
     const dup = done.has(nm.toLowerCase());
-    mutate(() => { P.proj.items.push(Object.assign({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: best.pts, nos: 1, ai: true, label: nm}, best.ver ? {ver: best.ver,
-      det: {how: "trace", src: trSrc() + " (agent)", gap: 8.6, note: best.ver.note || "", flag: best.ver.st === "auto" ? (best.ver.note || "check against the drawing") : "", a0: +best.a.toFixed(4), pts0: best.pts.map(q => q.slice()), at: new Date().toISOString()}}
-      : {det: {how: "auto", src: (autoOpt().src === "vector" ? "vector lines" : "drawing image") + " (agent, from the room's name)", gap: +(over.gap || autoOpt().gap), flag: r.sft && best.err > 0.05 ? "differs from its written size " + r.size : "", a0: +best.a.toFixed(4), pts0: best.pts.map(q => q.slice()), at: new Date().toISOString()}})); });   // (as found: kept to show and restore, and to tell an edit from the detection)
+    const its = roomItems(best.res, c, {label: nm, ai: true, how: best.ver ? "trace" : "auto", src: best.ver ? trSrc() + " (agent)" : (autoOpt().src === "vector" ? "vector lines" : "drawing image") + " (agent, from the room's name)", gap: best.ver ? 8.6 : over.gap || autoOpt().gap,
+      note: best.ver ? best.ver.note || "" : best.res.note || "", flag: best.ver ? (best.ver.st === "auto" ? best.ver.note || "check against the drawing" : "") : r.sft && best.err > 0.05 ? "differs from its written size " + r.size : ""}), ded = its.filter(i => i.kind === "ded"), ths = its.filter(i => i.det.how === "thresh"), net = best.a - ded.reduce((v, i) => v + polyArea(i.pts), 0) / k / k;
+    mutate(() => { P.proj.items.push(...its); });   // (as found: kept to show and restore, and to tell an edit from the detection)
     const bad = r.sft && best.err > 0.05; bad ? chk++ : ok++;   // best.err is against the written sizes of every room in the space
-    res.push({name: nm, area_sft: +best.a.toFixed(2), written_sft: r.sft ? +wrt.toFixed(2) : null, check: !!bad, open_plan_with: others.map(q => q.name)});
-    say("tool", `${esc(nm)}: <b>${uArea(best.a)}</b> <span class="small">${others.length ? "one open space (no wall between) · " : ""}${r.sft ? "written " + (others.length ? uArea(wrt) + " together" : esc(r.size) + " = " + uArea(r.sft)) + (bad ? " — <b style='color:#b3261e'>check (" + (best.a > wrt ? "+" : "") + fq(best.a - wrt) + ")</b> — written sizes are often the main rectangle only; look at the outline" : " ✓") : "no size written"}${dup ? " · already had an area with this name" : ""}</span>`);
+    res.push({name: nm, area_sft: +net.toFixed(2), voids_deducted: ded.length || undefined, thresholds_sft: ths.length ? +roomNet(ths, k).toFixed(2) : undefined, written_sft: r.sft ? +wrt.toFixed(2) : null, check: !!bad, open_plan_with: others.map(q => q.name)});
+    say("tool", `${esc(nm)}: <b>${uArea(net)}</b> <span class="small">${ded.length ? "less " + ded.length + " column" + (ded.length > 1 ? "s" : "") + " / shaft" + (ded.length > 1 ? "s" : "") + " · " : ""}${ths.length ? "+ " + ths.length + " door threshold" + (ths.length > 1 ? "s " : " ") + uArea(roomNet(ths, k)) + " · " : ""}${others.length ? "one open space (no wall between) · " : ""}${r.sft ? "written " + (others.length ? uArea(wrt) + " together" : esc(r.size) + " = " + uArea(r.sft)) + (bad ? " — <b style='color:#b3261e'>check (" + (best.a > wrt ? "+" : "") + fq(best.a - wrt) + ")</b> — written sizes are often the main rectangle only; look at the outline" : " ✓") : "no size written"}${dup ? " · already had an area with this name" : ""}</span>`);
   }
   busy(""); refresh();
   if (stopAt >= 0) say("bot", `Stopped by you — ${rooms.length - stopAt} of ${rooms.length} room${rooms.length > 1 ? "s" : ""} not measured: ${rooms.slice(stopAt).map(r => esc(r.name)).slice(0, 12).join(", ")}${rooms.length - stopAt > 12 ? "…" : ""}.`);
@@ -23254,7 +23321,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   try { await dbOpen(); } catch (e) { $("drop").innerHTML = '<div class="box">This browser blocks local storage (private window?) — projects cannot be saved here.</div>'; return; }
   trashPurge().catch(() => {});   // drawings of projects deleted more than 30 days ago
   if (location.protocol !== "file:") learnSeedLoad().finally(() => learnTeamLoad());   // the reference method, then the team's learned method, added to this browser's
-  window.zdTakeoff = {wpAt, wpClick, bpClick, bpRead, beamAt, beamPlans, beamsOver, beamSlabCut, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, columnsDialog, columnsAgent, columnsReport, rccHere, beamDepthHere, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore: (...a) => SLB.slabCore(...a), slabsRun, slabSource, slabKinds: slabLayers, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
+  window.zdTakeoff = {roomItems, roomRule, leakGap, leakShow, leakClose, leakHide, delObjects, wpAt, wpClick, bpClick, bpRead, beamAt, beamPlans, beamsOver, beamSlabCut, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, columnsDialog, columnsAgent, columnsReport, rccHere, beamDepthHere, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore: (...a) => SLB.slabCore(...a), slabsRun, slabSource, slabKinds: slabLayers, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedE, cleanSet, cleanFix, cleanOf, cleanToggle, cleanPop, cleanInfo, readAll, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
