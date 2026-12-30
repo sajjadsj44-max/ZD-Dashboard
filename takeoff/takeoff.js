@@ -17672,10 +17672,10 @@ async function qsExec(action, args, src){   // src "tool": the result is returne
   if (!P.proj || !S.page) return R({ok: false, action, title: C.title, error: "open a PDF page first"});
   if (C.needScale && !curScale()) return R({ok: false, action, title: C.title, error: "this page has no scale — set it (K: two points and a known length) first; nothing was measured"});
   if (C.needScale && scaleDoubt()) return R({ok: false, action, title: C.title, error: "the page scale is doubtful (the drawing measures " + scaleDoubt().label + ", not the note) — verify it first; nothing was measured"});
-  if (src === "tool" && (action === "accept" || action === "reject")) {   // a model never checks work, nor takes away a person's
+  if (src === "tool" && (action === "accept" || action === "reject")) {   // a model never checks work, nor takes away what a person has checked
     const L = (a.ids && a.ids.length ? a.ids : [...selIds()]).map(id => P.proj.items.find(i => i.id === id)).filter(i => i && (action === "reject" || i.qa !== "checked"));
     if (!L.length) return {ok: false, action, title: C.title, error: "no such measurement on this project — give the ids of those to " + action};
-    if (action === "accept" || L.some(isTheirs)) return Object.assign({action, title: C.title}, askPerson(action === "accept" ? "check" : "reject", L.map(i => i.id), ids => qsExec(action, action === "accept" ? {ids} : {ids, why: a.why}))); }
+    if (action === "accept" || L.some(i => i.ai && (i.qa === "checked" || i.locked || /changed after it was checked/.test(i.qaNote || "")))) return Object.assign({action, title: C.title}, askPerson(action === "accept" ? "check" : "reject", L.map(i => i.id), ids => qsExec(action, action === "accept" ? {ids} : {ids, why: a.why}))); }
   let res; try { res = C.mutates ? await agentRun("Agent: " + C.title, () => C.run(a, src)) : await C.run(a, src); } catch (e) { busy(""); res = {ok: false, error: e.message || String(e)}; }
   res = Object.assign({action, title: C.title, scope: a.scope || "page", target: C.target, inputs: a, changed: []}, res || {});
   if (res.ok && C.mustChange && !res.changed.length) Object.assign(res, {ok: false, error: res.error || "nothing was added or changed"});
