@@ -16124,7 +16124,7 @@ function wire(){
   secretField($("aiKey"));
   $("aiKeySave").onclick = () => { const v = secretVal($("aiKey")).trim(); pref("zdTakeoffApiKey", v); AI.client = null; aiShowKey(!v); aiLog("bot", v ? "Key saved in this browser." : "Key removed."); };
   $("aiEngBtn").onclick = () => locSetup(); $("aiRulesBtn").onclick = () => rulesDialog(); $("aiKpiBtn").onclick = () => kpiDialog(); $("aiKbBtn").onclick = () => kbDialog();
-  $("aiNew").onclick = () => { if (AI.stop) AI.stop.abort(); AI.plan = []; AI.history = []; pref(locHistKey(), ""); AI.view = null; $("aiLog").innerHTML = ""; aiToggle(true); };
+  $("aiNew").onclick = () => { if (AI.stop) AI.stop.abort(); AI.plan = []; aiReset(); pref(locHistKey(), ""); AI.view = null; $("aiLog").innerHTML = ""; aiToggle(true); };
   $("aiCopy").onclick = () => freeCopy();
   $("aiImport").onclick = () => freeImport();
   $("aiDetails").onclick = () => agentCmd("drawing details");
@@ -16430,8 +16430,21 @@ function stepPage(d){
    result carries the area in Sft, so Claude checks it against the size written in the room. Runs in this browser with
    the user's own Anthropic API key (kept in this browser's storage, sent only to api.anthropic.com). */
 const ANTHROPIC_SDK = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@0.131.0/+esm";
-const AI_MODEL = "claude-opus-5-5";
-const AI = {client: null, key: "", history: [], view: null, busy: false};
+const AI_MODEL = "claude-opus-5-6";   // (needs the API account's 30-day data retention: said beside the key)
+const AI = {client: null, key: "", history: [], view: null, busy: false, sys: null, tools: null, rules0: "", note: null};
+/* one chat, one set of instructions and tools: Claude's thinking belongs to exactly what was sent before it, so neither may change once the chat has begun. A rule
+   added or changed meanwhile goes in as a message of its own after the last one (aiRulesNote); New, and a refusal, begin a new chat */
+function aiReset(){ AI.history = []; AI.sys = AI.tools = null; AI.rules0 = ""; AI.note = new WeakMap(); }
+function aiBegin(){ const r = rulesPrompt(); AI.note = new WeakMap(); AI.rules0 = r; AI.tools = JSON.parse(JSON.stringify(AI_TOOLS_ALL()));
+  AI.sys = [{type: "text", text: AI_SYSTEM}].concat(r ? [{type: "text", text: r}] : []); AI.sys[AI.sys.length - 1].cache_control = {type: "ephemeral"}; }
+function aiRulesNote(){   // the rules as they are now, when they are not what this chat was last told
+  const H = AI.history, last = H[H.length - 1]; if (!last || last.role !== "user") return;
+  let said = AI.rules0; for (let i = H.length - 1; i >= 0; i--) if (AI.note.has(H[i])) { said = AI.note.get(H[i]); break; }
+  const now = rulesPrompt(); if (now === said) return;
+  const m = {role: "system", content: "This app received the following while you were working. The user's working rules have changed; these replace all the earlier ones." + (now || "\n\nThere are no working rules now.")}; AI.note.set(m, now); H.push(m);
+}
+const aiTail = () => AI.history[AI.history.length - 1], aiHasResult = m => !!m && m.role === "user" && (m.content || []).some(x => x.type === "tool_result");
+function aiDropNote(){ if (aiTail() && aiTail().role === "system") AI.history.pop(); }
 const AI_SYSTEM = `You are a quantity surveyor's takeoff assistant inside a PDF takeoff tool (Pakistan house standard: decimal feet, Sft, cft, ft, Nos; never metric). You see the part of a construction drawing on the user's screen as an image, with the text found on the PDF page and where it sits.
 
 FIRST, UNDERSTAND THE TASK. If the instruction is unclear or a needed fact is missing — which items, which part of the drawing, which condition, a wall height or slab thickness for Sft / cft, whether openings are deducted — ask ONE short, specific question and stop (call no tools). Offer the likely choices in the question. Never guess a height, thickness, rate or size; if the drawing shows it, say where you read it.
@@ -16443,6 +16456,7 @@ THEN USE THE SPECIALISTS — they work from the PDF's own vector lines and text,
 - count_tags: door / window / any tag written on the drawing (D1, W2, V1…), counted from the text.
 - find_text: where a word or tag is, and how many times it appears.
 - set_condition: make or change a condition (unit, height H, thickness T, faces) — only with values the user gave or the drawing states.
+- qs_command: beams, slabs with their openings, columns, masonry, finishes, typical floors, the list of sheets, opening a page. Work on more than one page, or three trades or more, goes in one run_plan, which the user sees and starts.
 Only when a specialist cannot do it, draw by hand: trace_room (a point inside a room), draw_area (corners at the inside faces of the walls, clockwise; points snap to the nearest drawing corner within 0.5 ft), draw_length (wall centre or face as asked), add_counts (one point on each item), delete_area. list_measured shows what is already on the page.
 
 Coordinates: image pixels, origin top-left, x right, y down; every point must be inside the image.
@@ -16632,7 +16646,7 @@ function aiToolMsg(name, inp, out){   // one line in the panel for a tool step
 }
 function aiLog(kind, html){ const d = document.createElement("div"); d.className = "aimsg " + kind; d.innerHTML = html; $("aiLog").appendChild(d); $("aiLog").scrollTop = 1e9; return d; }
 const aiText = t => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
-function aiSend(text, fresh){ return agentDo(async () => { const was = AI_REQ; AI_REQ = was || {label: "Agent: “" + String(text || "").trim().slice(0, 60) + "”", rec: null}; try { return await aiSend0(text, fresh); } finally { AI_REQ = was; } }); }
+function aiSend(text, fresh){ return agentDo(async () => { const was = AI_REQ; AI_REQ = was || {label: "Agent: “" + String(text || "").trim().slice(0, 60) + "”", rec: null}; try { const out = await aiSend0(text, fresh); if (!was) await selfCheckRest(AI_REQ); return out; } finally { AI_REQ = was; } }); }
 async function aiSend0(text, fresh){
   { const t = String(text || ""); AI.undoOk = /\b(undo|revert|ctrl\s*\+?\s*z|take (it|that|this|them) back)\b/i.test(t) ? Math.max(1, +(/\b(\d{1,2})\b/.exec(t) || [])[1] || 1) : 0; }   // (asked for in so many words: no question before it)
   if (AI.busy || !P.proj) return;
@@ -16655,19 +16669,28 @@ async function aiSend0(text, fresh){
       content.push({type: "image", source: {type: "base64", media_type: "image/png", data: AI.view.data}}, {type: "text", text: aiContext(AI.view)});
     }
     content.push({type: "text", text});
-    AI.history.push({role: "user", content});
+    if (!AI.history.length || !AI.sys) aiBegin();
+    AI.history.push({role: "user", content}); let again = false;
     for (let turn = 0; turn < 16; turn++) {
       if (agStopped()) throw agStopErr();
+      aiRulesNote();
       const res = await client.beta.messages.create({
         model: AI_MODEL, max_tokens: 16000, output_config: {effort: "high"},
         betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
-        system: [{type: "text", text: AI_SYSTEM, cache_control: {type: "ephemeral"}}].concat(rulesPrompt() ? [{type: "text", text: rulesPrompt()}] : []),
-        tools: AI_TOOLS_ALL(), messages: AI.history
+        system: AI.sys, tools: AI.tools, messages: AI.history
       }, AG.ctl ? {signal: AG.ctl.signal} : undefined); replied = true;
-      if (res.stop_reason === "refusal") { AI.history = []; aiLog("err", "Claude declined this request" + (res.stop_details && res.stop_details.explanation ? ": " + esc(res.stop_details.explanation) : "") + ". The chat was reset."); break; }
-      AI.history.push({role: "assistant", content: res.content});
+      if (res.stop_reason === "refusal") { aiReset(); aiLog("err", "Claude declined this request" + (res.stop_details && res.stop_details.explanation ? ": " + esc(res.stop_details.explanation) : "") + ". The chat was reset."); break; }
+      if (res.stop_reason === "schema_enforcement_failed") {   // a reply that does not fit the tools: none of it is kept or run, and it is asked for once more
+        if (!again) { again = true; continue; }
+        aiLog("err", "Claude's answer did not fit the tools, twice. Nothing of it was run. Write the request again, in smaller steps."); aiDropNote();
+        if (aiHasResult(aiTail())) AI.history.push({role: "assistant", content: [{type: "text", text: "(No usable answer.)"}]}); else if (aiTail() && aiTail().role === "user") AI.history.pop();
+        break; }
+      again = false;
+      AI.history.push({role: "assistant", content: (res.content || []).length ? res.content : [{type: "text", text: "(No answer.)"}]});
       res.content.forEach(b => { if (b.type === "text" && b.text.trim()) aiLog("bot", aiText(b.text)); });
-      if (res.stop_reason === "max_tokens") { aiLog("err", "The answer was cut off (too long). Ask for fewer rooms at a time."); break; }
+      if (res.stop_reason === "max_tokens" || res.stop_reason === "model_context_window_exceeded") {   // (a tool it was in the middle of asking for is not run, and it is told so)
+        const cut = res.content.filter(x => x.type === "tool_use"); if (cut.length) AI.history.push({role: "user", content: cut.map(b => ({type: "tool_result", tool_use_id: b.id, content: JSON.stringify({error: "not run: the answer was cut off"}), is_error: true}))});
+        aiLog("err", res.stop_reason === "max_tokens" ? "The answer was cut off (too long). Ask for fewer rooms at a time." : "This chat has grown too long. Press <b>New</b> and write the request again."); break; }
       if (res.stop_reason !== "tool_use") break;
       const results = [];
       for (const b of res.content.filter(x => x.type === "tool_use")) {
@@ -16675,20 +16698,23 @@ async function aiSend0(text, fresh){
         aiLog(out.ok ? "tool" : "err", aiToolMsg(b.name, b.input || {}, out));
         results.push({type: "tool_result", tool_use_id: b.id, content: JSON.stringify(out.ok || {error: out.err}), is_error: !out.ok});
       }
+      if (S.page && AI.view && AI.view.key !== S.key && res.content.some(b => b.type === "tool_use" && b.name === "qs_command" && (b.input || {}).action === "open_page")) { AI.view = await aiSnapshot(); results.push({type: "image", source: {type: "base64", media_type: "image/png", data: AI.view.data}}, {type: "text", text: "The page now on screen.\n" + aiContext(AI.view)}); }
       AI.history.push({role: "user", content: results});
       refresh();
     }
   } catch (e) {
     const st = e && e.status, stopped = agStopped();
+    const keep30 = st === 400 && /retention/i.test(String(e.message || ""));   // (an account that keeps nothing: this model does not answer it)
+    aiDropNote();   // (a changed rule the API never took: said again with the next message)
     if (stopped) {   // the tools' answers kept, and a turn of Claude's after them: the next message carries on from here
       aiLog("bot", esc(agStopErr().message) + ".");
-      const last = AI.history[AI.history.length - 1]; if (last && last.role === "user" && (last.content || []).some(x => x.type === "tool_result")) AI.history.push({role: "assistant", content: [{type: "text", text: "(Stopped by the user.)"}]}); }
-    free = !stopped && !replied && (st === 401 || st === 403 || !st);
-    if (!stopped) aiLog("err", (st === 401 ? "The API key was not accepted — check it (above)." : st === 429 ? "Rate limited by the API — wait a minute and try again." : esc("Request failed: " + (e.message || e)))
+      if (aiHasResult(aiTail())) AI.history.push({role: "assistant", content: [{type: "text", text: "(Stopped by the user.)"}]}); }
+    free = !stopped && !replied && (st === 401 || st === 403 || !st || keep30);
+    if (!stopped) aiLog("err", (st === 401 ? "The API key was not accepted — check it (above)." : st === 429 ? "Rate limited by the API — wait a minute and try again." : keep30 ? "This model needs your Anthropic account to keep API data for 30 days, and this account is set to keep none. Change it in the Claude Console, or use a key from another account." : esc("Request failed: " + (e.message || e)))
       + (free ? " Answering with the <b>free agent</b> instead — to use it always, remove the key: <b>Key</b> → clear the box → <b>Save</b>." : ""));
     if (st === 401) aiShowKey(true);
     // keep the conversation valid: drop a trailing user turn the API never answered
-    while (AI.history.length && AI.history[AI.history.length - 1].role === "user" && !(AI.history[AI.history.length - 1].content || []).some(x => x.type === "tool_result")) AI.history.pop();
+    while (aiTail() && aiTail().role === "user" && !aiHasResult(aiTail())) AI.history.pop();
   }
   wait.remove(); AI.busy = false; $("aiSend").disabled = false; $("aiRead").disabled = false; refresh(); kpiLog("agent", {route: "claude", ms: Math.round(performance.now() - tC)});
   if (free) await agentCmd(text, true);
@@ -17208,8 +17234,13 @@ async function kbDialog(){
    written size), quantities from the sheet engine. With review on, nothing is added: the outlines are shown dashed for the
    user to accept or discard; otherwise they are added marked AI (to check) with their detection record. */
 const AI_TOOLS3 = [
-  {name: "qs_command", description: "Run one of the takeoff's checked QS commands (the deterministic engine — quantities come from the drawing, never from you). action: measure_rooms (names, scope, condition — e.g. condition \"Corridor area\" for a separate corridor area), room_wall_lengths (each wall face of the named measured rooms), internal_faces (wall-face runs round the selected rooms), count_openings (separate: doors / windows / ventilators each in their own condition), slab_area (traces each slab's outline from the beams, columns and walls and deducts its openings; gives gross, each deduction, net, concrete and shuttering, what to check and what was not deducted; thickness_ft only if the user gave it), incomplete_boundaries, duplicate_walls, compare_ai_manual, show_quantity_items (id or condition), recalc_room (id), undo_ai (the last agent run only — the user's later work kept), quality_check, accept (ids), reject (ids). Returns what changed, what was measured and what needs review, or an error saying why it could not be done.",
-   input_schema: {type: "object", required: ["action"], properties: {action: {type: "string", enum: ["measure_rooms", "room_wall_lengths", "internal_faces", "count_openings", "slab_area", "incomplete_boundaries", "duplicate_walls", "compare_ai_manual", "show_quantity_items", "recalc_room", "undo_ai", "quality_check", "accept", "reject"]},
+  {name: "qs_command", description: "Run one of the takeoff's checked QS commands (the deterministic engine — quantities come from the drawing, never from you). action: measure_rooms (names, scope, condition — e.g. condition \"Corridor area\" for a separate corridor area), room_wall_lengths (each wall face of the named measured rooms), internal_faces (wall-face runs round the selected rooms), count_openings (separate: doors / windows / ventilators each in their own condition), slab_area (traces each slab's outline from the beams, columns and walls and deducts its openings; gives gross, each deduction, net, concrete and shuttering, what to check and what was not deducted; thickness_ft only if the user gave it), incomplete_boundaries, duplicate_walls, compare_ai_manual, show_quantity_items (id or condition), recalc_room (id), undo_ai (the last agent run only — the user's later work kept), quality_check, accept (ids), reject (ids). Also: list_sheets (every page: number, title, floor, kind, scale, what is measured), open_page (page | sheet | floor), beams (marks, exclude, depth_ft, slab_in: centre line, clear and centre-to-centre length by mark), slabs (marks, thickness_in, deduct / keep: openings, ducts, stairs), columns (marks, exclude, floor_ft, beam_in, slab_in), walls (thickness_in, height_ft), block_masonry (floor_ft, slab_in, material, thickness_in, openings), finishes (items, height_ft, door_height_ft, names, exclude; rooms measured first), typical_floor (floor, levels, except: a floor that stands for others), run_plan (steps: [{action, page | sheet | floor, …that action's inputs}]). Anything on more than one page, or three trades or more, goes in ONE run_plan: the user sees page, trade, tool, inputs and what is missing, and nothing is run until they press Run. A height, thickness or material that is missing comes back as an error naming it: ask the user, never fill it in yourself. After a run the app checks its own work, repairs once and returns self_check with what is left. Returns what changed, what was measured and what needs review, or an error saying why it could not be done.",
+   input_schema: {type: "object", required: ["action"], properties: {action: {type: "string", enum: ["measure_rooms", "room_wall_lengths", "internal_faces", "count_openings", "slab_area", "incomplete_boundaries", "duplicate_walls", "compare_ai_manual", "show_quantity_items", "recalc_room", "undo_ai", "quality_check", "accept", "reject", "list_sheets", "open_page", "beams", "slabs", "columns", "walls", "block_masonry", "finishes", "typical_floor", "run_plan"]},
+     steps: {type: "array", items: {type: "object"}, description: "run_plan: one object a step — action, the page (page number in the open PDF, or sheet number, or floor name) and that action's own inputs"},
+     page: {type: "number"}, sheet: {type: "string"}, floor: {type: "string"}, pdf: {type: "string"}, levels: {type: "string", description: "typical_floor, e.g. \"6-12\""}, except: {type: "string"},
+     marks: {type: "array", items: {type: "string"}, description: "Marks written on the drawing, e.g. [\"B-1\", \"B-2\"]"}, items: {type: "array", items: {type: "string", enum: ["plaster", "skirting", "ceiling"]}}, deduct: {type: "array", items: {type: "string", enum: ["openings", "ducts", "stairs"]}}, keep: {type: "array", items: {type: "string", enum: ["openings", "ducts", "stairs"]}},
+     thickness_in: {type: "array", items: {type: "number"}}, floor_ft: {type: "number", description: "Floor to floor"}, slab_in: {type: "number"}, beam_in: {type: "number"}, depth_ft: {type: "number"}, height_ft: {type: "number"}, door_height_ft: {type: "number"}, material: {type: "string", enum: ["block", "brick"]},
+     openings: {type: "array", items: {type: "object"}, description: "block_masonry: [{mark, w_ft, h_ft}] for marks with no size in the schedules, as the user gave them"},
      names: {type: "array", items: {type: "string"}, description: "Room names or kinds (e.g. [\"washroom\"], [\"BED ROOM 1\"])"}, exclude: {type: "array", items: {type: "string"}, description: "measure_rooms, room_wall_lengths: rooms to leave out"}, scope: {type: "string", enum: ["page", "pdf", "all"]}, condition: {type: "string"}, ids: {type: "array", items: {type: "string"}}, id: {type: "string"},
      separate: {type: "boolean"}, thickness_ft: {type: "number"}, why: {type: "string"}}}},
   {name: "auto_area_page", description: "Run Auto area over every room named on this page (the deterministic engine, not a guess): checks the scale first, leaves out shafts / ducts / voids and the names in exclude, traces each room, validates it (closed, no self-crossing, no duplicate of an existing area, compared with its written size) and flags uncertain ones. review=true (default) only previews the outlines for the user to accept — use it when the user wants to review before saving. Returns each room's status and quantities.",
@@ -18396,7 +18427,8 @@ async function qsChecks(key){
   if (M) {   // walls in two conditions of one thickness lying on one another: the same wall in two quantities
     const lin = its.filter(i => i.kind === "shape" && !i.shape && (cond(i.cond) || {}).type === "linear" && +(cond(i.cond) || {}).t > 0 && i.pts.length >= 2);
     for (let a = 0; a < lin.length; a++) for (let b = a + 1; b < lin.length; b++) {
-      const ca = cond(lin[a].cond), cb = cond(lin[b].cond); if (ca.id === cb.id || Math.abs(+ca.t - +cb.t) > 0.01) continue;
+      const ca = cond(lin[a].cond), cb = cond(lin[b].cond); if (ca.id === cb.id || Math.abs(+ca.t - +cb.t) > 0.01 || (lin[a].colAuto && lin[b].colAuto && lin[a].colAuto !== lin[b].colAuto)) continue;   // (an RCC wall and its cap up to the slab: one above the other)
+     
       const k = scaleAt(f, p, lin[a].pts[0]); if (!k) continue; const o = M.runOverlaps([lin[a].pts, lin[b].pts], 0.25 * k, k);
       if (o.length) F("err", "duplicate", `${pn}: <b>${esc(lin[a].label || "a run")}</b> (${esc(ca.name)}) and <b>${esc(lin[b].label || "a run")}</b> (${esc(cb.name)}) lie on one another for about ${uLenT(o[0].shared / k)} — the same ${f3(+ca.t * 12)}" wall in two conditions?`, [lin[a].id, lin[b].id]);
     }
@@ -18448,13 +18480,13 @@ async function typicalFloor(o){
 const QS_SCOPES = ["page", "pdf", "all"];
 const QS_COMMANDS = {
   typical_floor: {title: "Typical floor", target: "a floor's takeoff", mutates: true, inputs: {floor: {type: "string"}, levels: {type: "string"}, except: {type: "string"}}, run: a => typicalFloor(a)},
-  measure_rooms: {title: "Measure rooms", target: "rooms", mutates: true, needScale: true, inputs: {names: {type: "array"}, exclude: {type: "array"}, scope: {type: "string", enum: QS_SCOPES}, condition: {type: "string"}},
+  measure_rooms: {title: "Measure rooms", target: "rooms", mutates: true, check: true, page1: true, needScale: true, inputs: {names: {type: "array"}, exclude: {type: "array"}, scope: {type: "string", enum: QS_SCOPES}, condition: {type: "string"}},
     run: async a => {
       if (a.condition) { const c = condByName(a.condition, "area"); S.cond = c.id; renderConds(); }
       const names = (a.names || []).map(String).filter(Boolean);
       if ((a.scope || "page") !== "page") {   // several pages, one after another, into the same condition: each page measured, with no such room, or skipped and why
         const c = S.cond && (cond(S.cond) || {}).type === "area" ? cond(S.cond) : aiAreaCond(), home = [S.fileId, S.pageNo], rep = [], added = [];
-        const pages = allPages().filter(o => a.scope === "all" || o.f.id === S.fileId);
+        const pages = allPages().filter(o => (a.scope === "all" || o.f.id === S.fileId) && (!a.keys || a.keys.has(keyOf(o.f.id, o.i))));
         for (const [n, pg] of pages.entries()) {
           const R = {page: pageName({file: pg.f.id, page: pg.i}), n: 0}; rep.push(R); if (agStopped()) { R.skip = "not reached — stopped by you"; continue; } busy(`Measuring rooms — ${R.page} (${n + 1} of ${pages.length})…`);
           if (!await agentGoto(pg.f.id, pg.i)) { R.skip = "could not be opened"; continue; }
@@ -18507,15 +18539,13 @@ const QS_COMMANDS = {
       return {ok: true, changed, review: changed, measured: Object.entries(r.counts || {}).map(([t2, n]) => ({tag: t2, kind: tagKind(t2), qty: n, unit: "Nos"})),
         message: `${Object.entries(kinds).map(([kd, n]) => `<b>${esc(kd)}: ${n} Nos</b>`).join(" · ")}${a.separate ? " — each kind in its own condition" : ""} (${Object.entries(r.counts || {}).map(([t2, n]) => esc(t2) + " " + n).join(", ")}). ${["Doors", "Windows"].filter(kd => !kinds[kd]).map(kd => kd + ": none found — not a verified zero").join("; ")}`};
     }},
-  slab_area: {title: "Slab area", target: "slab outline", mutates: true, needScale: true, inputs: {condition: {type: "string"}, thickness_ft: {type: "number"}, ids: {type: "array"}},
+  slab_area: {title: "Slab area", target: "slab outline", mutates: true, check: true, page1: true, needScale: true, inputs: {condition: {type: "string"}, thickness_ft: {type: "number"}, ids: {type: "array"}},
     run: async (a, src) => {
       await measReady; const k = curScale(), sl = P.proj.conds.filter(x => x.type === "area" && /slab/i.test(x.name)); let ring0 = "";
       // no outline picked or measured yet: the slab engine traces it from the beams, columns and walls, with its openings
       if (!(a.ids && a.ids.length) && ![...selIds()].some(id => { const i = P.proj.items.find(x => x.id === id); return i && onPage(i) && i.kind === "shape" && (cond(i.cond) || {}).type === "area"; }) && !sl.some(x => (!a.condition || x.name.toLowerCase() === String(a.condition).toLowerCase()) && P.proj.items.some(i => i.cond === x.id && onPage(i) && i.kind === "shape"))) {
         const r = await slabsRun({page: true, tSay: +a.thickness_ft > 0 ? +a.thickness_ft : 0, name: a.condition || ""});
-        if (!r.error) { if (src !== "tool") slabReport(r); const flag = r.conditions.flatMap(q => q.rows.filter(z => z.check).map(z => z.id));
-          return {ok: true, changed: r.ids, review: flag.length ? flag : r.ids, measured: r.conditions.map(q => ({condition: q.cond, gross: q.gross_sft, deducted: q.deducted_sft, openings: q.by, net: q.net_sft, unit: "Sft", thickness_in: q.t_in || null, volume: q.t_in ? q.cft : null, shuttering_soffit: q.soffit_sft, shuttering_edges: q.edge_sft})), not_deducted: r.maybe.map(m => ({what: m.note || m.what, why: m.why, sft: m.sft || null})), to_check: r.check,
-            message: `traced from the beams, columns and walls. Gross <b>${uArea(r.gross_sft)}</b> less ${r.openings} opening${r.openings === 1 ? "" : "s"} (${uArea(r.deducted_sft)}) = net <b>${uArea(r.net_sft)}</b>${r.conditions.every(q => q.t_in) ? `, concrete <b>${uVol(r.conditions.reduce((x, q) => x + q.cft, 0))}</b>` : " — <b>no thickness given</b>: the volume waits for T (never assumed)"}.${r.check ? ` <b>${r.check} opening${r.check === 1 ? "" : "s"} to check first.</b>` : ""}${r.maybe.length ? ` ${r.maybe.length} likely opening${r.maybe.length === 1 ? " was" : "s were"} not deducted.` : ""}`}; }
+        if (!r.error) { if (!src) slabReport(r); return slabResult(r); }
         if (!r.none) return {ok: false, error: r.error}; ring0 = " — no beams, columns or RCC walls to trace it from on this page"; }
       const c = a.condition ? condByName(a.condition, "area") : (sl.find(x => P.proj.items.some(i => i.cond === x.id && onPage(i) && i.kind === "shape")) || sl[0] || condByName("RCC slab", "area"));   // (the slab on this page first)
       if (a.thickness_ft > 0) { if ((src === "tool" || +c.t > 0) && !(await condChange(c, {unit: "cft", t: +a.thickness_ft}, src === "tool" ? "" : "Your command"))) return {ok: false, error: c.name + " kept as it is (T " + (+c.t > 0 ? uLenT(+c.t) : "blank") + ") — nothing measured"};
@@ -18622,15 +18652,15 @@ const QS_COMMANDS = {
 };
 function qsArgsCheck(C, a){   // the inputs against the command's own list: known names, right types, enums kept
   for (const [k2, v] of Object.entries(a)) { if (k2 === "action") continue; const d = C.inputs[k2]; if (!d) return "unknown input “" + k2 + "”"; if (v == null) continue;
-    if (d.type === "array") { if (!Array.isArray(v)) a[k2] = [v]; a[k2] = a[k2].map(String); }
+    if (d.type === "array") { if (!Array.isArray(v)) a[k2] = [v]; if (d.of !== "object") a[k2] = a[k2].map(String); }
     else if (d.type === "number" && !isFinite(+v)) return k2 + " must be a number"; else if (d.type === "number") a[k2] = +v;
     else if (d.type === "boolean") a[k2] = v === true || v === "true" || v === 1;
     else if (d.type === "string") a[k2] = String(v);
     if (d.enum && !d.enum.includes(a[k2])) return k2 + " must be one of " + d.enum.join(", "); }
   return "";
 }
-async function qsExec(action, args, src){   // src "tool": the result is returned to the model (its own line is shown by the tool loop)
-  const C = QS_COMMANDS[action], R = r => src === "tool" ? r : qsReport(r);
+async function qsExec(action, args, src){   // src "tool": the result is returned to the model (its own line is shown by the tool loop); "plan": a step of a plan the person has seen
+  const C = QS_COMMANDS[action], R = r => src === "tool" || src === "plan" ? r : qsReport(r);
   if (!C) return R({ok: false, action, error: "“" + action + "” is not a supported command. Supported: " + Object.keys(QS_COMMANDS).join(", ")});
   const a = Object.assign({}, args || {}); delete a.action; const bad = qsArgsCheck(C, a);
   if (bad) return R({ok: false, action, title: C.title, error: "invalid input — " + bad});
@@ -18641,12 +18671,15 @@ async function qsExec(action, args, src){   // src "tool": the result is returne
     const L = (a.ids && a.ids.length ? a.ids : [...selIds()]).map(id => P.proj.items.find(i => i.id === id)).filter(i => i && (action === "reject" || i.qa !== "checked"));
     if (!L.length) return {ok: false, action, title: C.title, error: "no such measurement on this project — give the ids of those to " + action};
     if (action === "accept" || L.some(i => i.ai && (i.qa === "checked" || i.locked || /changed after it was checked/.test(i.qaNote || "")))) return Object.assign({action, title: C.title}, askPerson(action === "accept" ? "check" : "reject", L.map(i => i.id), ids => qsExec(action, action === "accept" ? {ids} : {ids, why: a.why}))); }
-  let res; try { res = C.mutates ? await agentRun("Agent: " + C.title, () => C.run(a, src)) : await C.run(a, src); } catch (e) { busy(""); res = {ok: false, error: e.message || String(e)}; }
+  if (action === "measure_rooms" && (a.scope || "page") !== "page") { const K = await planPages(a.scope, [["measure_rooms", [(a.names || []).length ? "only " + a.names.join(", ") : "every room named", (a.exclude || []).length ? "without " + a.exclude.join(", ") : ""].filter(Boolean).join("; ")]]); if (!K) return R({ok: false, action, title: C.title, error: PLAN_NO}); a.keys = K; }
+  if (src === "tool" && C.page1 && AI_REQ) { const Pg = AI_REQ.pages || (AI_REQ.pages = new Set()); if (Pg.size && !Pg.has(S.key)) return {ok: false, action, title: C.title, error: "this request has measured another page already: work on more than one page goes in one run_plan with every step in it, so the person sees the whole plan first; nothing was measured here"}; Pg.add(S.key); }
+  let res; try { res = C.mutates ? await (C.check ? runChecked : agentRun)("Agent: " + C.title, () => C.run(a, src)) : await C.run(a, src); } catch (e) { busy(""); res = {ok: false, error: e.message || String(e)}; }
   res = Object.assign({action, title: C.title, scope: a.scope || "page", target: C.target, inputs: a, changed: []}, res || {});
   if (res.ok && C.mustChange && !res.changed.length) Object.assign(res, {ok: false, error: res.error || "nothing was added or changed"});
   if (res.select && res.select.length && src !== "tool") { setSel(res.select); zoomTo(new Set(res.select)); }
-  kpiLog("tool", {name: "qs:" + action, ok: !!res.ok});
-  return R(res);
+  kpiLog("tool", {name: "qs:" + action, ok: !!res.ok}); delete a.keys;
+  const o = R(res); if (res.self_check && src !== "tool" && src !== "plan") selfSay(res.self_check, true);
+  return o;
 }
 function qsReport(r){   // the result in the panel: done or not, what changed, what needs review — with the objects to look at
   if (r.quiet && r.ok) return r;
@@ -18656,6 +18689,192 @@ function qsReport(r){   // the result in the panel: done or not, what changed, w
     + (rv.length ? `<br><span class="small"><b>${rv.length}</b> to review </span><button class="btn sm" data-qsrv="1">Show them</button>` : ""));
   d.addEventListener("click", e => { if (e.target.closest("[data-qsrv]")) { setSel(rv); zoomTo(new Set(rv)); refresh(); } });
   return r;
+}
+/* ------------------------------------------------------------------ the tools a model lacked, the plan before a large run, and the agent's look over its own work
+   list_sheets, open_page, beams, slabs, columns, walls, block_masonry and finishes are the same engines as the buttons, run through qsExec: checked inputs, one undo, marked
+   AI to check. A value the drawing does not give and the person has not said is never filled in: the command names it. run_plan takes every step of a large job, shows
+   the person the page, the trade, the tool, the inputs and what is missing, and runs only when they press Run. */
+const PLAN_NO = "the person did not press Run on the plan: nothing was run — ask what to change";
+const QN = {floor_ft: ["Floor to floor (ft)", "e.g. 11 or 11'-6\""], slab_in: ["Slab thickness (in)", "e.g. 7"], height_ft: ["Room height, floor to ceiling (ft)", "from the section"], material: ["The walls are", ""]};
+const PLAN_TOOL = {measure_rooms: ["Rooms", "🏠 auto area, room by room"], walls: ["Walls", "🧱 centre lines by thickness"], count_openings: ["Doors and windows", "🚪 tag count"], beams: ["Beams", "🏗 centre lines, span by span"], columns: ["Columns", "▮ columns and RCC walls"], slabs: ["Slab", "▦ outline and openings"], slab_area: ["Slab", "▦ outline and openings"], block_masonry: ["Masonry", "🧱 runs by block or brick"], finishes: ["Finishes", "🎨 plaster, skirting, ceiling"]};
+const REQ_TOOL = {rooms: "measure_rooms", trace_floor: "measure_rooms", count: "count_openings", walls: "walls", masonry: "block_masonry", beams: "beams", columns: "columns", slab: "slabs", finishes: "finishes"};
+const planSay = a => Object.entries(a).filter(([k2, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length)).map(([k2, v]) => k2.replace(/_ft$/, " (ft)").replace(/_in$/, " (in)").replace(/_/g, " ") + ": " + (Array.isArray(v) ? v.map(x => x && typeof x === "object" ? Object.values(x).join(" ") : x).join(", ") : v)).join("; ");
+const madeSince = had => P.proj.items.filter(i => !had.has(i.id)).map(i => i.id);
+function slabResult(r){ const flag = r.conditions.flatMap(q => q.rows.filter(z => z.check).map(z => z.id));
+  return {ok: true, changed: r.ids, review: flag.length ? flag : r.ids, measured: r.conditions.map(q => ({condition: q.cond, gross: q.gross_sft, deducted: q.deducted_sft, openings: q.by, net: q.net_sft, unit: "Sft", thickness_in: q.t_in || null, volume: q.t_in ? q.cft : null, shuttering_soffit: q.soffit_sft, shuttering_edges: q.edge_sft})), not_deducted: r.maybe.map(m => ({what: m.note || m.what, why: m.why, sft: m.sft || null})), to_check: r.check,
+            message: `traced from the beams, columns and walls. Gross <b>${uArea(r.gross_sft)}</b> less ${r.openings} opening${r.openings === 1 ? "" : "s"} (${uArea(r.deducted_sft)}) = net <b>${uArea(r.net_sft)}</b>${r.conditions.every(q => q.t_in) ? `, concrete <b>${uVol(r.conditions.reduce((x, q) => x + q.cft, 0))}</b>` : " — <b>no thickness given</b>: the volume waits for T (never assumed)"}.${r.check ? ` <b>${r.check} opening${r.check === 1 ? "" : "s"} to check first.</b>` : ""}${r.maybe.length ? ` ${r.maybe.length} likely opening${r.maybe.length === 1 ? " was" : "s were"} not deducted.` : ""}`}; }
+/* what an action still needs on the page it is for -> [{k, soft, say}]; soft: it runs without it, and says what is then not worked out */
+function qsNeeds(act, a, key){
+  const here = key === S.key, L = [], no = (k2, soft, say) => { if (!(+a[k2] > 0)) L.push({k: k2, soft, say}); };
+  if (act === "block_masonry") { if (!(+P.proj.floorH > 0)) no("floor_ft", false, ""); if (!(here && slabHere().t > 0)) no("slab_in", false, "");
+    if (!a.material && !P.proj.wallMat && !(here && WL && masonryHere().why === "said")) L.push({k: "material", soft: !here, say: here ? "" : "taken from the drawing's notes, if they say it"}); }
+  if (act === "finishes" && (!(a.items || []).length || a.items.includes("plaster")) && !(+(P.proj.conds.find(c => c.finAgent === "wall") || {}).h > 0)) no("height_ft", false, "");
+  if (act === "columns" && !(+P.proj.floorH > 0)) no("floor_ft", true, "without it: plan area only, no concrete");
+  if (act === "slabs" && !(+(a.thickness_in || [])[0] > 0)) L.push({k: "", soft: true, say: "no slab thickness given: area only, unless the drawing says it"});
+  return L;
+}
+const needSay = L => L.map(x => QN[x.k][0].replace(/^The walls are$/, "whether the walls are block or brick").toLowerCase()).join(", ");
+async function pageFor(a, act){   // {page: a number in the open PDF (or in pdf: a file name) | sheet: its number | floor: its name} -> {key, r: its box on a sheet of several plans} or {error}
+  if (a.sheet) { const k2 = sheetIndex().get(sheetNorm(a.sheet)); if (k2) return {key: k2, r: null}; const x = (await sheetsOf(allPages().map(o => ({f: o.f, i: o.i})))).find(q => sheetNorm(q.no) === sheetNorm(a.sheet)); return x ? {key: x.key, r: null} : {error: "no sheet is numbered " + a.sheet}; }
+  if (+a.page > 0) { const f = a.pdf ? P.proj.files.find(x => x.name.toLowerCase().includes(String(a.pdf).toLowerCase())) : P.proj.files.find(x => x.id === S.fileId); if (!f) return {error: "no PDF here is called " + a.pdf}; return +a.page <= f.pages ? {key: keyOf(f.id, Math.round(+a.page)), r: null} : {error: f.name + " has " + f.pages + " page" + (f.pages === 1 ? "" : "s")}; }
+  if (a.floor) { const at = await reqFloor(a.floor, {slabs: "slab", slab_area: "slab"}[act] || act); return at.error ? {error: at.error.replace(/<[^>]+>/g, "")} : at; }
+  return {key: S.key, r: null};
+}
+Object.assign(QS_COMMANDS, {
+  list_sheets: {title: "The sheets", target: "the project's pages", inputs: {scope: {type: "string", enum: QS_SCOPES}}, run: async a => {
+    busy("Looking at the sheets…"); let A; try { A = await sheetsOf(allPages().filter(o => a.scope !== "pdf" || o.f.id === S.fileId).map(o => ({f: o.f, i: o.i}))); } finally { busy(""); }
+    const L = A.map(x => { const sc = P.proj.scales[x.key], n = P.proj.items.filter(i => i.file === x.f.id && i.page === x.i && i.pts.length).length; return {pdf: x.f.name, page: x.i, sheet: x.no || null, title: x.title || null, floor: x.floor || null, kind: x.kind || "not known", scale: sc && sc.ptPerFt ? "set" : (P.proj.viewports || {})[x.key] ? "by detail" : "read when it is opened", measured: n, on_screen: x.key === S.key, note: x.why || null}; });
+    return {ok: true, changed: [], sheets: L.slice(0, 200), more: Math.max(0, L.length - 200), message: `${L.length} page${L.length === 1 ? "" : "s"}: ${L.slice(0, 40).map(x => esc([x.sheet, x.title].filter(Boolean).join(" ") || "p." + x.page)).join(" · ")}${L.length > 40 ? " …" : ""}`}; }},
+  open_page: {title: "Open a page", target: "a page", inputs: {page: {type: "number"}, sheet: {type: "string"}, floor: {type: "string"}, pdf: {type: "string"}}, run: async a => {
+    if (!a.page && !a.sheet && !a.floor) return {ok: false, error: "say which page: its number, its sheet number or its floor"};
+    const at = await pageFor(a); if (at.error) return {ok: false, error: at.error}; const j = at.key.lastIndexOf(":");
+    if (!await agentGoto(at.key.slice(0, j), +at.key.slice(j + 1))) return {ok: false, error: "that page could not be opened"}; try { await checkScale(S.key, false); } catch (e) {}
+    const x = (await sheetsOf([{f: P.proj.files.find(f => f.id === S.fileId), i: S.pageNo}]))[0] || {};
+    return {ok: true, changed: [], page: S.pageNo, sheet: x.no || null, title: x.title || null, floor: x.floor || null, kind: x.kind || "not known", scale: !curScale() ? "not set: nothing can be measured until the person sets it (K)" : scaleDoubt() ? "doubtful: the drawing measures " + scaleDoubt().label : "set", message: "opened " + esc(keyName(S.key))}; }},
+  beams: {title: "Beam centre lines", target: "beams", mutates: true, needScale: true, page1: true, check: true, inputs: {marks: {type: "array"}, exclude: {type: "array"}, depth_ft: {type: "number"}, slab_in: {type: "number"}},
+    run: async (a, src) => {
+      const r = await beamsAgent({page: true, group: "width", marks: a.marks || [], except: a.exclude || [], h: a.depth_ft > 0 ? a.depth_ft : 0, slab: a.slab_in != null ? a.slab_in / 12 : null}); if (r.error) return {ok: false, error: r.error}; if (!src) beamReport(r);
+      const L = beamMarks(a.marks), ids = L.flatMap(([, g]) => g.ids), rv = P.proj.items.filter(i => ids.includes(i.id) && (!i.label || !(+(cond(i.cond) || {}).h > 0))).map(i => i.id);
+      return {ok: ids.length > 0, error: ids.length ? "" : "no beam was drawn", changed: ids.filter(id => { const i = P.proj.items.find(x => x.id === id); return i && !isTheirs(i); }), review: rv.length ? rv : ids, measured: r.conditions.map(c => ({condition: c.cond, spans: c.spans, clear_ft: c.length_ft, width_in: c.width_in, depth_ft: c.h_ft || null, concrete_cft: c.cft || null})),
+        by_mark: L.slice(0, 150).map(([m, g]) => ({mark: m, spans: g.n, clear_ft: +g.cl.toFixed(3), centre_ft: g.no ? null : +g.cc.toFixed(3)})), total_clear_ft: r.total_length_ft, marks_not_found: r.marks_missing || [], no_mark: r.unmarked, no_depth: r.no_depth_marks, marks_with_no_beam: r.lonely_marks, kept: r.kept,
+        message: `<b>${r.spans}</b> span${r.spans === 1 ? "" : "s"}, clear length <b>${uLenT(r.total_length_ft)}</b> (face to face of the supports)${(r.marks_missing || []).length ? ` — not found here: ${r.marks_missing.map(esc).join(", ")}` : ""}${r.unmarked ? ` · ${r.unmarked} with no mark` : ""}${r.no_depth ? ` · ${r.no_depth} with no depth: length only` : ""}`}; }},
+  slabs: {title: "Slab", target: "slab outline", mutates: true, needScale: true, page1: true, check: true, inputs: {marks: {type: "array"}, thickness_in: {type: "array"}, deduct: {type: "array"}, keep: {type: "array"}},
+    run: async (a, src) => {
+      const ded = a.deduct || [], keep = a.keep || [], all = L => L.includes("openings"), only = ded.length > 0 && !all(ded), at = (a.marks || []).flatMap(markAts), no = w => all(keep) || keep.includes(w) || (only && !ded.includes(w)), T = +(a.thickness_in || [])[0] || 0;
+      if ((a.marks || []).length && !at.length) return {ok: false, error: a.marks.join(", ") + " is not written on this page: which slab it is cannot be told"};
+      const r = await slabsRun({page: true, tSay: T > 0 ? T / 12 : 0, ducts: !no("ducts"), stairs: !no("stairs"), at: at.length ? at : null, onlyOpen: only ? ded : null}); if (r.error) return {ok: false, error: r.error}; if (!src) slabReport(r); return slabResult(r); }},
+  columns: {title: "Columns and RCC walls", target: "columns", mutates: true, needScale: true, page1: true, check: true, inputs: {marks: {type: "array"}, exclude: {type: "array"}, floor_ft: {type: "number"}, beam_in: {type: "number"}, slab_in: {type: "number"}},
+    run: async (a, src) => { await wallsReady; const had = new Set(P.proj.items.map(i => i.id)), H = a.floor_ft > 0 ? a.floor_ft : +P.proj.floorH || 0;
+      const r = columnsAgent(Object.assign({H, page: true, to: "beam", marks: a.marks || [], except: a.exclude || []}, a.beam_in > 0 ? {beam: a.beam_in / 12} : {}, a.slab_in > 0 ? {slab: a.slab_in / 12} : {})); if (r.error) return {ok: false, error: r.error}; if (!src) columnsReport(r);
+      const ids = madeSince(had); return {ok: true, changed: ids, review: ids, columns: r.columns, rcc_walls: r.walls, height_ft: r.h_ft || null, floor_ft: H || null, beam_depth_ft: r.beam_ft || null, slab_ft: r.slab_ft || null, measured: r.conditions.map(c => ({condition: c.cond, nos: c.nos, plan_sft: c.plan_sft, length_ft: c.len_ft || null, height_ft: c.h_ft || null, concrete_cft: c.h_ft ? c.cft : null, shuttering_sft: c.h_ft ? c.shut_sft : null, marks: c.marks.slice(0, 60)})), kept: r.kept,
+        message: `<b>${r.columns}</b> column${r.columns === 1 ? "" : "s"} and <b>${r.walls}</b> RCC wall${r.walls === 1 ? "" : "s"}${r.h_ft ? `, ${uLenT(r.h_ft)} high` : H ? "" : " — <b>no floor height given</b>: plan area only"}`}; }},
+  walls: {title: "Walls", target: "walls", mutates: true, needScale: true, page1: true, check: true, inputs: {thickness_in: {type: "array"}, height_ft: {type: "number"}},
+    run: async a => { await wallsReady; const had = new Set(P.proj.items.map(i => i.id)), bx = runBox(), found = wallThicknesses(bx), want = (a.thickness_in || []).map(parseFloat).filter(v => v > 0), seen = new Set(), L = [], bad = [];
+      const go = (T, Tm) => { const ex = wallCondFor(Tm), r = wallsAgent({t: T, tm: Tm, h: a.height_ft > 0 ? a.height_ft : 0, page: true, bridge: 6, cond: ex ? ex.id : null, tool: true}); if (r.error) bad.push(r.error); else L.push(r); };
+      if (want.length) want.forEach(v => { const pw = found.find(w => { const p = plasterWall(w.t, found); return p && Math.abs(p.t * 12 - v) < 0.3; }); go(pw && !found.some(w => Math.abs(w.t * 12 - v) <= 0.26) ? plasterWall(pw.t, found).drawn / 12 : v / 12, v / 12); });
+      else for (const w of found) { const pw = plasterWall(w.t, found), s = pw ? Math.round(pw.t * 24) / 2 : stdWall(w.t); if (!s || seen.has(s)) continue; seen.add(s); go(pw ? pw.drawn / 12 : s / 12, s / 12); }
+      const ids = madeSince(had); if (!L.length) return {ok: false, error: bad[0] || "no wall faces found on this page"};
+      return {ok: true, changed: ids, review: ids, measured: L.map(r => ({condition: r.condition, thickness_in: +(r.thickness_ft * 12).toFixed(2), runs: r.runs, centre_line_ft: r.total_length_ft, kept: r.kept})), not_done: bad, openings_deducted: L.reduce((x, r) => x + (r.openings || 0), 0), no_height: L.some(r => r.needs_height), other_thicknesses: want.length ? undefined : found.filter(w => !stdWall(w.t) && !plasterWall(w.t, found)).map(w => ({in: +(w.t * 12).toFixed(1), ft: Math.round(w.len)})),
+        message: L.map(r => `${esc(r.condition)}: <b>${uLenT(r.total_length_ft)}</b> in ${r.runs} run${r.runs === 1 ? "" : "s"}`).join(" · ") + (L.some(r => r.needs_height) ? " — <b>no wall height yet</b>: length only" : "") + (bad.length ? ` — not done: ${esc(bad.join("; "))}` : "")}; }},
+  block_masonry: {title: "Masonry", target: "walls", mutates: true, needScale: true, page1: true, check: true, inputs: {floor_ft: {type: "number"}, slab_in: {type: "number"}, material: {type: "string", enum: ["block", "brick"]}, thickness_in: {type: "array"}, openings: {type: "array", of: "object"}, door_height_ft: {type: "number"}},
+    run: async a => { await wallsReady; const F = a.floor_ft > 0 ? a.floor_ft : +P.proj.floorH || 0, Sl = a.slab_in >= 0 && a.slab_in != null ? a.slab_in : slabHere().t * 12 || 0, MH = masonryHere(), mat = a.material || (MH.why === "said" ? (MH.mat === "both" ? "said" : MH.mat) : P.proj.wallMat || "");
+      const miss = [F > 0 ? "" : "floor_ft", Sl > 0 || a.slab_in === 0 ? "" : "slab_in", mat ? "" : "material"].filter(Boolean).map(k2 => ({k: k2})); if (miss.length) return {ok: false, missing: miss.map(x => x.k), error: "missing: " + needSay(miss) + ". Nothing was measured: ask the person, do not assume"};
+      const T = ((await scanTags("page"))[0] || {}).T || {}, plan = T.plan || {}, sched = T.sched || {}, given = new Map((a.openings || []).filter(x => x && typeof x === "object").map(x => [markKey(x.mark), x])), bx = runBox(), tags = {}, noSize = [], had = new Set(P.proj.items.map(i => i.id));
+      Object.keys(plan).filter(m => /^(D|W|V|SD|FD|RS|KW|BW)\d/i.test(m)).forEach(m => { const g = given.get(markKey(m)), o = g ? {w: +g.w_ft, h: +g.h_ft} : (P.proj.openings || []).find(x => x.mark.toUpperCase() === m) || sched[m] || {}, at = plan[m].filter(p => !bx || inArea(bx, p)); if (!at.length) return; tags[m] = {w: +o.w > 0 ? +o.w : NaN, h: +o.h > 0 ? +o.h : NaN, at}; if (!(+o.h > 0)) noSize.push({mark: m, nos: at.length}); });
+      if (a.material) P.proj.wallMat = a.material;
+      const r = blockMasonryAgent({mat, floor: F, slab: Sl, only: (a.thickness_in || []).map(parseFloat).filter(v => v > 0), over: "", beamD: 0, beam: {}, tags, dh: a.door_height_ft > 0 ? a.door_height_ft : +P.proj.finDH || 0, wh: 0, page: true}); if (r.error) return {ok: false, error: r.error};
+      const ids = madeSince(had), W = r.rows.filter(x => x.run_ft > 0), noTag = r.ops ? r.ops.noH : 0;
+      return {ok: W.length > 0, error: W.length ? "" : "no masonry wall was drawn", changed: ids, review: ids, material: r.mat, wall_height_ft: r.height_ft, measured: W.map(x => ({type: x.type, run_ft: x.run_ft, gross_cft: x.gross_cft, deducted_cft: x.ded_cft, net_cft: x.net_cft, blocks: x.blocks})), openings_not_deducted: noSize, openings_with_no_tag_not_deducted: noTag, beams_over_walls: "not deducted" + (r.beam_plans ? ": use the Block masonry window, which takes them from the framing plan" : ""), other_walls: r.other || [], possible_walls_missed: (r.missed || {}).n || 0, kept: r.kept,
+        message: `wall height ${uLenT(r.height_ft)} (${uLenT(F)} less the slab). ` + W.map(x => `${esc(x.type)}: ${uLenT(x.run_ft)}, <b>${uVol(x.net_cft)}</b> net`).join(" · ") + (noSize.length || noTag ? ` — <b>openings not deducted</b>, no size for them: ${[noSize.map(x => esc(x.mark) + " × " + x.nos).join(", "), noTag ? noTag + " with no tag" : ""].filter(Boolean).join(", ")}` : "")}; }},
+  finishes: {title: "Finishes", target: "rooms", mutates: true, needScale: true, page1: true, check: true, inputs: {items: {type: "array"}, height_ft: {type: "number"}, door_height_ft: {type: "number"}, names: {type: "array"}, exclude: {type: "array"}},
+    run: async (a, src) => { const I = a.items || [], has = w => !I.length || I.includes(w), kinds = [has("plaster") ? "wall" : "", has("skirting") ? "skirt" : ""].filter(Boolean), H = a.height_ft > 0 ? a.height_ft : +(P.proj.conds.find(c => c.finAgent === "wall") || {}).h || 0;
+      if (kinds.includes("wall") && !(H > 0)) return {ok: false, missing: ["height_ft"], error: "missing: " + needSay([{k: "height_ft"}]) + ". Nothing was measured: ask the person, do not assume"};
+      const bx = runBox(), cn = roomCondOf(), all = P.proj.items.filter(i => onPage(i) && isRoomArea(i) && (!cn || i.cond === cn) && (!bx || boxHas(i, bx))); if (!all.length) return {ok: false, error: "no measured rooms on this page: measure the rooms first (measure_rooms), the finishes go round each one"};
+      const inN = roomOut(a.names || []), inX = roomOut(a.exclude || []), rooms = all.filter(i => (!(a.names || []).length || inN(i.label)) && !((a.exclude || []).length && inX(i.label))); if (!rooms.length) return {ok: false, error: "no measured room here is called " + (a.names || []).join(", ")};
+      const had = new Set(P.proj.items.map(i => i.id)), r = finishesRun({H, DH: a.door_height_ft > 0 ? a.door_height_ft : +P.proj.finDH || 0, kinds, rooms, ceiling: has("ceiling"), bathTile: true}); if (r.error) return {ok: false, error: r.error}; if (!src) finReport(r);
+      const ids = madeSince(had), sum = f => +r.rooms.reduce((x, q) => x + (+q[f] || 0), 0).toFixed(3); return {ok: true, changed: ids, review: ids, room_height_ft: H || null, measured: r.rooms.map(x => ({room: x.name, floor_sft: +x.floor.toFixed(3), wall_gross_sft: +x.wallGross.toFixed(3), openings_sft: +x.wallDed.toFixed(3), wall_net_sft: +x.wallNet.toFixed(3), skirting_ft: +x.skirt.toFixed(3), tiled: !!x.bath, notes: x.notes})), totals: {ceiling_sft: has("ceiling") ? sum("ceil") : null, wall_net_sft: sum("wallNet"), skirting_ft: sum("skirt")}, tags_by_no_room: r.loose, kept: r.kept,
+        message: `${r.rooms.length} room${r.rooms.length === 1 ? "" : "s"}: ${[kinds.includes("wall") ? `wall finish <b>${uArea(sum("wallNet"))}</b> net` : "", kinds.includes("skirt") ? `skirting <b>${uQL(sum("skirt"))}</b>` : "", has("ceiling") ? `ceiling <b>${uArea(sum("ceil"))}</b>` : ""].filter(Boolean).join(" · ")}`}; }},
+  run_plan: {title: "Run the plan", target: "the plan's steps", inputs: {steps: {type: "array", of: "object"}}, run: async a => {
+    const L = []; for (const [n, s0] of (a.steps || []).entries()) { if (!s0 || typeof s0 !== "object") return {ok: false, error: `step ${n + 1} is not an action with its inputs`};
+      const s = Object.assign({}, s0), act = s.action, C = QS_COMMANDS[act]; if (!C || !PLAN_TOOL[act]) return {ok: false, error: `step ${n + 1}: “${act}” is not a step of a plan. Use ${Object.keys(PLAN_TOOL).join(", ")}`};
+      const where = {page: s.page, sheet: s.sheet, floor: s.floor, pdf: s.pdf}, ar = {}; Object.keys(C.inputs).forEach(k2 => { if (s[k2] != null && !["scope", "ids"].includes(k2)) ar[k2] = s[k2]; }); const bad = qsArgsCheck(C, ar); if (bad) return {ok: false, error: `step ${n + 1} (${act}): ${bad}`};
+      const at = await pageFor(where, act); L.push({action: act, args: ar, key: at.key || "", r: at.r || null, stop: at.error || "", miss: at.error ? [] : qsNeeds(act, ar, at.key)}); }
+    if (!L.length) return {ok: false, error: "no steps given"};
+    const v = await planAsk(L); if (!v) return {ok: false, cancelled: true, error: PLAN_NO}; if (AI_REQ) AI_REQ.planned = true;
+    return planRun(v); }}
+});
+/* the plan on screen. rows: [{action, args, say (its inputs in words), key, pages (their label, when it is not one page), r, stop: why it cannot run, miss: [{k, soft, say}], on}] -> the rows to run, with
+   the values given for what was missing; null: not run */
+async function planAsk(rows, o){
+  const need = []; rows.forEach(q => (q.miss || []).forEach(m => { if (m.k && !need.some(x => x.k === m.k)) need.push(Object.assign({}, m, {soft: rows.every(z => (z.miss || []).every(y => y.k !== m.k || y.soft))})); }));
+  const pg = q => q.pages || (q.key ? keyName(q.key) : "—"), last = {p: ""}, on = q => !q.stop && q.on !== false;
+  const v = await ask("The plan", `<div class="wide"></div><p>${esc((o && o.intro) || "What will be measured, page by page.")} Untick what is not wanted, then press <b>Run</b>. Nothing is measured before that.</p>
+    <div style="max-height:46vh;overflow:auto;margin-top:8px"><table class="sh" id="planT" style="font-size:12px"><thead><tr><th></th><th>Page</th><th>Trade</th><th>Tool</th><th>Inputs</th><th>Missing</th></tr></thead><tbody>${rows.map((q, n) => { const t = [].concat(q.action).map(x => PLAN_TOOL[x] || [x, ""]), p = pg(q), same = p === last.p; last.p = p;
+      return `<tr><td><input type="checkbox" data-pl="${n}"${on(q) ? " checked" : ""}${q.stop ? " disabled" : ""} aria-label="Run ${esc(t.map(x => x[0]).join(", "))} on ${esc(p)}"></td><td>${same ? "" : `<b>${esc(p)}</b>`}${q.r ? ' <span class="small">its floor folder</span>' : ""}</td><td>${t.map(x => esc(x[0])).join("<br>")}</td><td class="small">${t.map(x => esc(x[1])).join("<br>")}</td><td class="small">${esc(q.say != null ? q.say : planSay(q.args || {})) || "—"}</td><td class="small" style="color:#8a5a00">${q.stop ? "<b>Cannot run:</b> " + esc(q.stop) : (q.miss || []).map(m => m.k ? `<b>${esc(QN[m.k][0])}</b>${m.say ? " — " + esc(m.say) : ""}` : esc(m.say)).concat(q.note ? [esc(q.note)] : []).join("<br>")}</td></tr>`; }).join("")}</tbody></table></div>
+    ${need.length ? `<div class="grid" style="margin-top:10px">${need.map(m => `<div class="fg"><label for="pm_${m.k}">${esc(QN[m.k][0])}${m.soft ? " — if known" : ""}</label>${m.k === "material" ? `<select id="pm_${m.k}"><option value="">${m.soft ? "As the drawing says" : "Pick one…"}</option><option value="block">Block masonry</option><option value="brick">Brick masonry</option></select>` : `<input type="text" id="pm_${m.k}" placeholder="${esc(QN[m.k][1])}">`}</div>`).join("")}</div>` : ""}
+    <p class="small" style="margin-top:8px">Everything measured is marked <b>AI</b> until checked. What you checked, edited or locked is not touched. One undo takes the whole run back.</p>`, "Run", () => {
+      const go = rows.filter((q, n) => { const b = document.querySelector(`[data-pl="${n}"]`); return b && b.checked && !b.disabled; }), give = {}; if (!go.length) return "Tick at least one row, or Cancel";
+      for (const m of need) { const x = $("pm_" + m.k).value.trim(), users = go.filter(q => (q.miss || []).some(y => y.k === m.k)); if (!x) { if (users.length && !m.soft) return `Give the ${QN[m.k][0].toLowerCase()}, or untick ${[...new Set(users.map(q => PLAN_TOOL[[].concat(q.action)[0]][0]))].join(" and ")}`; continue; }
+        const n = m.k === "material" ? x : /_ft$/.test(m.k) ? uParse(x) : +x.replace(/["”]/g, ""); if (m.k !== "material" && !(n > 0 && n <= (m.k === "slab_in" ? 60 : 60))) return `${QN[m.k][0]}: give a number`; give[m.k] = n; }
+      return go.map(q => Object.assign({}, q, {args: Object.assign({}, q.args, Object.fromEntries((q.miss || []).filter(m => m.k && give[m.k] != null).map(m => [m.k, give[m.k]])))})); });
+  return v || null;
+}
+/* the plan's steps, one after another, each on its page (and in its floor folder), as one run: one undo; then the look over it */
+async function planRun(rows){
+  const home = [S.fileId, S.pageNo], out = [], was = REQ_AT; let own = null;
+  await runChecked("Agent: plan of " + rows.length + " step" + (rows.length === 1 ? "" : "s"), async () => {
+    for (const [n, q] of rows.entries()) { const nm = [PLAN_TOOL[q.action][0], keyName(q.key)], put = r => { out.push({step: n + 1, action: q.action, page: nm[1], ok: !!r.ok, error: r.ok ? undefined : r.error, res: r}); qsReport(Object.assign({}, r, {title: nm.join(" — ")})); };
+      if (agStopped()) { put({ok: false, action: q.action, changed: [], error: "not reached — stopped by you"}); continue; }
+      busy(`${nm[0]} — ${nm[1]} (${n + 1} of ${rows.length})…`); const j = q.key.lastIndexOf(":");
+      if (!await agentGoto(q.key.slice(0, j), +q.key.slice(j + 1))) { put({ok: false, action: q.action, changed: [], error: "the page could not be opened"}); continue; }
+      try { await checkScale(S.key, false); } catch (e) {}
+      REQ_AT = {key: S.key, r: q.r || null}; let r; try { r = await areaRun(nm[0], q.r || null, () => qsExec(q.action, Object.assign({}, q.args), "plan")); } catch (e) { r = {ok: false, action: q.action, changed: [], error: e.message || String(e)}; } finally { REQ_AT = was; } put(r); }
+  }, x => { own = x; });
+  busy(""); if (S.fileId !== home[0] || S.pageNo !== home[1]) await agentGoto(home[0], home[1]); refresh(); if (own) selfSay(own);
+  const good = out.filter(x => x.ok), ids = [...new Set(good.flatMap(x => x.res.changed || []))].filter(id => P.proj.items.some(i => i.id === id)), lean = r => Object.fromEntries(Object.entries(r).filter(([k2]) => !["changed", "review", "inputs", "target", "scope", "title", "action", "ok", "self_check"].includes(k2)).map(([k2, v]) => [k2, k2 === "message" ? String(v || "").replace(/<[^>]+>/g, "") : v]));
+  return {ok: good.length > 0, changed: ids, review: ids, quiet: true, error: good.length ? "" : "no step of the plan was done: " + out.map(x => x.page + " — " + x.error).join("; "), steps: out.map(x => Object.assign({step: x.step, action: x.action, page: x.page, done: x.ok}, x.ok ? lean(x.res) : {error: x.error})), self_check: own, message: `${good.length} of ${out.length} step${out.length === 1 ? "" : "s"} done`};
+}
+/* one tool (or a few) over several pages: the pages with their titles, what is missing on each, unticked where the sheet is not for it -> Set of the pages to run; null: not run */
+async function planPages(scope, trades){
+  const L = allPages().filter(o => scope === "all" || o.f.id === S.fileId); if (L.length < 2 || (AI_REQ && AI_REQ.planned)) return new Set(L.map(o => o.key));
+  busy("Looking at the sheets…"); let A; try { A = await sheetsOf(L.map(o => ({f: o.f, i: o.i}))); } finally { busy(""); }
+  const rows = A.map(x => { const sc = P.proj.scales[x.key], vp = ((P.proj.viewports || {})[x.key] || []).length; return {action: trades.map(t => t[0]), say: trades.map(t => t[1]).filter(Boolean).join("; "), key: x.key, pages: [keyName(x.key), x.title && !keyName(x.key).includes(x.title) ? x.title : ""].filter(Boolean).join(" — "), miss: [], on: x.kind === "services" ? true : x.tick, note: [x.why && x.kind !== "services" ? x.why.replace(/: its (doors|openings) are.*$/, "").replace(/: read for its sizes.*$/, "") : "", (sc && sc.ptPerFt) || vp ? "" : "no scale yet: read when the page opens, else the page is skipped"].filter(Boolean).join("; ")}; });
+  const v = await planAsk(rows, {intro: `${rows.length} pages.`}); if (v && AI_REQ) AI_REQ.planned = true; return v ? new Set(v.map(q => q.key)) : null;
+}
+async function reqPlan(M){   // the steps of a typed request that measure -> Set of those to run, or null
+  const rows = []; for (const s of M) { const at = s.floor && s.scope === "page" ? await reqFloor(s.floor, s.action) : {key: S.key}, sc = at.key && (P.proj.scales[at.key] || {}).ptPerFt, big = s.scope !== "page";
+    rows.push({action: REQ_TOOL[s.action], s, say: RQ.sayRequest(s), key: at.key || "", r: at.r || null, pages: big ? (s.scope === "all" ? "Every page of the project" : "Every page of this PDF") : "", stop: at.error ? at.error.replace(/<[^>]+>/g, "") : "", miss: [], note: [["masonry", "finishes"].includes(s.action) ? "its window asks for the heights and sizes" : s.action === "walls" && !s.t_in.length ? "its window asks for the thickness" : s.action === "slab" && !s.t_in.length ? "no thickness given: area only, unless the drawing says it" : s.action === "columns" && !s.h_ft && !(+P.proj.floorH > 0) ? "no floor height given: plan area only" : "", !at.error && !big && !sc && !((P.proj.viewports || {})[at.key] || []).length ? "no scale yet: read when the page opens" : ""].filter(Boolean).join("; ")}); }
+  const v = await planAsk(rows, {intro: `${rows.length} steps, one after another.`}); return v ? new Set(v.map(q => q.s)) : null;
+}
+/* ------------------------------------------------------------------ the agent's look over its own work, once, as part of the run
+   What the run itself drew is looked over: an outline that crosses itself, a wall, an opening or a floor drawn twice, a side that lies on no line of the drawing. What can be put right for
+   certain is put right once (an outline untwisted, the second of two taken out, a room traced again with a smaller door gap and kept only when it is better); the rest is listed. Nothing a person
+   checked, locked or corrected is touched. */
+let CHECKING = false;
+async function runChecked(label, fn, told){   // agentRun, and the look over it; inside another such run it is only the run. told: given the finding, else it goes on the result as self_check
+  if (CHECKING) return agentRun(label, fn); CHECKING = true;
+  try { return await agentRun(label, async () => { const had = new Set(P.proj.items.map(i => i.id)), out = await fn(), mine = new Set(P.proj.items.filter(i => i.ai && !had.has(i.id) && !isTheirs(i)).map(i => i.id));
+    let own = null; if (mine.size) { try { own = await selfCheck(mine); } catch (e) { own = null; } }
+    if (own) { if (AI_REQ) { AI_REQ.seen = AI_REQ.seen || new Set(); mine.forEach(id => AI_REQ.seen.add(id)); } if (told) told(own); else if (out && typeof out === "object" && !Array.isArray(out)) out.self_check = own; } return out; }); } finally { CHECKING = false; }
+}
+async function selfCheckRest(q){   // when a request to a model is done: what its other tools drew
+  const r = q && q.rec; if (!r || CHECKING || !P.proj) return; const seen = q.seen || new Set(), mine = new Set(r.ids.filter(id => !seen.has(id) && P.proj.items.some(i => i.id === id && i.ai && !isTheirs(i)))); if (!mine.size) return;
+  const own = await agentRun("Agent: own check", () => selfCheck(mine)); if (own) selfSay(own, true);
+}
+function drawnTwice(mine){   // (a door in the finishes of the two rooms it joins is off both of them: two rooms, not twice)
+  // -> [{ids: [the one there first, the second], share: how much of the second lies on the first, type, msg}] on every page the run drew on
+  const out = [], byP = new Map(); P.proj.items.forEach(i => { if (!i.pts || !i.pts.length || (cond(i.cond) || {}).type === "count") return; const k2 = keyOf(i.file, i.page); (byP.get(k2) || byP.set(k2, []).get(k2)).push(i); });
+  byP.forEach((L, key) => { if (!L.some(i => mine.has(i.id))) return; const X = L.map(i => { const xs = i.pts.map(p => p[0]), ys = i.pts.map(p => p[1]); return {i, c: cond(i.cond) || {}, b: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], k: itemScale(i)}; });
+    for (let n = 0; n < X.length; n++) for (let m = n + 1; m < X.length; m++) { const A = X[n], B = X[m]; if ((!mine.has(A.i.id) && !mine.has(B.i.id)) || A.c.id !== B.c.id || A.i.kind !== B.i.kind || !(A.k > 0) || A.i.shape || B.i.shape || (A.i.rid && B.i.rid && A.i.rid !== B.i.rid)) continue; const g = 0.3 * A.k; if (A.b[0] > B.b[2] + g || B.b[0] > A.b[2] + g || A.b[1] > B.b[3] + g || B.b[1] > A.b[3] + g) continue;
+      const [f, s] = mine.has(A.i.id) && !mine.has(B.i.id) ? [B, A] : [A, B]; let share = 0, what = "";
+      if (A.i.kind === "open") { if (!onTop(s.i, [f.i], A.k) || Math.abs(dist(f.i.pts[0], f.i.pts[1]) - dist(s.i.pts[0], s.i.pts[1])) > 0.5 * A.k || isBeamDed(f.i) !== isBeamDed(s.i)) continue; share = 1; what = "the same opening is taken off twice"; }
+      else if (A.c.type === "linear") { const len = polyLen(s.i.pts); if (!(len > 0)) continue; share = 1 - runClear(s.i.pts, [f.i.pts], A.k, 0.25).reduce((x, q) => x + polyLen(q), 0) / len; if (share * len < A.k) continue; what = "two runs of one item lie on each other"; }
+      else { const P1 = itemPoly(f.i), P2 = itemPoly(s.i), a2 = polyArea(P2) / A.k / A.k, o = overlapSft(P1, P2, A.k); if (!(o > 1 && o > 0.02 * Math.min(polyArea(P1) / A.k / A.k, a2))) continue; share = a2 > 0 ? o / a2 : 0; what = `two outlines of one item overlap by about ${uArea(o)}`; }
+      out.push({ids: [f.i.id, s.i.id], share, type: "twice", key, msg: `${esc(keyName(key))} — ${esc(A.c.name)}: <b>${esc(f.i.label || "one")}</b> and <b>${esc(s.i.label || "one")}</b>: ${what}`}); } });
+  return out;
+}
+async function selfCheck(mine){   // mine: the ids the run drew -> {n, fixed: [{msg, ids}], left: [{msg, ids, key}]}
+  await measReady; const at = [S.fileId, S.pageNo], get = id => P.proj.items.find(i => i.id === id), can = i => i && mine.has(i.id) && i.ai && !isTheirs(i), n = mine.size, fixed = [];
+  const look = async () => { const keys = [...new Set([...mine].map(get).filter(Boolean).map(i => keyOf(i.file, i.page)))], Q = []; for (const k2 of keys) Q.push(...(await qsChecks(k2)).filter(x => x.type !== "edited" && x.ids.some(id => mine.has(id)))); return Q.concat(drawnTwice(mine)); };
+  const bad = await look();
+  for (const x of bad) { if (agStopped()) break;
+    if (x.type === "invalid") { const it = get(x.ids[0]); if (!can(it)) continue; const rings = polyBool(it.pts, [], "union").map(q => ({q, a: polyArea(q)})).sort((a, b) => b.a - a.a), all = rings.reduce((s, r) => s + r.a, 0), k = itemScale(it) || 1;
+      if (rings.length && rings[0].a >= 0.97 * all && MEAS.validatePolygon(rings[0].q, 0.01 * k).ok) { mutate(() => { it.pts = rings[0].q.map(p => p.slice()); if (it.det) it.det.a0 = +(rings[0].a / k / k).toFixed(4); }, "Own check: outline untwisted"); fixed.push({msg: `<b>${esc(it.label || "an outline")}</b> crossed itself: put right, ${uArea(rings[0].a / k / k)}`, ids: [it.id]}); } }
+    else if (x.type === "twice") { const [f, s] = x.ids.map(get); if (!f || !s || !can(s) || x.share < 0.9) continue;   // (two different items on one wall: which of them is right is the person's to say)
+      mutate(() => { P.proj.items = P.proj.items.filter(i => i !== s); if (can(f) && s.label && f.label && s.kind === "shape" && (cond(s.cond) || {}).type === "area" && !f.label.includes(s.label)) f.label = (f.label + " + " + s.label).slice(0, 60); }, "Own check: drawn twice"); fixed.push({msg: `<b>${esc(s.label || "one")}</b> was drawn on top of <b>${esc(f.label || "another")}</b>: the second is taken out`, ids: [f.id]}); }
+    else if (x.type === "boundary") { const it = get(x.ids[0]); if (!can(it) || !it.det || it.tried || it.kind !== "shape") continue; if (!await agentGoto(it.file, it.page)) continue; const k = itemScale(it); if (!k) continue; it.tried = 1;
+      const F = await drawingFacts(it.file, it.page), nm = F.rooms.find(r => it.label && it.label.includes(r.name) && pointInPoly(nameCentre(r), it.pts)); if (!nm) continue; const p = nameCentre(nm), was = lineSupport(it.pts, S.geo[S.key], k); let r = null; try { r = await autoRoom(p, {own: p, gap: Math.max(2, 0.6 * autoOpt().gap)}); } catch (e) {} if (!r || !r.pts || r.leak) continue;
+      const a1 = polyArea(r.pts) / k / k, a0 = polyArea(it.pts) / k / k, sup = lineSupport(r.pts, S.geo[S.key], k), off = a => nm.sft ? Math.abs(a - nm.sft) / nm.sft : 0; if (!(a1 > 4) || !pointInPoly(p, r.pts) || !MEAS.validatePolygon(r.pts, 0.01 * k).ok || sup < 0.85 || sup < was + 0.1 || off(a1) > off(a0) + 0.005) continue;
+      if (P.proj.items.some(i => i !== it && i.cond === it.cond && onPage(i) && i.kind === "shape" && overlapSft(itemPoly(i), r.pts, k) > 1)) continue;
+      mutate(() => { it.pts = r.pts.map(q => q.slice()); it.det = Object.assign({}, it.det, {a0: +a1.toFixed(4), pts0: r.pts.map(q => q.slice()), flag: ""}); }, "Own check: room traced again"); fixed.push({msg: `<b>${esc(it.label)}</b> traced again: ${uArea(a0)} → ${uArea(a1)}, now on the drawing's lines`, ids: [it.id]}); } }
+  P.proj.items.forEach(i => { delete i.tried; });
+  const left = fixed.length ? await look() : bad; if (S.fileId !== at[0] || S.pageNo !== at[1]) await agentGoto(at[0], at[1]); if (fixed.length) refresh();
+  return {n, fixed, left: left.map(x => ({msg: x.msg, ids: x.ids, key: x.key, type: x.type}))};
+}
+function selfSay(c, quiet){   // quiet: nothing is said when there is nothing to say
+  if (!c || (quiet && !c.fixed.length && !c.left.length)) return; const acts = c.left.concat(c.fixed), one = (x, n) => `<li>${x.msg} <button class="btn sm" data-own="${n}">Show</button></li>`;
+  const d = aiLog("bot", `<b>Own check</b>: ${c.n} new measurement${c.n === 1 ? "" : "s"} looked over${c.fixed.length ? "" : c.left.length ? "" : ", nothing to put right"}.${c.fixed.length ? `<br>Put right:<ul style="margin:4px 0 0 16px">${c.fixed.slice(0, 12).map((x, i) => one(x, c.left.length + i)).join("")}</ul>${c.fixed.length > 12 ? `<span class="small">… and ${c.fixed.length - 12} more</span>` : ""}` : ""}${c.left.length ? `<br>Left for you to look at (<b>${c.left.length}</b>):<ul style="margin:4px 0 0 16px">${c.left.slice(0, 12).map(one).join("")}</ul>${c.left.length > 12 ? `<span class="small">… and ${c.left.length - 12} more: Check the takeoff lists them all</span>` : ""}` : ""}`);
+  d.addEventListener("click", async e => { const b = e.target.closest("[data-own]"); if (!b) return; const x = acts[+b.dataset.own], it = x && P.proj.items.find(i => x.ids.includes(i.id)); if (!it) return toast("It is no longer there", 2000); if (await agentGoto(it.file, it.page)) { const ids = x.ids.filter(id => P.proj.items.some(i => i.id === id)); setTool("select"); setSel(ids); zoomTo(new Set(ids)); refresh(); } });
 }
 /* typed commands -> {action, args}: the QS requests the rule agent knows by name (the rest go on to its other branches) */
 const ROOM_KIND_RX = /\b(wash\s*rooms?|bath\s*rooms?|baths?|toilets?|w\.?\s?c\.?s?|powder\s*rooms?|bed\s*rooms?|kitchens?|corridors?|passages?|lobb(?:y|ies)|stores?|living|lounges?|dining|balcon(?:y|ies))\b/gi;
@@ -18723,7 +18942,10 @@ async function reqRun(R, text){
     try { REQ_AT = null; if (s.floor && !["typical", "undo", "check", "clean"].includes(s.action) && s.scope === "page") { const at = await reqFloor(s.floor, s.action); if (at.error) { aiLog("err", at.error); out = {error: at.error.replace(/<[^>]+>/g, "")}; break; } if (at.key !== S.key) { const j = at.key.lastIndexOf(":"); if (!await agentGoto(at.key.slice(0, j), +at.key.slice(j + 1))) { out = {error: "that page could not be opened"}; aiLog("err", "The page of " + esc(s.floor) + " could not be opened."); break; } }
         REQ_AT = {key: S.key, r: at.r || null}; aiLog("bot", `<span class="small">${esc(s.floor)}: ${esc(pageName({file: S.fileId, page: S.pageNo}))}${at.r ? ", inside its floor folder" : ""}</span>`); }
       out = await reqDo(s); } catch (e) { busy(""); aiLog("err", esc(e.message || String(e))); out = {error: String(e.message || e)}; } finally { REQ_AT = home; } } };
-  if (R.steps.length > 1) await agentRun("Agent: “" + String(text).trim().slice(0, 60) + "”", go); else await go();   // (one request, one run, one Ctrl+Z)
+  { const M = R.steps.filter(s => REQ_TOOL[s.action]); if (M.length > 2 || new Set(M.map(s => s.floor || "")).size > 1) { const on = await reqPlan(M); if (!on) { aiLog("bot", "Nothing was run."); return {asked: "plan"}; } R.steps = R.steps.filter(s => !REQ_TOOL[s.action] || on.has(s)); } }
+  const lbl = "Agent: “" + String(text).trim().slice(0, 60) + "”"; let own = null;
+  if (R.steps.some(s => REQ_TOOL[s.action])) await runChecked(lbl, go, x => { own = x; }); else if (R.steps.length > 1) await agentRun(lbl, go); else await go();   // (one request, one run, one Ctrl+Z)
+  if (own) selfSay(own, R.steps.length < 2);
   return out;
 }
 /* the page of a floor named in a request -> {key, r: its box when it is one of several plans on the sheet} or {error}. The page that is open first, then the
@@ -18746,7 +18968,7 @@ async function reqDo(s){   // one step, by the same agents as the buttons
   if (s.action === "full") return fullTakeoffDialog(s.scope);
   if (s.action === "lintels") return lintelsDialog();
   if (s.action === "clean") { const ok = cleanSet({on: true, use: {masonry: "wall", doors: "open", structure: "str", area: "area"}[s.job] || (cleanOf() || {}).use || pref("zdTakeoffClean") || "area"}); if (ok) { const I = cleanInfo(); aiLog("tool", `Clean drawing is on${I ? `, for <b>${esc(I.name)}</b>: ${I.hidden.toLocaleString()} of ${I.all.toLocaleString()} ${I.cad ? "objects" : "layers"} hidden` : ""}. Nothing is deleted: press 🧹 Clean again to show it all.`); } return {ok: !!ok}; }
-  if (s.action === "rooms") { if (s.scope !== "page") return fullTakeoff({scope: s.scope, rooms: true, filter: s.include.join(", "), except: exc}); return areaThen("auto area of the rooms", () => agentMeasure(s.include.length ? s.include : "", null, exc.length ? {except: exc} : undefined)); }
+  if (s.action === "rooms") { if (s.scope !== "page") return fullPlanned({scope: s.scope, rooms: true, filter: s.include.join(", "), except: exc}); return areaThen("auto area of the rooms", () => agentMeasure(s.include.length ? s.include : "", null, exc.length ? {except: exc} : undefined)); }
   if (s.action === "trace_floor") { const had = new Set(P.proj.items.map(i => i.id)); return agentRun("Trace the whole floor", async () => { const r = await agentTraceFloor(); if (r && !r.error && exc.length) { const isO = roomOut(exc), L = P.proj.items.filter(i => !had.has(i.id) && isO(i.label)), ids = new Set(L.map(i => i.id)); if (L.length) { mutate(() => { P.proj.items = P.proj.items.filter(i => !ids.has(i.id)); }, "Left out of the trace"); refresh(); } aiLog("bot", `Left out, as you asked (${esc(exc.join(", "))}): ${L.length ? L.length + " space" + (L.length === 1 ? "" : "s") : "none by that name on this floor"}.`); } return r; }); }
   if (s.action === "total") { const L = (s.marks || []).concat((s.items || []).filter(v => !s.include.length || v !== "rooms"), s.include.map(n => n + " area")); let r; for (const w of L.length ? L : [""]) r = agentAnswer((/ area$/.test(w) ? "total " : "how many ") + w); return r; }
   if (s.action === "count") {
@@ -18760,12 +18982,15 @@ async function reqDo(s){   // one step, by the same agents as the buttons
   if (s.action === "finishes") return finishesDialog(s);
   return agentStep(s.text);
 }
+function beamMarks(marks){   // the beams measured on this page, by mark -> [[mark, {n, cl (clear ft), cc (centre to centre ft), no (spans with no support at an end), ids}]]
+  const k = curScale(), M = new Map(), mk = new Set((marks || []).map(markKey));
+  P.proj.items.forEach(i => { if (!onPage(i) || i.kind !== "shape" || !i.beamAuto || (mk.size && !mk.has(markKey(i.label)))) return; const g = M.get(i.label || "No mark") || {n: 0, cl: 0, cc: 0, no: 0, ids: []}; g.n++; g.cl += polyLen(i.pts) / k; if (+i.cc > 0) g.cc += +i.cc; else g.no++; g.ids.push(i.id); M.set(i.label || "No mark", g); });
+  return [...M.entries()].sort((a, b) => natSort(a[0], b[0]));
+}
 async function reqBeams(s){   // the beams of these marks; their clear length and centre to centre, each in its column
   let slab = null; if (s.slab_in != null && s.slab_in !== "") { slab = s.slab_in ? s.slab_in / 12 : slabHere().t; if (!slab) { aiLog("err", "No slab thickness on this page yet — type it: <i>beams below 6\" slab</i>."); return {error: "no slab thickness"}; } }
   const r = await beamsAgent({slab, page: true, marks: s.marks, except: s.exclude, group: "width"}); if (r.error) { aiLog("err", esc(r.error)); return r; } beamReport(r);
-  if (s.marks.length || (s.show || []).length) { const k = curScale(), M = new Map(), mk = new Set(s.marks.map(markKey)), sh = s.show || [], cl = !sh.length || sh.includes("clear") || !s.only, cc = !s.only || sh.includes("centre");
-    P.proj.items.forEach(i => { if (!onPage(i) || i.kind !== "shape" || !i.beamAuto || (mk.size && !mk.has(markKey(i.label)))) return; const g = M.get(i.label || "No mark") || {n: 0, cl: 0, cc: 0, no: 0, ids: []}; g.n++; g.cl += polyLen(i.pts) / k; if (+i.cc > 0) g.cc += +i.cc; else g.no++; g.ids.push(i.id); M.set(i.label || "No mark", g); });
-    const L = [...M.entries()].sort((a, b) => natSort(a[0], b[0])), sum = f => L.reduce((a, [, g]) => a + g[f], 0), no = sum("no"); r.by_mark = L.map(([m, g]) => ({mark: m, spans: g.n, clear_ft: +g.cl.toFixed(3), centre_ft: g.no ? null : +g.cc.toFixed(3)}));
+  if (s.marks.length || (s.show || []).length) { const sh = s.show || [], cl = !sh.length || sh.includes("clear") || !s.only, cc = !s.only || sh.includes("centre"), L = beamMarks(s.marks), sum = f => L.reduce((a, [, g]) => a + g[f], 0), no = sum("no"); r.by_mark = L.map(([m, g]) => ({mark: m, spans: g.n, clear_ft: +g.cl.toFixed(3), centre_ft: g.no ? null : +g.cc.toFixed(3)}));
     aiLog("tool", `<b>By mark</b><table style="width:100%;border-collapse:collapse;font-size:11px;margin-top:6px"><tr><th align="left">Beam</th><th align="right">Spans</th>${cl ? '<th align="right">Clear length</th>' : ""}${cc ? '<th align="right">Centre to centre</th>' : ""}</tr>${L.map(([m, g]) => `<tr><td>${esc(m)}</td><td align="right">${g.n}</td>${cl ? `<td align="right">${uLenT(g.cl)}</td>` : ""}${cc ? `<td align="right">${g.no === g.n ? "—" : uLenT(g.cc) + (g.no ? ` <span class="small">(${g.n - g.no} of ${g.n})</span>` : "")}</td>` : ""}</tr>`).join("")}<tr style="border-top:1px solid var(--line)"><td><b>Total</b></td><td align="right"><b>${sum("n")}</b></td>${cl ? `<td align="right"><b>${uLenT(sum("cl"))}</b></td>` : ""}${cc ? `<td align="right"><b>${uLenT(sum("cc"))}</b></td>` : ""}</tr></table><span class="small">Clear length is face to face of the supports, and is what is measured.${cc && no ? ` ${no} span${no === 1 ? " has" : "s have"} no support at an end, so no centre to centre.` : ""}</span>`); }
   if (r.marks_missing && r.marks_missing.length) aiLog("err", `Not found on this page: <b>${r.marks_missing.map(esc).join(", ")}</b>. No beam here has ${r.marks_missing.length === 1 ? "that mark" : "those marks"} written by it.`);
   return r;
@@ -18819,7 +19044,7 @@ async function agentStep(text){
     if (/\b(measure|areas?|trace)\b/.test(t) && scope !== "page" && !/apartment|appartment|\bapt\b|\bunit\b|\bflat\b/.test(t)) {   // rooms on every page: the full takeoff with only its rooms
       const E = exceptOf(t), w = E.rest.replace(/\b(measure|auto|area|areas|trace|all|every|each|the|rooms?|of|floor|please|on|in|this|pages?|sheets?|pdfs?|project|drawings?|whole|set)\b/g, " ").replace(/\s+/g, " ").trim();
       if (E.out.length) aiLog("bot", "Left out on every page, as you asked: <b>" + esc(E.out.join(", ")) + "</b>.");
-      return fullTakeoff({scope, rooms: true, filter: w, except: E.out}); }
+      return fullPlanned({scope, rooms: true, filter: w, except: E.out}); }
     if (/\b(measure|areas?|trace)\b/.test(t)) { const E = exceptOf(t), w = E.rest.replace(/\b(measure|auto|area|areas|trace|all|every|each|the|rooms?|of|floor|please|on|in|this|page|current|separately|separate|individually|one\s+by\s+one|for\s+me|now|an?|can\s+you|could\s+you|kindly|just|only)\b/g, " ").replace(/\s+/g, " ").trim(); return areaThen("auto area of the rooms", () => agentMeasure(w, null, E.out.length ? {except: E.out} : undefined)); }
     if (/\b(count|tags?)\b/.test(t)) {
       if (/swing/.test(t)) return agentSwings();
@@ -18908,6 +19133,7 @@ function agentHelp(){
   aiLog("bot", `<b>Free drawing agents</b> — no API key, no cost, nothing leaves this browser. They read the lines and text inside the PDF (so not scanned drawings) and work on the page you have open unless you say otherwise. Try:<br>
     • <b>A whole sentence</b>, in English or Roman Urdu, with what is in, what is out, marks and sizes: <i>9 inch ki masonry ki centerline nikalo, columns hatao aur D1 doors deduct karo</i>, <i>tamam kamron ka area nikalo, bath chhor kar</i>, <i>trace slab S1, list the openings, net concrete at 6 inches</i>, <i>B1 to B8 ki clear length dikhao</i>, <i>pehli manzil ke darwaze gino</i>. How it was read is said first; a word that would change the answer and has no place is asked about, and nothing runs until you answer<br>
     • <i>apply Level 05 to Levels 06-12 except Level 09</i> — a typical floor as a list of levels: measured once, counted for each<br>
+    • Several pages, or three trades in one request: <b>the plan</b> comes first — page, trade, tool, inputs and what is missing. Untick what is not wanted and press <b>Run</b>. After a run the agent looks over what it drew, puts right what is certain and lists the rest<br>
     • <i>full takeoff</i> (or ⚡) — rooms, walls, doors / windows and finishes in one run, on this page, <i>every page</i> or the <i>whole project</i>; one Ctrl+Z takes it back<br>
     • <i>drawing details</i> — rooms, sizes, door/window tags, levels, scale, unit types, stairs<br>
     • <i>measure all rooms</i> or <i>measure bedroom</i> — auto area at each room name, checked against its written size; add <i>on every page</i> for the whole PDF; a typing slip (<i>bedrom</i>) still finds it<br>
@@ -21075,17 +21301,23 @@ async function fullTakeoffDialog(scope){
       if (o.fin && !(H > 0)) return "Give the room height H for the finishes (or untick Finishes)";
       return Object.assign(o, {H, DH}); });
   if (!v) return;
-  if (v.scope === "pdf" || v.scope === "all") return fullTakeoff(v);
+  if (v.scope === "pdf" || v.scope === "all") return fullPlanned(v);
   const bx = await whereBox(v.scope); if (bx === false) return {error: "cancelled"};
   return areaRun("full takeoff", bx, () => fullTakeoff(Object.assign(v, {scope: "page"})));
 }
-async function fullTakeoff(o){   // o: {scope, rooms, walls, doors, fin, H, DH, filter} -> {pages: [one report per page], ms}
+async function fullPlanned(o){   // several pages: the plan first, page by page; only the pages left ticked are run
+  const say = [o.filter ? "only " + o.filter : "every room named", (o.except || []).length ? "without " + o.except.join(", ") : ""].filter(Boolean).join("; ");
+  const K = await planPages(o.scope, [o.rooms ? ["measure_rooms", say] : null, o.walls ? ["walls", "every standard thickness drawn"] : null, o.doors ? ["count_openings", "every tag, sizes from the schedules"] : null, o.fin ? ["finishes", "room height " + uLenT(+o.H || 0)] : null].filter(Boolean));
+  if (!K) { aiLog("bot", "Nothing was run."); return {error: PLAN_NO, asked: "plan"}; }
+  return fullTakeoff(Object.assign({}, o, {keys: K}));
+}
+async function fullTakeoff(o){   // o: {scope, rooms, walls, doors, fin, H, DH, filter, keys: only these pages} -> {pages: [one report per page], ms}
   if (!P.proj || !S.page) return {error: "no page open"};
   if (S.agentRun) return {error: "an agent is already running"};
-  const pages = o.scope === "page" || !o.scope ? [{f: P.proj.files.find(x => x.id === S.fileId), i: S.pageNo}] : allPages().filter(p => o.scope === "all" || p.f.id === S.fileId);
-  const home = [S.fileId, S.pageNo], cond0 = S.cond, rep = [], t0 = Date.now(), words = roomWords(o.filter);
+  const pages = o.scope === "page" || !o.scope ? [{f: P.proj.files.find(x => x.id === S.fileId), i: S.pageNo}] : allPages().filter(p => (o.scope === "all" || p.f.id === S.fileId) && (!o.keys || o.keys.has(keyOf(p.f.id, p.i))));
+  const home = [S.fileId, S.pageNo], cond0 = S.cond, rep = [], t0 = Date.now(), words = roomWords(o.filter); let own = null;
   let roomC = null; const bx = o.scope === "page" || !o.scope ? runBox() : null; S.agentRun = true;
-  try { await agentRun("Full takeoff", async () => {
+  try { await runChecked("Full takeoff", async () => {
     for (const [n, p] of pages.entries()) {
       const R = {page: pageName({file: p.f.id, page: p.i}), file: p.f.id, no: p.i}; rep.push(R);
       if (agStopped()) { R.skip = "not reached — stopped by you"; continue; }
@@ -21127,10 +21359,10 @@ async function fullTakeoff(o){   // o: {scope, rooms, walls, doors, fin, H, DH, 
       if (agStopped()) { R.stop = true; continue; }
       if (o.fin) R.fin = !P.proj.items.some(i => onPage(i) && isRoomArea(i) && (!bx || boxHas(i, bx))) ? {none: true} : finishesRun({H: o.H, DH: o.DH, cond: roomC && P.proj.items.some(i => onPage(i) && i.cond === roomC && isRoomArea(i)) ? roomC : roomCondOf(), ceiling: true});
     }
-  }); } finally { S.agentRun = false; busy(""); if (cond0 && cond(cond0)) S.cond = cond0; }   // the condition the user had picked stays picked
+  }, x => { own = x; }); } finally { S.agentRun = false; busy(""); if (cond0 && cond(cond0)) S.cond = cond0; }   // the condition the user had picked stays picked
   if (pages.length > 1 && (S.fileId !== home[0] || S.pageNo !== home[1])) await agentGoto(home[0], home[1]);
-  const ms = Date.now() - t0; o.box = !!bx; fullReport(o, rep, ms);
-  return {pages: rep, ms};
+  const ms = Date.now() - t0; o.box = !!bx; fullReport(o, rep, ms); if (own) selfSay(own);
+  return {pages: rep, ms, self_check: own};
 }
 function fullReport(o, rep, ms){
   const done = rep.filter(R => !R.skip), skip = rep.filter(R => R.skip), sum = (L, f) => L.reduce((a, x) => a + (+f(x) || 0), 0);
@@ -21841,7 +22073,8 @@ async function agentCheck(scope){
         if (lin.length > 1 && !wr) passed.push(`${pn}: no two runs of one condition lie on top of each other`);
         let op = 0;
         const mid = it => [(it.pts[0][0] + it.pts[1][0]) / 2, (it.pts[0][1] + it.pts[1][1]) / 2];
-        for (let x = 0; x < opens.length; x++) for (let y = x + 1; y < opens.length; y++) { const A2 = opens[x], B2 = opens[y], k = itemScale(A2); if (A2.cond !== B2.cond || !k) continue;
+        for (let x = 0; x < opens.length; x++) for (let y = x + 1; y < opens.length; y++) { const A2 = opens[x], B2 = opens[y], k = itemScale(A2); if (A2.cond !== B2.cond || !k || (A2.rid && B2.rid && A2.rid !== B2.rid)) continue;   // (the finishes take a door off both rooms it joins)
+         
           if (dist(mid(A2), mid(B2)) < 0.5 * k && Math.abs(dist(A2.pts[0], A2.pts[1]) - dist(B2.pts[0], B2.pts[1])) < 0.5 * k) { op++; F("err", `${pn} — ${esc(cond(A2.cond).name)}: opening <b>${esc(A2.label || "")}</b> is taken off twice at the same place`, show(key, [A2.id, B2.id])); } }
         opens.forEach(o => { const k = itemScale(o), c2 = cond(o.cond); if (!k || !c2 || c2.type !== "linear") return;
           const runs = lin.filter(i => i.cond === o.cond); if (!runs.length) return;
@@ -23954,7 +24187,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   try { await dbOpen(); } catch (e) { $("drop").innerHTML = '<div class="box">This browser blocks local storage (private window?) — projects cannot be saved here.</div>'; return; }
   trashPurge().catch(() => {});   // drawings of projects deleted more than 30 days ago
   if (location.protocol !== "file:") learnSeedLoad().finally(() => learnTeamLoad());   // the reference method, then the team's learned method, added to this browser's
-  window.zdTakeoff = {reqRoute, reqRun, reqFloor, typicalFloor, flClash, flLv, flLvOf, sheetsOf, sheetPick, sheetKindOf, blockMarks, withBlocks, pageTags, schedAgainst, addCount, agentDoorOpens, doorOpens, doorOpensPut, cntNew, cntPut, cntElse, seenTexts, shutTags, labelsCount, countTextHits, rotInk, anyTurns, wingDirs, varName, autoHover, autoJoin, autoTake, aoLook, splitAreas, sideMoved, sideBar, joinTarget, roomItems, roomRule, leakGap, leakShow, leakClose, leakHide, delObjects, wpAt, wpClick, bpClick, bpRead, beamAt, beamPlans, beamsOver, beamSlabCut, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, columnsDialog, columnsAgent, columnsReport, rccHere, beamDepthHere, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore: (...a) => SLB.slabCore(...a), slabsRun, slabSource, slabKinds: slabLayers, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
+  window.zdTakeoff = {runChecked, selfCheck, planPages, reqRoute, reqRun, reqFloor, typicalFloor, flClash, flLv, flLvOf, sheetsOf, sheetPick, sheetKindOf, blockMarks, withBlocks, pageTags, schedAgainst, addCount, agentDoorOpens, doorOpens, doorOpensPut, cntNew, cntPut, cntElse, seenTexts, shutTags, labelsCount, countTextHits, rotInk, anyTurns, wingDirs, varName, autoHover, autoJoin, autoTake, aoLook, splitAreas, sideMoved, sideBar, joinTarget, roomItems, roomRule, leakGap, leakShow, leakClose, leakHide, delObjects, wpAt, wpClick, bpClick, bpRead, beamAt, beamPlans, beamsOver, beamSlabCut, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, columnsDialog, columnsAgent, columnsReport, rccHere, beamDepthHere, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore: (...a) => SLB.slabCore(...a), slabsRun, slabSource, slabKinds: slabLayers, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedE, cleanSet, cleanFix, cleanOf, cleanToggle, cleanPop, cleanInfo, readAll, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),

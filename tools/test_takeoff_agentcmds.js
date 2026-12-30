@@ -35,7 +35,9 @@ const near = (a, b, t) => a != null && Math.abs(a - b) <= (t == null ? 0.01 : t)
   await page.click("#bNewCond"); await page.selectOption("#cPre", {label: "Floor area"}); await page.click("#dlgOk"); await wait(250);
   await T(() => localStorage.setItem("zdTakeoffAiEngine", "rules"));
   const log = () => T(() => [...document.querySelectorAll("#aiLog .aimsg")].map(d => d.className.replace("aimsg ", "") + ": " + d.textContent));
-  const say = async t => { const n = (await log()).length; await T(t => zdTakeoff.aiSend(t), t); await wait(250); return (await log()).slice(n).join("\n"); };
+  let plan = "";   // (a request over several pages shows its plan first: read, then Run is pressed)
+  const say = async t => { const n = (await log()).length; plan = await T(async t => { let seen = ""; const n0 = zdTakeoff.P.proj.items.length, h = setInterval(() => { if (!document.getElementById("dlgBack").classList.contains("on") || document.getElementById("dlgT").textContent !== "The plan") return; seen = document.getElementById("dlgB").textContent + " | measured so far: " + (zdTakeoff.P.proj.items.length - n0); document.getElementById("dlgOk").click(); }, 40);
+    try { await zdTakeoff.aiSend(t); } finally { clearInterval(h); } return seen; }, t); await wait(250); return (await log()).slice(n).join("\n"); };
   const items = () => T(() => zdTakeoff.P.proj.items.map(i => ({id: i.id, label: i.label, cond: (zdTakeoff.P.proj.conds.find(c => c.id === i.cond) || {}).name, ai: !!i.ai, qa: i.qa || "", kind: i.kind, n: i.pts.length, q: zdTakeoff.qtyOf(i)})));
   const sel = () => T(() => [...zdTakeoff.selIds()]);
   const room = (L, nm) => L.find(i => (i.label || "").toUpperCase() === nm);
@@ -56,6 +58,7 @@ const near = (a, b, t) => a != null && Math.abs(a - b) <= (t == null ? 0.01 : t)
   out = await say("Measure every washroom on every page into a separate washroom area"); L = await items();
   const all3 = L.filter(i => i.cond === "Washroom area"), pg = await T(() => zdTakeoff.S.pageNo);
   ok(all3.length === 6 && all3.every(i => near(i.q, /BATH 1/.test(i.label) ? 48 : 40, 0.25)) && /on 3 of 3 pages/.test(out), `every page of the PDF (1/4", 1:100, 1/8" turned 90°): 6 baths, each 48 / 40 Sft — ${all3.map(i => i.q).join(", ")}`);
+  ok(/p\.1.*p\.2.*p\.3/s.test(plan) && /Rooms/.test(plan) && /measured so far: 0/.test(plan), "…the plan of the three pages is shown first, and nothing is measured before Run is pressed");
   ok(pg === 1 && /✓ Measure rooms/.test(out), "…the pages are reported one by one and the view comes back to the page it started on");
   await T(() => { const Z = zdTakeoff, c = Z.P.proj.conds.find(x => x.name === "Washroom area"); Z.P.proj.items = Z.P.proj.items.filter(i => i.cond !== c.id); Z.S.cond = Z.P.proj.conds.find(x => x.name === "Floor area").id; Z.refresh(); });   // (back to one outline per bath for the steps below)
 

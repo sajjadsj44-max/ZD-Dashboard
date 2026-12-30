@@ -47,6 +47,10 @@
   And for `takeoff/request.js` (reads a typed request, English or Roman Urdu, into action, item, floor, what is in and
   out, marks and sizes, and a typical floor's levels; a word with no place becomes one question. Unit-tested by
   `tools/test_takeoff_request.js` with every request in `tools/takeoff_requests.json`: add a misread one there first).
+- The agent's Claude route (`aiSend0` in takeoff.js) only ever adds to a chat: instructions and tools are fixed when a chat
+  begins (`aiBegin`), replies go back unchanged, and a changed working rule goes in as a later `system` message
+  (`aiRulesNote`). Editing anything already sent makes the API refuse the chat. `tools/test_takeoff_plan.js` checks it, with the
+  models' commands (`QS_COMMANDS`), the plan before a large run (`planAsk`) and the look over its own work (`selfCheck`).
 - `takeoff/dwg/_framework/` is the second DWG reader (ACadSharp compiled to WebAssembly, ~20 MB), built from
   `tools/takeoff-dwg/ZdDwg.cs` by `tools/takeoff-dwg/build.ps1` (.NET 10 SDK + `dotnet workload install wasm-tools`, git) on
   ACadSharp's own source (v3.8.35 + CSUtilities a6505ab, fetched by the script) with `tools/takeoff-dwg/acadsharp.patch` — a
