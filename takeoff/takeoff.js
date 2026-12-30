@@ -3459,7 +3459,7 @@ async function traceFloorTakeoff(o){
     "l-06 corridor wall linear length (wall face, gross)", "l-06d corridor wall openings — deduct only if your rule requires", "l-07 wall centreline / reference geometry (not billable)", "l-09 manual corrections / unverified geometry (reference lines)", "l-04t door thresholds (openings in walls)",
     "l-04 other rooms / spaces"]));
   const old = P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.det && i.det.how === "trace" && lay.has(String((cond(i.cond) || {}).name || "").toLowerCase()));
-  const theirs = old.filter(isTheirs);
+  const theirs = old.filter(i => isTheirs(i, true));
   if (old.length && !o.replace) { const ok = await ask("Trace the whole floor", `<p>This page already has <b>${old.length}</b> measurements from an earlier trace. Replace them with this trace?</p>${theirs.length ? `<p><b>${theirs.length}</b> of them you checked, locked or corrected: ${theirs.length > 1 ? "they stay as they are" : "it stays as it is"}, with nothing drawn on top.</p>` : ""}<p class="small">Measurements you drew yourself (not traced) are kept. Ctrl+Z undoes.</p>`, "Replace"); if (!ok) return {err: "cancelled"}; }
   const at = new Date().toISOString(), batch = uid("B"), src = (S.geo[key] && S.geo[key].cad ? "AutoCAD layers" : "PDF wall layers") + " (vector trace)", sh = (P.proj.sheets || {})[key] || {}, conds = [], CID = {};
   TRACE_LAYERS.forEach(([code, name, type, unit, color, note]) => { let c = P.proj.conds.find(x => x.type === type && x.name.toLowerCase() === name.toLowerCase());
@@ -3506,7 +3506,7 @@ async function traceFloorTakeoff(o){
   (T.splits || []).forEach(x => put("L-09", x.line, "Split line (no wall on the drawing): " + x.what, {zone: "Corrections", st: "manual", note: "a room open to the one it is named with, split on the written size where the walls fit it"}));
   (T.repairs || []).forEach(x => put("L-09", [[x[0], x[1]], [x[2], x[3]]], "Wall face carried across a duct box (" + f2(Math.hypot(x[2] - x[0], x[3] - x[1]) / k * 12) + "\")", {zone: "Corrections", st: "manual", note: "the drawing leaves the wall face out where a duct box meets the wall; the face was carried straight across so the room stays closed"}));
   const oldIds = new Set(old.map(i => i.id)), cur = new Set(TRACE_LAYERS.map(x => x[1].toLowerCase()));
-  mutate(() => { const kept = agentClear(i => oldIds.has(i.id)); P.proj.conds.push(...conds);
+  mutate(() => { const kept = agentClear(i => oldIds.has(i.id), true); P.proj.conds.push(...conds);
     if (kept.length) { const on = items.filter(it => { const f = famIds(cond(it.cond)); return onTop(it, kept.filter(i => f.has(i.cond)), k); }); on.forEach(it => items.splice(items.indexOf(it), 1)); }
     P.proj.items.push(...items);
     // a condition of an older trace (L-04 Other Rooms / Spaces) left with nothing in it goes: its measurements are in the new layers
@@ -15941,6 +15941,7 @@ function aiLog(kind, html){ const d = document.createElement("div"); d.className
 const aiText = t => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
 function aiSend(text, fresh){ return agentDo(async () => { const was = AI_REQ; AI_REQ = was || {label: "Agent: “" + String(text || "").trim().slice(0, 60) + "”", rec: null}; try { return await aiSend0(text, fresh); } finally { AI_REQ = was; } }); }
 async function aiSend0(text, fresh){
+  { const t = String(text || ""); AI.undoOk = /\b(undo|revert|ctrl\s*\+?\s*z|take (it|that|this|them) back)\b/i.test(t) ? Math.max(1, +(/\b(\d{1,2})\b/.exec(t) || [])[1] || 1) : 0; }   // (asked for in so many words: no question before it)
   if (AI.busy || !P.proj) return;
   { const t = await ruleTeach(text); if (t === true) return; if (typeof t === "string") text = t.slice(5); }   // "remember: …" — a working rule, asked where to keep it
   if (!S.page) return aiLog("err", "Open a PDF page first.");
@@ -16125,7 +16126,7 @@ async function aiRunTool2(b){   // the tools that need no picture and no page sc
       check: it.qa || "not checked", status: reviewStatus(it).t, status_why: reviewStatus(it).why}};
   }
   if (b.name === "undo_last") { if (!S.undo.length) return {err: "Nothing to undo."}; const lab = undoEntry(S.undo[S.undo.length - 1]).label || "last change";
-    if (!/^Agent: /.test(lab) && !(await ask("Undo your last change?", `<p>The agent wants to undo the last change to the takeoff, which is yours: <b>${esc(lab)}</b>.</p>`, "Undo it"))) return {err: "The user kept their last change (" + lab + ") — nothing undone."};
+    if (!/^Agent: /.test(lab) && !(AI.undoOk > 0 && AI.undoOk--) && !(await ask("Undo your last change?", `<p>The agent wants to undo the last change to the takeoff, which is yours: <b>${esc(lab)}</b>.</p>`, "Undo it"))) return {err: "The user kept their last change (" + lab + ") — nothing undone."};
     undo(); return {ok: {undone: lab}}; }
   if (b.name === "list_instructions") return {ok: {rules: ["project", "global", "session"].flatMap(sc => rulesOf(sc).map(r => ({text: r.text, scope: RULE_SCOPES[sc], on: r.on !== false})))}};
   if (b.name === "save_instruction") { const t = String(inp.text || "").trim(); if (!t) return {err: "No rule text."};
@@ -17339,15 +17340,15 @@ let RUN_CTX = null;
    s0: how it was when the agent drew it, p0: where). An agent run again takes its own earlier work away but never a person's
    (agentClear), and puts nothing on top of what is kept (runClear, onTop) */
 const itSig = i => [ptsSig(i.pts), +i.nos || 1, i.label || "", i.shape || "", i.kind !== "open" || i.sch ? "" : (+i.ow || 0) + "x" + (+i.oh || 0), +i.rise || 0, +i.dep || 0].join("|");
-function isTheirs(i){
-  if (i.qa === "checked" || i.locked || !i.ai || /changed after it was checked/.test(i.qaNote || "")) return true;
+function isTheirs(i, made){   // made: known to be the tool's own (the whole-floor trace, run by a person: no “ai” on it)
+  if (i.qa === "checked" || i.locked || (!i.ai && made !== true) || /changed after it was checked/.test(i.qaNote || "")) return true;
   if (i.s0) return i.s0 !== itSig(i);
   const r = ((P.proj && P.proj.aiRuns) || []).find(x => x.sig && x.sig[i.id]);   // (one drawn before s0 was kept)
   return r ? r.sig[i.id] !== ptsSig(i.pts) : detEdited(i);
 }
 let AG_GONE = [];   // what a run took away, for its record: “undo the last AI measurement” puts it back
-function agentClear(test){   // -> the ones kept
-  const kept = [], go = []; P.proj.items.forEach(i => { if (test(i)) (isTheirs(i) ? kept : go).push(i); });
+function agentClear(test, made){   // -> the ones kept
+  const kept = [], go = []; P.proj.items.forEach(i => { if (test(i)) (isTheirs(i, made) ? kept : go).push(i); });
   if (go.length) { const g = new Set(go); P.proj.items = P.proj.items.filter(i => !g.has(i)); AG_GONE.push(...go); }
   return kept;
 }
