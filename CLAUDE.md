@@ -35,6 +35,8 @@
   And for `takeoff/slabs.js` (the slab engine: outline, openings, thicknesses, as pure functions; every slab button and sentence goes
   through `slabsRun` → `slabsAgent` in takeoff.js; unit-tested by `tools/test_takeoff_slabcore.js` in plain Node, in the app by
   `tools/test_takeoff_slabs.js`).
+  And for `takeoff/schedule.js` (door / window schedules read by their headings, and compared with the plans both ways, as pure functions;
+  unit-tested by `tools/test_takeoff_schedule.js` in plain Node, in the app by `tools/test_takeoff_counts.js`).
   And for `takeoff/measure.js` (the measurement engine: geometry and QS formulas, unit-tested by
   `tools/test_takeoff_measure.js` in plain Node), and `takeoff/workbook.js` (the CostX-style Workbook, Costing → Workbook,
   tested by `tools/test_takeoff_workbook.js`).

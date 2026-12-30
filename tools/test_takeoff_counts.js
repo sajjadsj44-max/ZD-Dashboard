@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Browser tests for the counts of PDF Takeoff: every route puts its marks in one way (nothing is counted twice, whichever route comes
    first, in any floor's copy), tags on layers that are switched off are not counted and said, the doors of a plan with no door tags come
-   from the openings in its walls, Find similar finds a symbol at any angle.
+from the openings in its walls, Find similar finds a symbol at any angle, a DWG's own blocks are counted by their mark, the sheets are
+   listed before a count over several, and the schedule is compared with the plans every mark both ways.
 
      python -m http.server 8765 --bind 127.0.0.1        # from the repo root
      TK_LIBS=/path/with/node_modules node tools/test_takeoff_counts.js
@@ -10,7 +11,11 @@
    counts.dxf (inches): a 100' x 25' plan with 8" outer walls and 4" cross walls. Doorways in the cross walls 3'-6" x 3, 3'-0" x 2, 2'-6" x 4,
      one 5'-0" passage; no door tag that is seen: D9 is written 3 times on a layer that is off. Windows W1 x 3 and W2 x 2 are tagged on a layer
      that is on, W1 once more on the layer that is off. V1 x 2.
-   turned.pdf: a door swing drawn at 0, 15, 30, 34.5 (the way a slanted wing runs), 45, 90, 105 and 214.5 degrees, mirrored at 60, and light points. */
+   turned.pdf: a door swing drawn at 0, 15, 30, 34.5 (the way a slanted wing runs), 45, 90, 105 and 214.5 degrees, mirrored at 60, and light points.
+   blocks.dxf: blocks named D21 x 2 with no text; DOORBLK x 3 whose attribute MARK says D22; one block D21 with the tag D23 written beside it.
+   set.pdf: A-101 GROUND FLOOR PLAN in revisions R1 and R2, A-102 FIRST FLOOR PLAN, A-111 GROUND FLOOR CEILING PLAN, A-301 SECTION A-A, A-401
+     ENLARGED TOILET PLAN, A-501 DOOR SCHEDULE whose planted errors are: D2 one too many, D3 written twice, D5 on no plan, D6 without a size;
+     D7 is on a plan and not in it. */
 const path = require("path"), fs = require("fs");
 let pw; try { pw = require("playwright"); } catch (e) { pw = require("/opt/node22/lib/node_modules/playwright"); }
 const URL = process.env.TK_URL || "http://127.0.0.1:8765/takeoff/", LIBS = process.env.TK_LIBS || "";
@@ -32,6 +37,29 @@ function dxf(){
   [60, 420, 780].forEach(q => text("TAGS", q, 270, 8, "W1")); [180, 540].forEach(q => text("TAGS", q, 270, 8, "W2")); [300, 660].forEach(q => text("TAGS", q, 270, 8, "V1"));
   [130, 250, 370].forEach(q => text("TAGS-OLD", q, 120, 6, "D9")); text("TAGS-OLD", 900, 270, 6, "W1"); text("TEXT", 500, -60, 14, "FIRST FLOOR PLAN");
   p(0, "ENDSEC", 0, "EOF"); return o.join("\n") + "\n";
+}
+function dxfBlocks(){
+  const o = [], p = (...a) => { for (let i = 0; i < a.length; i += 2) o.push(String(a[i]), String(a[i + 1])); }; let H = 512; const hx = () => (++H).toString(16);
+  const line = (l, x0, y0, x1, y1) => p(0, "LINE", 8, l, 10, x0, 20, y0, 30, 0, 11, x1, 21, y1, 31, 0), text = (l, x, y, h, s) => p(0, "TEXT", 8, l, 10, x, 20, y, 30, 0, 40, h, 1, s);
+  p(0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1027", 9, "$INSUNITS", 70, 1, 0, "ENDSEC", 0, "SECTION", 2, "TABLES", 0, "TABLE", 2, "LAYER", 70, 2); ["0", "DOOR"].forEach(l => p(0, "LAYER", 2, l, 70, 0, 62, 7, 6, "CONTINUOUS")); p(0, "ENDTAB", 0, "ENDSEC", 0, "SECTION", 2, "BLOCKS");
+  ["D21", "DOORBLK"].forEach(n => { p(0, "BLOCK", 5, hx(), 100, "AcDbEntity", 8, "0", 100, "AcDbBlockBegin", 2, n, 70, n === "DOORBLK" ? 2 : 0, 10, 0, 20, 0, 30, 0, 3, n, 1, ""); line("0", 0, 0, 0, 36); p(0, "ARC", 8, "0", 10, 0, 20, 0, 30, 0, 40, 36, 50, 0, 51, 90); p(0, "ENDBLK", 5, hx(), 100, "AcDbEntity", 8, "0", 100, "AcDbBlockEnd"); });
+  p(0, "ENDSEC", 0, "SECTION", 2, "ENTITIES"); [[0, 0], [1200, 0], [1200, 600], [0, 600]].forEach((q, i, A) => line("0", q[0], q[1], ...A[(i + 1) % 4]));
+  [[100, 100], [300, 100], [500, 100]].forEach(([x, y]) => p(0, "INSERT", 8, "DOOR", 2, "D21", 10, x, 20, y, 30, 0)); text("0", 506, 140, 6, "D23");
+  [[100, 400], [300, 400], [500, 400]].forEach(([x, y]) => { p(0, "INSERT", 5, hx(), 8, "DOOR", 66, 1, 2, "DOORBLK", 10, x, 20, y, 30, 0); p(0, "ATTRIB", 5, hx(), 8, "DOOR", 10, x + 6, 20, y + 6, 30, 0, 40, 6, 1, "D22", 2, "MARK", 70, 0); p(0, "SEQEND", 5, hx(), 8, "DOOR"); });
+  text("0", 400, -60, 14, "GROUND FLOOR PLAN"); p(0, "ENDSEC", 0, "EOF"); return o.join("\n") + "\n";
+}
+/* ------------------------------------------------------------------ a set of sheets */
+const SET = [["A-101", "GROUND FLOOR PLAN", "R1", {D1: 2, D2: 3, D3: 1}], ["A-101", "GROUND FLOOR PLAN", "R2", {D1: 2, D2: 4, D3: 1}], ["A-102", "FIRST FLOOR PLAN", "R0", {D1: 1, D2: 3, D3: 2, D7: 1}], ["A-111", "GROUND FLOOR CEILING PLAN", "R0", {D1: 2, D2: 4}], ["A-301", "SECTION A-A", "R0", {D1: 1, D2: 2}], ["A-401", "ENLARGED TOILET PLAN", "R0", {D3: 1}], ["A-501", "DOOR SCHEDULE", "R0", {}]];
+function pdfOf(pages){
+  const objs = ["<< /Type /Catalog /Pages 2 0 R >>", null, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"], kids = []; pages.forEach(cs => { const n = objs.length + 1; kids.push(n + " 0 R"); objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents ${n + 1} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`, `<< /Length ${Buffer.byteLength(cs, "latin1")} >>\nstream\n${cs}\nendstream`); }); objs[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages.length} >>`;
+  let out = "%PDF-1.4\n"; const offs = []; objs.forEach((q, i) => { offs.push(Buffer.byteLength(out, "latin1")); out += `${i + 1} 0 obj\n${q}\nendobj\n`; }); const x = Buffer.byteLength(out, "latin1");
+  return Buffer.from(out + `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(q => String(q).padStart(10, "0") + " 00000 n \n").join("") + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`, "latin1");
+}
+function setPdf(){
+  return pdfOf(SET.map(([no, title, rev, tags], pi) => { const L = ["0.6 w", "40 60 m 600 60 l 600 560 l 40 560 l h S"], txt = (x, y, s, z) => L.push(`BT /F1 ${z || 7} Tf ${x} ${y} Td (${s.replace(/([()])/g, "\\$1")}) Tj ET`);
+    let i = 0; Object.entries(tags).forEach(([k, n]) => { for (let j = 0; j < n; j++, i++) txt(90 + (i % 5) * 95 + pi, 480 - Math.floor(i / 5) * 90, k); });
+    if (no === "A-501") { txt(80, 500, "DOOR SCHEDULE", 10); [["MARK", "HEIGHT", "WIDTH", "THK", "QTY"], ["D1", "7'-0\"", "3'-6\"", "1 1/2\"", "3"], ["D2", "7'-0\"", "3'-0\"", "1 1/2\"", "8"], ["D3", "7'-0\"", "2'-6\"", "1 1/2\"", "3"], ["D3", "7'-0\"", "2'-9\"", "1 1/2\"", "3"], ["D5", "7'-0\"", "4'-0\"", "1 1/2\"", "2"], ["D6", "", "", "", ""]].forEach((r, j) => r.forEach((q, n) => { if (q) txt(80 + n * 70, 470 - 16 * j, q); })); }
+    txt(640, 560, "PROJECT: TEST"); txt(640, 330, "DRAWING TITLE:"); txt(640, 316, title, 9); txt(640, 200, "DRAWN BY: QS"); txt(640, 120, "REV: " + rev); txt(640, 80, "SHEET NO: " + no, 9); return L.join("\n"); }));
 }
 /* ------------------------------------------------------------------ the turned symbols (PDF points, y up) */
 const TURN = [[0, 0], [15, 0], [30, 0], [34.5, 0], [45, 0], [90, 0], [105, 0], [214.5, 0], [60, 1]], PW = 842, PH = 595, SPOT = i => [110 + (i % 5) * 130, 430 - Math.floor(i / 5) * 130];
@@ -115,6 +143,30 @@ function pdf(){
   const at = await T(() => { const P = zdTakeoff.P.proj, S = zdTakeoff.S; return P.items.filter(i => i.cond === "Cs").flatMap(i => i.pts.map(p => [p[0], S.base.height - p[1]])); }); ok(TURN.every((_, i) => at.some(p => Math.hypot(p[0] - SPOT(i)[0], p[1] - SPOT(i)[1]) < 9)), "each mark sits on its symbol");
   await T(() => { const Z = zdTakeoff; Z.mutate(() => Z.P.proj.conds.push({id: "Cs2", name: "WC", type: "count", unit: "Nos", color: "#2a78d6", h: "", t: "", faces: 1, dedMin: 0}), "x"); Z.condUse("Cs2"); });
   await find(true).then(async r => { const X = await T(() => ({x: [...document.querySelectorAll("#dlgB [data-rvx]")].map(x => ({t: x.closest("label").title, on: x.checked}))})); ok(!r.L.length && X.x.length === TURN.length && X.x.every(q => !q.on && /“Swing” already/.test(q.t)), "for another condition they are listed apart, unticked: in “Swing” already (" + X.x.length + ")"); await page.click("#dlgCancel"); });
+
+  console.log("A DWG's own blocks");
+  await open("blocks.dxf", "application/dxf", Buffer.from(dxfBlocks()));
+  const bm = await T(() => { const Z = zdTakeoff, B = Z.blockMarks(Z.S.fileId), o = {}; B.forEach(b => { o[b.k + " " + b.by] = (o[b.k + " " + b.by] || 0) + 1; }); return o; }); ok(bm["D21 name"] === 3 && bm["D22 attribute"] === 3, "three blocks named D21, three with the attribute MARK D22 (" + JSON.stringify(bm) + ")");
+  const n1 = await nos(); await T(() => zdTakeoff.agentCount("doors", "page")); N = await nos(); ok(N.D21 === 2 && N.D22 === 3 && N.D23 === 1, "counted: D21 2 (no text on them), D22 3 (once each, not their text again), D23 1 — the tag written beside a block named D21 is its mark (" + [N.D21, N.D22, N.D23] + ")");
+  await T(() => zdTakeoff.agentCount("doors", "page")); ok(same(await nos(), N), "again: the same Nos");
+
+  console.log("A set of sheets: which are counted, and the schedule both ways");
+  await page.click("#bHome").catch(() => {}); await T(() => { const Z = zdTakeoff, P = Z.P.proj; P.items = []; P.conds = []; P.openings = []; });
+  await open("set.pdf", "application/pdf", setPdf());
+  const S1 = await T(async () => { const Z = zdTakeoff, F = Z.P.proj.files.find(f => f.name === "set.pdf"), L = []; for (let i = 1; i <= F.pages; i++) { const t = await Z.pageTags(F.id, i); L.push({f: F, i, n: Object.values(t.plan).reduce((a, p) => a + p.length, 0)}); } return (await Z.sheetsOf(L)).map(o => ({no: o.no, rev: o.rev, title: o.title, n: o.n, tick: o.tick, why: o.why})); });
+  const w1 = i => S1[i].why; ok(S1.map(o => +o.tick).join("") === "0110000", "ticked: ground floor R2 and first floor only (" + S1.map(o => o.no + " " + o.rev + (o.tick ? " ✓" : "")).join(", ") + ")");
+  ok(/older revision \(R1\): R2/.test(w1(0)) && /same floor as A-101/.test(w1(3)) && /section/.test(w1(4)) && /enlarged/.test(w1(5)), "each of the others with its reason (" + [0, 3, 4, 5, 6].map(i => S1[i].no + ": " + w1(i)).join(" | ") + ")");
+  const kd = await T(() => ["KEY PLAN", "GROUND FLOOR PLAN KEY PLAN", "DOOR SCHEDULE", "FIRST FLOOR BEAM LAYOUT PLAN", "BUILDING SECTIONS", ""].map(t => zdTakeoff.sheetKindOf(t)[0])); ok(same(kd, ["", "plan", "schedule", "services", "section", ""]), "a small KEY PLAN in the title block unticks nothing (" + kd.join(", ") + ")");
+  const pc = T(() => zdTakeoff.agentCount("doors", "pdf")); await page.waitForFunction(() => /Which sheets/.test(document.getElementById("dlgT").textContent) && document.getElementById("dlgBack").classList.contains("on"), null, {timeout: 20000});
+  const dl = await T(() => ({n: document.querySelectorAll("#dlgB [data-shp]").length, on: document.querySelectorAll("#dlgB [data-shp]:checked").length, t: document.getElementById("dlgB").innerText})); ok(dl.n === 6 && dl.on === 2 && /1 more sheet has no such marks/.test(dl.t), "the sheets are listed before the count: 6, two ticked; the schedule sheet has no marks"); if (process.env.SHOT) await page.screenshot({path: process.env.SHOT + "_sheets.png"});
+  await page.click("#dlgOk"); const pr = await pc; N = await nos(); ok(N.D1 === 3 && N.D2 === 7 && N.D3 === 3 && N.D7 === 1 && total(N) === 14, "counted on the two plans: D1 3, D2 7, D3 3, D7 1 (" + JSON.stringify(N) + ")");
+  ok(pr.sheets_not_counted.length === 4 && /Not counted on 4 sheets/.test(await said()), "the sheets left out are said");
+  const fk = (pr.schedule_check || []).map(q => q.mark + ": " + q.finding), f0k = fk.map(q => q.split(":")[0]).sort().join(); ok(f0k === "D2,D3,D5,D6,D6,D7", "the schedule both ways: exactly the planted errors (" + fk.join(" | ") + ")");
+  ok(/8 Nos, 7 on/.test(fk.find(q => /^D2/.test(q)) || "") && /written 2 times.*2\.50.*2\.75|written 2 times.*2'-6.*2'-9/.test(fk.find(q => /^D3/.test(q)) || "") && /found on no plan/.test(fk.find(q => /^D5/.test(q)) || "") && /not in the schedule/.test(fk.find(q => /^D7/.test(q)) || ""), "each says what is wrong"); if (process.env.SHOT) { await wait(300); await page.screenshot({path: process.env.SHOT + "_check.png"}); }
+  await T(() => { [...document.querySelectorAll("#aiLog [data-scg]")][0].click(); }); await page.waitForFunction(() => zdTakeoff.S.pageNo === 7, null, {timeout: 10000}).catch(() => {}); ok(await T(() => zdTakeoff.S.pageNo) === 7, "Show opens the schedule at its row");
+  const sc = await T(async () => { const Z = zdTakeoff, F = Z.P.proj.files.find(f => f.name === "set.pdf"), t = await Z.pageTags(F.id, 7); return t.sched; }); ok(Math.abs(sc.D1.w - 3.5) < 0.01 && Math.abs(sc.D1.h - 7) < 0.01 && Math.abs(sc.D1.t - 0.125) < 0.001, "the schedule's height stands before its width: D1 is 3'-6\" wide, 7'-0\" high, 1 1/2\" thick");
+  const ck = await T(() => zdTakeoff.agentCheck("all")).catch(() => null); if (ck) { const X = ck.findings.map(q => q.text).filter(t => /^D\d/.test(t)); ok(/D5.*found on no plan/.test(X.join("\n")) && /D7.*not in the schedule/.test(X.join("\n")) && /D3.*written 2 times/.test(X.join("\n")), "Check takeoff tells the same: " + X.join(" | ").slice(0, 400)); } else ok(false, "Check takeoff ran");
+  const nB = await nos(), pc2 = T(() => zdTakeoff.agentCount("doors", "pdf")); await page.waitForFunction(() => /Which sheets/.test(document.getElementById("dlgT").textContent) && document.getElementById("dlgBack").classList.contains("on"), null, {timeout: 20000}); await page.click("#dlgCancel"); const cx = await pc2; ok(/cancelled/.test(cx.error || "") && same(await nos(), nB), "cancelled there: nothing counted");
 
   ok(!errors.length, "no page errors" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : "")); console.log(`\n${passes} passed, ${fails} failed`); await browser.close(); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
