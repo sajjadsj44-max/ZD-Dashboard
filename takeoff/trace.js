@@ -18,7 +18,7 @@
       it is open to (Bed room + Dress) is split on the written size when the walls fit it, else kept as one (open plan)
 
    Units: page points (y down) in, the page's scale k (pt per ft). */
-export const TRACE_VER = 2;   // 2: plans of an AutoCAD sheet one by one at 9 pt per ft, solid fills as hatch, open plans split on wall lines, foyers
+export const TRACE_VER = 3;   // 3: a plan drawn at an angle to the page traced along its own walls; a room the trace split by itself is “to check”. 2: plans of an AutoCAD sheet one by one at 9 pt per ft, solid fills as hatch, open plans split on wall lines, foyers
 
 const NOTE_RX = /Ø|\bT\s*\/\s*B\b|\bRWP\b|\bF\s*\/\s*B\b|\b[SWVB]\.\s*[SDF]\b|VALVE|BREECH|\bRISER\b|\bPIPES?\b|\bGAS\b|\bFHC\b|SPRINKL|HYDRANT|\bC\.?\s*H\s*=|F\.?F\.?L\b|^LEV\b|\bRATIO\b|^TYPE\s*[-–]|\bS\.?\s*FT\b|\bSQ\.?\s*FT\b|FIRE\s+DEPART|WALK\s+THROUGH|ENTRANCE\s+GATE|PLOT\s+LINE|TALL\s+UNIT|^\(?TYPICAL\)?$|OPENING\s+IN\b|^SIZE\s*:|\bSLAB\b|\bCOUNTER\b|\bSINK\b|FRIDGE|\bW\s*\/\s*M\b|VANITY|\bHOB\b|CUPBOARD|\bABOVE\b|SKY\s*-?\s*LIGHT|\bOVER\s*-?\s*HEAD\b|^LINE\s+OF\b|\bTO\s+D\.?\s*B\b|^(?:E\.?\s?P|P|D\.?\s?B|S\.?\s?D?B|L\.?\s?P|J\.?\s?B|F\.?\s?P|C\.?\s?P)\s*-?\s*\d{1,3}[A-Z]?$/i;   // notes in a space, never its name (an electrical tag — "TO DB-203", "EP1" — names no room: Phoenix) (what is above it — a skylight, a beam, a loft — is no floor space)
 const NAME_SKIP = /^(UP|DN|DOWN|N|S|E|W|NORTH|SOUTH|FROM\s+ROAD\s+LEVEL|SCALE.*|.*\bPLAN\b.*|SC|SECTION.*|\d+(\.\d+)?|\d+\s*(UP|DN|DOWN)|(UP|DN|DOWN)\s*\d+)$/i;
@@ -187,7 +187,7 @@ const gridLine = (s, names, k) => names[s[5]] && names[s[5]].role === "column" &
 export function traceFloor(inp, opt){
   const k = inp.k; if (!(k > 0)) return {err: "no scale"};
   const boxes = planBoxes(inp);
-  if (boxes.length <= 1 && k >= 4.5 && k <= 18) return traceOne(inp, opt);
+  if (boxes.length <= 1 && k >= 4.5 && k <= 18) return traceTurned(inp, opt);
   const f = 9 / k, t0 = Date.now(), parts = [];
   const sc = v => v * f;
   for (const b of (boxes.length ? boxes : [null])) {
@@ -195,7 +195,7 @@ export function traceFloor(inp, opt){
     const segs = inp.segs.filter(s => inB(s[0], s[1]) || inB(s[2], s[3])).map(s => [sc(s[0]), sc(s[1]), sc(s[2]), sc(s[3]), s[4], s[5], s[6]]);
     const lines = (inp.lines || []).filter(t => inB(t.cx != null ? t.cx : t.x, t.cy != null ? t.cy : t.y)).map(t => Object.assign({}, t, {x: sc(t.x), y: sc(t.y), w: sc(t.w || 0), h: sc(t.h || 0), cx: t.cx != null ? sc(t.cx) : t.cx, cy: t.cy != null ? sc(t.cy) : t.cy}));
     const o2 = Object.assign({}, opt || {}); if (o2.debug) o2.debug = o2.debug.map(([x, y]) => [sc(x), sc(y)]); delete o2.crop;
-    const r = traceOne(Object.assign({}, inp, {segs, lines, k: 9, regionMap: false}), o2);
+    const r = traceTurned(Object.assign({}, inp, {segs, lines, k: 9, regionMap: false}), o2);
     if (r.err) { if (boxes.length <= 1) return r; continue; }
     parts.push(unscale(r, 1 / f));
   }
@@ -218,6 +218,46 @@ export function planBoxes(inp){
     b[0] = Math.min(b[0], cx * C); b[1] = Math.min(b[1], cy * C); b[2] = Math.max(b[2], (cx + 1) * C); b[3] = Math.max(b[3], (cy + 1) * C); b[4]++; });
   const named = b => (inp.lines || []).filter(t => { const x = t.cx != null ? t.cx : t.x, y = t.cy != null ? t.cy : t.y; return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && /[A-Z]{3,}/i.test(String(t.s || "")); }).length;
   return [...box.values()].filter(b => b[4] >= 3 && (b[2] - b[0]) >= 12 * k && (b[3] - b[1]) >= 12 * k && named(b) >= 3).map(b => [b[0] - 2 * k, b[1] - 2 * k, b[2] + 2 * k, b[3] + 2 * k]);
+}
+/* the angle a plan stands at on its page (radians, −45° … 45°): the direction most of its wall lines run in, off the page's own
+   axes. 0 when they run with the page (within 0.02°), or when no one direction and its square carry half of them */
+export function planTilt(segs, names, k){
+  const {outlineL} = layerSets(names), D = [], Q = 0.05; let tot = 0;
+  segs.forEach(s => { if ((s[4] & 1) || (s[4] & 8) || (s[4] & 16) || !outlineL.has(s[5]) || gridLine(s, names, k)) return;
+    const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (!(L >= 0.5 * k)) return; const a = ((Math.atan2(s[3] - s[1], s[2] - s[0]) * 180 / Math.PI) % 90 + 90) % 90; D.push([a, L]); tot += L; });
+  if (D.length < 12) return 0;
+  const n = Math.round(90 / Q), B = new Float64Array(n); D.forEach(([a, L]) => { B[Math.round(a / Q) % n] += L; });
+  let top = 0, bi = 0; for (let i = 0; i < n; i++) { let v = 0; for (let d = -3; d <= 3; d++) v += B[(i + d + n) % n]; if (v > top + 1e-9) { top = v; bi = i; } }
+  let c = bi * Q, share = 0; const off = a => { let d = a - c; if (d > 45) d -= 90; if (d < -45) d += 90; return d; };
+  for (const w of [0.25, 0.1]) { let m = 0, l = 0, l1 = 0; D.forEach(([a, L]) => { const d = off(a); if (Math.abs(d) > w) return; m += d * L * L; l += L * L; l1 += L; }); if (!l) return 0; c += m / l; share = l1 / tot; }   // (a long line gives the angle best)
+  if (share < 0.5) return 0;
+  c = ((c % 90) + 90) % 90; if (c > 45) c -= 90;
+  return Math.abs(c) < 0.02 ? 0 : c * Math.PI / 180;
+}
+/* a plan drawn at an angle to the page (a turned building, a drawing scanned or plotted a degree off): turned to stand square,
+   traced as any other, and its outlines turned back onto the drawing. Areas and lengths don't change by turning */
+function traceTurned(inp, opt){
+  const a = planTilt(inp.segs, inp.layers || [], inp.k); if (!a) return traceOne(inp, opt);
+  const c = Math.cos(a), s = Math.sin(a), o = Object.assign({}, opt || {}); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  inp.segs.forEach(q => { x0 = Math.min(x0, q[0], q[2]); y0 = Math.min(y0, q[1], q[3]); x1 = Math.max(x1, q[0], q[2]); y1 = Math.max(y1, q[1], q[3]); });
+  const ox = (x0 + x1) / 2, oy = (y0 + y1) / 2;
+  const to = (x, y) => [ox + (x - ox) * c + (y - oy) * s, oy - (x - ox) * s + (y - oy) * c], back = q => [ox + (q[0] - ox) * c - (q[1] - oy) * s, oy + (q[0] - ox) * s + (q[1] - oy) * c];
+  const segs = inp.segs.map(q => { const [p0, p1] = [to(q[0], q[1]), to(q[2], q[3])], r = q.slice(); r[0] = p0[0]; r[1] = p0[1]; r[2] = p1[0]; r[3] = p1[1];
+    if (Math.abs(r[0] - r[2]) < 0.03 && Math.abs(r[1] - r[3]) > 1) r[0] = r[2] = (r[0] + r[2]) / 2; else if (Math.abs(r[1] - r[3]) < 0.03 && Math.abs(r[0] - r[2]) > 1) r[1] = r[3] = (r[1] + r[3]) / 2; return r; });   // (the file's rounding, 0.002 ft, off again)
+  const lines = (inp.lines || []).map(t => { const m = [t.cx != null ? t.cx : t.x + (t.w || 0) / 2, t.cy != null ? t.cy : t.y - (t.h || 0) / 2], q = to(m[0], m[1]), r = (t.r || 0) - a, e = r / (Math.PI / 2);
+    const L = Object.assign({}, t, {cx: q[0], cy: q[1], x: q[0] - (t.w || 0) / 2, y: q[1] + (t.h || 0) / 2, r});
+    if (Math.abs(e - Math.round(e)) * 90 > 3) { L.gx = m[0]; L.gy = m[1]; L.gr = t.r || 0; } return L; });   // (names written level on the page: which line is under which is read there)
+  if (o.debug) o.debug = o.debug.map(p => to(p[0], p[1])); delete o.crop;
+  o.nudge = 0.12;   // (a quarter pixel: turned, a line that stood exactly between two pixels falls on either, and a wall's two faces no longer match)
+  const r = traceOne(Object.assign({}, inp, {segs, lines, regionMap: false}), o); if (r.err) return r;
+  const PP = A => A.map(back), box = A => { const xs = A.flatMap(p => p.map(q => q[0])), ys = A.flatMap(p => p.map(q => q[1])); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  const geo = g => { if (!g) return; if (g.outer) { g.outer = g.outer.map(PP); if (g.outer.length) g.bounds = box(g.outer); } if (g.holes) g.holes = g.holes.map(PP);
+    if (g.lx != null) [g.lx, g.ly] = back([g.lx, g.ly]); if (g.centre) g.centre = PP(g.centre); if (g.unsnE) g.unsnE = g.unsnE.map(PP); if (g.closedBox) g.closedBox = PP(g.closedBox);
+    if (g.edges) g.edges.forEach(e => { e.p = back(e.p); e.q = back(e.q); e.n = [e.n[0] * c - e.n[1] * s, e.n[0] * s + e.n[1] * c]; }); };
+  r.spaces.forEach(geo); r.thresholds.forEach(geo); geo(r.overall); r.ducts.forEach(d => { d.outer = d.outer.map(PP); d.box = box(d.outer); });
+  r.repairs = r.repairs.map(q => [...back([q[0], q[1]]), ...back([q[2], q[3]])]); r.splits.forEach(x => { x.line = PP(x.line); });
+  r.tilt = a * 180 / Math.PI; r.log.push("the plan stands " + Math.abs(r.tilt).toFixed(2) + "° off the page: traced along its own walls");
+  return r;
 }
 /* a plan's result, traced at 9 pt per ft, back in the page's points */
 function unscale(r, f){
@@ -274,6 +314,7 @@ function traceOne(inp, opt){
   let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
   OUT.forEach(s => { bx0 = Math.min(bx0, s[0], s[2]); by0 = Math.min(by0, s[1], s[3]); bx1 = Math.max(bx1, s[0], s[2]); by1 = Math.max(by1, s[1], s[3]); });
   bx0 -= 20; by0 -= 20; bx1 += 20; by1 += 20;
+  if (o.nudge) { bx0 -= o.nudge; by0 -= o.nudge; }
   let R = 2;   // px per pt: a 4.5" wall at 1/8" = 1'-0" is still 7 px thick
   while ((bx1 - bx0) * (by1 - by0) * R * R > o.maxPx && R > 0.75) R /= 1.25;
   const G = new Grid(bx0, by0, bx1, by1, R), {W, H, N} = G, P2 = R / k;   // P2: px per ft
@@ -444,16 +485,17 @@ function traceOne(inp, opt){
   // room names and their written sizes: a name line, the lines right under it that carry the name on ("MAID/KIDS" / "ROOM"),
   // and the size line under them — read across the text's own direction (a balcony's name written up the page)
   const TL = (inp.lines || []).filter(t => t.s && String(t.s).trim() && !NOTE_RX.test(String(t.s))).map(t => { const s0 = String(t.s).trim(), rest = s0.replace(SIZE_RX, "").replace(WIDE_RX, "").replace(/\bWIDE\b/i, "");
-    const vert = Math.abs(Math.sin(t.r || 0)) > 0.7; return {s: s0, cx: t.cx != null ? t.cx : t.x + t.w / 2, cy: t.cy != null ? t.cy : t.y - t.h / 2, h: t.h || 6, w: t.w || 0, vert,
+    const vert = Math.abs(Math.sin(t.gr != null ? t.gr : t.r || 0)) > 0.7, cx = t.cx != null ? t.cx : t.x + t.w / 2, cy = t.cy != null ? t.cy : t.y - t.h / 2;   // (gx, gy: where it stands as it is read — a turned plan's names written level)
+    return {s: s0, cx, cy, gx: t.gx != null ? t.gx : cx, gy: t.gy != null ? t.gy : cy, h: t.h || 6, w: t.w || 0, vert,
       size: !!(sizeOf(s0) || WIDE_RX.test(s0)), alpha: /[A-Z]{2,}/i.test(rest) && !NAME_SKIP.test(s0) && !/^[A-Z]?\d{3,4}[A-Z]?$/.test(s0)}; });
-  TL.sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+  TL.sort((a, b) => a.gy - b.gy || a.gx - b.gx);
   const usedT = new Set(), labels = [];
-  const below = (c, p) => { const along = c.vert ? Math.abs(p.cy - c.cy) : Math.abs(p.cx - c.cx), across = c.vert ? Math.abs(p.cx - c.cx) : p.cy - c.cy;   // the next line under c
+  const below = (c, p) => { const along = c.vert ? Math.abs(p.gy - c.gy) : Math.abs(p.gx - c.gx), across = c.vert ? Math.abs(p.gx - c.gx) : p.gy - c.gy;   // the next line under c
     return p !== c && !usedT.has(p) && p.vert === c.vert && along < Math.max(3 * c.h, c.w / 2 + c.h) && across > 0.4 * c.h && across < 1.9 * c.h; };
   TL.forEach(t => { if (!t.alpha || usedT.has(t)) return; usedT.add(t);
     let name = t.s.replace(SIZE_RX, "").trim(), size = sizeOf(t.s) ? SIZE_RX.exec(t.s)[0] : "", cur = t;
     for (let guard = 0; guard < 4 && !size; guard++) {
-      const nx = TL.filter(p => below(cur, p)).sort((p, q) => (cur.vert ? Math.abs(p.cx - cur.cx) - Math.abs(q.cx - cur.cx) : p.cy - q.cy))[0]; if (!nx) break;
+      const nx = TL.filter(p => below(cur, p)).sort((p, q) => (cur.vert ? Math.abs(p.gx - cur.gx) - Math.abs(q.gx - cur.gx) : p.gy - q.gy))[0]; if (!nx) break;
       if (nx.size && !nx.alpha) { size = (SIZE_RX.exec(nx.s) || WIDE_RX.exec(nx.s) || [nx.s])[0]; usedT.add(nx); break; }
       if (nx.alpha) { name += " " + nx.s.replace(SIZE_RX, "").trim(); usedT.add(nx); if (sizeOf(nx.s)) size = SIZE_RX.exec(nx.s)[0]; cur = nx; continue; }
       break; }
@@ -575,8 +617,8 @@ function traceOne(inp, opt){
       // split the pixels on the line, both parts traced (the line given to the snap so its side is exact)
       LN.L.push(Object.assign([xl, yt, xr, yt], {u: [1, 0], l: xr - xl, th: 0})); LN.grid = null; rebuildGrid(LN);
       const yPx = G.py(yt), other = s.names[1 - j];
-      const A = Object.assign({}, s, {names: [other], sizes: [s.sizes[1 - j]], labs: s.labs.filter(l => l.name === other), notes: s.notes.concat(["split from its open " + s.names[j] + " on the written size " + s.sizes[j]]), how: "manual"});
-      const Bs = Object.assign({}, s, {names: [s.names[j]], sizes: [s.sizes[j]], labs: [lb], kind: kindOf(s.names[j]), notes: ["no wall between " + s.names[j] + " and " + other + " on the drawing: " + s.names[j] + " = the wall faces left, right and below its name, " + (deep * 12).toFixed(1) + "\" deep (written " + s.sizes[j] + ")"], how: "manual"});
+      const A = Object.assign({}, s, {names: [other], sizes: [s.sizes[1 - j]], labs: s.labs.filter(l => l.name === other), notes: s.notes.concat(["split from its open " + s.names[j] + " on the written size " + s.sizes[j]]), how: "split"});
+      const Bs = Object.assign({}, s, {names: [s.names[j]], sizes: [s.sizes[j]], labs: [lb], kind: kindOf(s.names[j]), notes: ["no wall between " + s.names[j] + " and " + other + " on the drawing: " + s.names[j] + " = the wall faces left, right and below its name, " + (deep * 12).toFixed(1) + "\" deep (written " + s.sizes[j] + ")"], how: "split"});
       const inRect = i => { const x = i % W, y = (i - x) / W, X = x / R + bx0, Y = y / R + by0; return X >= xl && X <= xr && Y >= yt && Y <= yb; };
       const gm = (keepIn) => { const regs = s.regs; let X0 = W, Y0 = H, X1 = 0, Y1 = 0; regs.forEach(r => { const b = 4 * r; X0 = Math.min(X0, bb[b]); Y0 = Math.min(Y0, bb[b + 1]); X1 = Math.max(X1, bb[b + 2]); Y1 = Math.max(Y1, bb[b + 3]); });
         const set = new Set(regs), Lp = loops(G, i => set.has(lab[i]) && (keepIn ? inRect(i) : !inRect(i)) && !(Math.abs(Math.floor(i / W) - yPx) < 1 && !keepIn), [Math.max(0, X0 - 2), Math.max(0, Y0 - 2), Math.min(W, X1 + 3), Math.min(H, Y1 + 3)]);
@@ -720,7 +762,7 @@ function traceOne(inp, opt){
       r.pieces.filter(x => x.sd.length > 1).forEach(x => log.push("open plan kept as one: " + x.sd.map(q => q.name).join(" + ") + " — no wall line parts them"));
       const pieces = r.pieces.map(x => { const ns = [], ss = []; x.sd.forEach(q => { if (!ns.includes(q.name)) { ns.push(q.name); ss.push(q.size); } });
         const kinds = ns.map(kindOf), kd = kinds.includes("corridor") ? "corridor" : new Set(kinds).size === 1 ? kinds[0] : "room";
-        const p = Object.assign({}, s, {names: ns, sizes: ss, kind: kd, labs: x.sd.map(q => q.lab).filter(Boolean), how: "manual", lx: x.sd[0].x, ly: x.sd[0].y, edges: undefined, centre: undefined,
+        const p = Object.assign({}, s, {names: ns, sizes: ss, kind: kd, labs: x.sd.map(q => q.lab).filter(Boolean), how: "split", lx: x.sd[0].x, ly: x.sd[0].y, edges: undefined, centre: undefined,
           notes: s.notes.concat(["open plan: split from " + [...new Set(sd.map(q => q.name))].filter(z => !ns.includes(z)).join(", ") + " on a wall line (no wall on the drawing)"])});
         setGeom(p, {outer: x.outer, holes: x.holes, un: x.un}); return p; });
       r.cuts.forEach(c => splits.push({line: [c.a, c.b], what: sd.map(q => q.name).join(" / ") + (c.beam ? " (on the beam line)" : "")}));
@@ -738,7 +780,7 @@ function traceOne(inp, opt){
     }
     const slanted = s.outer.some(P => P.some((p, i) => { const q = P[(i + 1) % P.length]; return Math.abs(p[0] - q[0]) > 0.05 && Math.abs(p[1] - q[1]) > 0.05; })), bad = s.chk.filter(c => !c.ok);
     bad.forEach(c => s.notes.push("written " + c.size + " not found between the drawn walls" + (c.off != null ? " (nearest " + c.off.toFixed(1) + "\" off)" : "")));
-    if (s.how === "manual") s.status = "manual";
+    if (s.how === "split") { s.status = "auto"; s.notes.push("the app split this room itself, where the drawing has no wall: check the line"); }   // (never “corrected by a person”: that counts as verified)
     else if (s.unsnapped > 2) { s.status = "auto"; s.notes.push(s.unsnapped + " sides traced where no drawn line runs — check"); }
     else if (s.chk.length && !bad.length) s.status = "dims";
     else if (bad.length && s.kind === "balcony" && slanted) { s.status = "walls"; s.notes.push("tapered balcony: the written width holds at one end only"); }
@@ -780,7 +822,7 @@ function traceOne(inp, opt){
   thresholds.forEach(t => { if (t.how !== "closed-door") addL(t.between[0], t.between[1]); });
   spaces.forEach(s => s.regs.forEach(r => nbrs(r).forEach((v, o2) => { const so = r2s.get(o2); if (so && so !== s && v > 1) addL(s, so); })));
   splits.forEach(() => {}); // (split rooms share their split line: linked below)
-  for (let i = 0; i < spaces.length; i++) for (let j = i + 1; j < spaces.length; j++) if (spaces[i].how === "manual" && spaces[j].how === "manual" && spaces[i].regs === spaces[j].regs) addL(spaces[i], spaces[j]);
+  for (let i = 0; i < spaces.length; i++) for (let j = i + 1; j < spaces.length; j++) if (spaces[i].how === "split" && spaces[j].how === "split" && spaces[i].regs === spaces[j].regs) addL(spaces[i], spaces[j]);
   const unitT = (inp.lines || []).filter(t => /^[A-Z]?\d{3,4}[A-Z]?$/.test(String(t.s).trim()));
   const flats = () => { spaces.forEach(s => { delete s.unit; });
     unitT.forEach(t => { const x = t.cx != null ? t.cx : t.x + t.w / 2, y = t.cy != null ? t.cy : t.y - t.h / 2, s0 = spaces.find(s => s.outer.some(P => inPoly([x, y], P))); if (!s0) return;

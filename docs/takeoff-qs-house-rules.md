@@ -58,6 +58,11 @@ never committed. The rules are tested on hand-written drawings in `tools/test_ta
 | Windows: −width × 8.5 ft; ventilators (V1) 2 × 5 | from the schedule or typed in the dialog |
 | Beam d/d: −beam length × thickness × (21 − 7.5) / 12 | beam lengths per block given in the dialog |
 | Blocks = cft × 0.9 ÷ (0.33 × 0.67 × 1), (0.67 × 0.67 × 1), (0.67 × 0.67 × 1.33) | the same |
+| A 6" wall is an item of its own | "Masonry 6" thick", in cft at 0.5 ft, with no number of blocks: the drawing does not say which block it is |
+| Walls thicker than 8" (concrete, brick) are not block work | they close the plan (the walls inside them are found and are internal), and their length by thickness is listed as not taken |
+| A wide opening in an outer wall (up to 12 ft) does not open the building | closed for telling inside from outside only: the wall's length still stops at the opening |
+| The outer walls leave a wider gap | the walls are taken as external and listed as "to check", never "no walls found" |
+| Another floor with another wall height | a condition of its own with that height; the first floor's quantity does not change |
 | Wardrobe pad: + length × 0.33 | add as its own row |
 
 First-floor check (Recon block work, 4" / 8"×8"×12" / 8"×8"×16"): runs found 1,176 / 512 / 681 ft on the hand-measured
@@ -75,3 +80,24 @@ First-floor check (Recon block work, 4" / 8"×8"×12" / 8"×8"×16"): runs found
 | Undo the last AI measurement, or Ctrl+Z | the whole request goes in one step (all its rooms, all its steps); what the run had replaced comes back; checked or corrected work stays |
 | A language model wants to accept, reject or delete checked work, or undo a person's change | a button or a question for the person; nothing changes until they click |
 | A command changes a condition that already has measurements | the old and new values and quantities are shown, and it waits for a yes |
+
+## Beams and slabs (centre line and slab area agents)
+
+| Case | What is measured |
+|---|---|
+| Two depths of the same width (12"×18" and 12"×24") | two conditions, "Beam 12" wide × 18" deep" and "… × 24" deep"; never one depth over both |
+| Concrete with the slab measured on its own | both figures are given: the full depth, and below the slab (depth − slab thickness); with "beams below slab" the second one is the condition's depth |
+| No size written beside a beam | the size written at another beam with the same mark; else it is listed as "no depth", with no volume guessed |
+| A beam that narrows, or runs on a curve | its centre line, at the mean of its widths / along the curve |
+| Lines on the beam layer that are no beam the agent can measure | listed with a button that zooms to each one |
+| "6" THK SLAB", "150 THK.", `7 1/2"` | read as a slab's thickness (3" to 36"); a beam size, a level, a bar spacing or a note on another trade is not one |
+| Openings already in the slab's condition | deducted once in the net area, checked or not; the ones still to check are listed; one drawn in another condition is copied only when a person has confirmed it |
+| The page's scale does not agree with its own dimensions | the agent stops and says so; nothing is measured at a doubtful scale |
+
+## Whole-floor trace (wall layers) and Find similar
+
+| Case | What happens |
+|---|---|
+| The plan stands at an angle on the page (scanned 1° off, a turned building) | traced along its own walls and turned back: the same areas and doors as standing square |
+| The app parts two rooms itself, where the drawing has no wall | both are "to check", never "corrected by a person"; they join the verified total when a person has checked them |
+| Find similar on a symbol of another shape, turned, or close to the next one | every one is found and counted once; the count does not depend on the zoom |

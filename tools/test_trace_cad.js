@@ -136,7 +136,7 @@ const near = (a, b, t) => a != null && Math.abs(a - b) <= t;
   ok(dr && near(ft2(dr), 168, 2.5), "drawing room apart from the lounge it is open to (a dashed beam line between): 12 × 14 = 168 Sft (" + (dr && ft2(dr).toFixed(2)) + ")");
   ok(lo && near(ft2(lo), 192, 2.5), "lounge 12 × 16 = 192 Sft, not cut by the grid line, split from its passage and drawing room (" + (lo && ft2(lo).toFixed(2)) + ")");
   ok(pa && near(ft2(pa), 50, 2.5), "passage 12.5 × 4 = 50 Sft, its own space on the wall line from the bed room's corner (" + (pa && ft2(pa).toFixed(2)) + ")");
-  ok(lo && dr && [lo, dr].every(s => s.how === "manual" && s.notes.some(n => /split from|no wall between/.test(n))), "…the lounge and drawing room noted as split where the drawing has no wall");
+  ok(lo && dr && [lo, dr].every(s => s.how === "split" && s.status === "auto" && s.notes.some(n => /split from|no wall between/.test(n))), "…the lounge and drawing room noted as split where the drawing has no wall, to check");
   ok(st && near(ft2(st), 132, 1.5), "store 12 × 11 = 132 Sft, not cut by the grid line (" + (st && ft2(st).toFixed(2)) + ")");
   ok(ki && near(ft2(ki), 70, 1.2), "kitchen 5 × 14 = 70 Sft (" + (ki && ft2(ki).toFixed(2)) + ")");
   const fy = find("FOYER", 100);
