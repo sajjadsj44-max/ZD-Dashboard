@@ -18222,16 +18222,22 @@ async function agentSchedule(){
 function viewRect(){ const st = stage(), v = S.view; return [Math.max(0, -v.tx / v.s), Math.max(0, -v.ty / v.s), Math.min(S.base.width, (st.clientWidth - v.tx) / v.s), Math.min(S.base.height, (st.clientHeight - v.ty) / v.s)]; }
 function faceLines(rect, k, only, join, minFt){   // straight drawing lines in rect (or the given ids), grouped by direction -> [{u, n, L: [{o, t0, t1}]}]; join: bridge collinear gaps up to this (pt); minFt: shortest line taken (0.4 ft)
   const g = S.geo[S.key]; if (!g || !g.segs.length) return null;
-  const ids = only || (rect ? segsIn(g, rect[0], rect[1], rect[2], rect[3]) : g.segs.map((_, i) => i)), groups = new Map();
+  const ids = only || (rect ? segsIn(g, rect[0], rect[1], rect[2], rect[3]) : g.segs.map((_, i) => i)), A = [];
   ids.forEach(i => { const s = g.segs[i]; if (s[4] & 27) return;   // curves, dashed lines, clip paths and a hatch's pattern lines (a tile grid) are not wall faces
     const dx = s[2] - s[0], dy = s[3] - s[1], L = Math.hypot(dx, dy); if (L < (minFt || 0.4) * k) return;
-    let a = Math.atan2(dy, dx); if (a < 0) a += Math.PI; if (a >= Math.PI - 0.0044) a -= Math.PI;
-    const key = Math.round(a / 0.0087);   // 0.5° bins
-    let G = groups.get(key) || groups.get(key - 1) || groups.get(key + 1);
-    if (!G) { G = {a: Math.abs(a - Math.PI / 2) < 0.0044 ? Math.PI / 2 : a, L: []}; G.u = [Math.cos(G.a), Math.sin(G.a)]; G.n = [-G.u[1], G.u[0]]; groups.set(key, G); }   // the group's own direction (not its 0.5° bin's): a vertical wall stays vertical, so pieces of one face line up
-    const t0 = G.u[0] * s[0] + G.u[1] * s[1], t1 = G.u[0] * s[2] + G.u[1] * s[3];
+    let a = Math.atan2(dy, dx); if (a < 0) a += Math.PI; if (a >= Math.PI - 0.0044) a -= Math.PI; A.push({s, a, L}); });
+  /* the directions drawn: where the most line length lies, each taken from its own longest lines — a plotted slanted line is a fraction of a degree out, and half
+     a degree moves a face 35 ft long by an inch and more. Every line then goes to the direction nearest its own, within 0.75° */
+  const B = 0.00087, N = Math.ceil(Math.PI / B) + 8, H = new Float64Array(N + 8), at = a => Math.round(a / B) + 6; A.forEach(l => { l.b = at(l.a); H[l.b] += l.L; });   // (0.05° bins)
+  const W = new Float64Array(N + 8); for (let i = 2; i < N + 6; i++) W[i] = H[i - 2] + H[i - 1] + H[i] + H[i + 1] + H[i + 2];
+  const byBin = new Map(); A.forEach(l => { (byBin.get(l.b) || byBin.set(l.b, []).get(l.b)).push(l); });
+  const out = [], own = new Array(N + 8).fill(null);
+  [...byBin.keys()].sort((p, q) => W[q] - W[p] || p - q).forEach(b => { if (own[b]) return; let sw = 0, sa = 0; for (let i = b - 2; i <= b + 2; i++) (byBin.get(i) || []).forEach(l => { const w = l.L * l.L; sw += w; sa += w * l.a; });
+    let a = sa / sw; if (Math.abs(a - Math.PI / 2) < 0.0004) a = Math.PI / 2; else if (Math.abs(a) < 0.0004) a = 0;   // (a vertical wall stays vertical, so pieces of one face line up)
+    const G = {a, u: [Math.cos(a), Math.sin(a)], L: []}; if (a === Math.PI / 2) G.u = [Math.cos(a), 1]; G.n = [-G.u[1], G.u[0]]; out.push(G); for (let i = Math.max(0, b - 9); i <= b + 9 && i < own.length; i++) if (!own[i]) own[i] = G; });
+  A.forEach(l => { let G = null, d = 0.0131; out.forEach(q => { const e = Math.abs(q.a - l.a); if (e < d) { d = e; G = q; } }); if (!G) G = own[l.b]; const s = l.s, t0 = G.u[0] * s[0] + G.u[1] * s[1], t1 = G.u[0] * s[2] + G.u[1] * s[3];
     G.L.push({o: (G.n[0] * (s[0] + s[2]) + G.n[1] * (s[1] + s[3])) / 2, t0: Math.min(t0, t1), t1: Math.max(t0, t1)}); });
-  const out = [...groups.values()];
+  for (let i = out.length - 1; i >= 0; i--) if (!out[i].L.length) out.splice(i, 1);
   if (join) out.forEach(G => {   // one face of a wall broken where a cross wall meets it: one line again
     const L = G.L.sort((a, b) => a.o - b.o || a.t0 - b.t0), M = [];
     L.forEach(l => { const q = M.find(m => Math.abs(m.o - l.o) <= 0.02 * k && l.t0 - m.t1 <= join && m.t0 - l.t1 <= join);
@@ -19379,9 +19385,9 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
   if (!WL) return null;   // (walls.js still loading)
   /* the thicknesses drawn here, the main ones first, then the block sizes that are only a little of the plan (6" ducts and shafts on a floor of 4" and
      8" walls: under the 4 % that makes a main one) — these only where no main wall is: a face is used once */
-  const ths = wallThicknesses(rect).filter(w => w.len > 10), thick = []; let runs = [];
+  const ths = wallThicknesses(rect).filter(w => w.len > 10), thick = [], gaps = []; let runs = [];   // gaps: the openings the runs are carried through
   [4, 6, 8].forEach(b => { if (ths.length && !ths.some(w => Math.abs(w.t * 12 - b) <= 0.75)) ths.push({t: b / 12, len: 0, few: true}); });
-  ths.forEach(({t, few}) => { if (t < 0.25 || t > 1.6) return; (findWalls(t, rect, 6) || []).forEach(r => { if (few && dist(r.a, r.b) < 2 * k) return; if (t <= 0.85) runs.push({t, a: r.a, b: r.b}); else if (dist(r.a, r.b) >= 3 * k) thick.push({t, a: r.a, b: r.b}); }); });
+  ths.forEach(({t, few}) => { if (t < 0.25 || t > 1.6) return; const F = findWalls(t, rect, 6) || []; if (t <= 0.85) (F.gaps || []).forEach(q => gaps.push({t, a: q.a, b: q.b, win: !!q.win})); F.forEach(r => { if (few && dist(r.a, r.b) < 2 * k) return; if (t <= 0.85) runs.push({t, a: r.a, b: r.b}); else if (dist(r.a, r.b) >= 3 * k) thick.push({t, a: r.a, b: r.b}); }); });
   { const all = WL.oneFaceOnce(runs.concat(thick), k); runs = all.filter(r => r.t <= 0.85); thick.splice(0, thick.length, ...all.filter(r => r.t > 0.85 && dist(r.a, r.b) >= 3 * k)); }
   const dirOf = r => { const L = dist(r.a, r.b) || 1; return [(r.b[0] - r.a[0]) / L, (r.b[1] - r.a[1]) / L]; }, onLine = (p, r) => { const u = dirOf(r); return Math.abs((p[1] - r.a[1]) * u[0] - (p[0] - r.a[0]) * u[1]); };
   /* walls thicker than a block (12", 13.5"): not block work, and said so — but they close the rooms as much as any other wall does (without
@@ -19443,6 +19449,8 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
     O.walls.forEach(r => put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : "8i")); O.parapets.forEach(r => put(r, r.t < 0.5 ? "p4" : "p8"));
     bare.splice(0, bare.length, ...rail);
     done(out); const by = new Map(); bare.forEach(r => { const kk = Math.round(r.t * 24) / 2; by.set(kk, (by.get(kk) || 0) + dist(r.a, r.b) / k); }); out.left = [...by.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})); }
+  /* the openings on the walls kept: the middle of each on a run of its own thickness */
+  out.gaps = gaps.filter((q, i) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return out.some(r => r.t === q.t && !/^p/.test(r.type) && distSeg(m, r.a, r.b) <= 0.15 * k) && !gaps.some((z, j) => j < i && Math.abs(z.t - q.t) < 0.2 && distSeg(m, z.a, z.b) <= 0.3 * k); });
   return out;
   function between(r){   // a line along the wall between its two faces, half its length or more
     const L = dist(r.a, r.b), ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, h = r.t * k / 2 - 0.06 * k, on = new Uint8Array(20);
@@ -19518,7 +19526,7 @@ function blockMasonryAgent(o){
     if (!c) c = blockCond(b, H);
     Object.assign(c, {unit: "cft", t: b.t, h: H, agentWall: true, blockKey: b.key}); conds[b.key] = c; });
   const ids = Object.values(conds).map(c => c.id), inR = it => !rect || it.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]);
-  const sum = {}, lost = {}; let nKept = 0;
+  const sum = {}, lost = {}, ops = {tag: 0, door: 0, win: 0, noH: 0, ft: 0, near: {}}; let nKept = 0;   // ops: the openings deducted, and how each was placed
   mutate(() => {
     Object.values(conds).forEach(c => { if (!P.proj.conds.includes(c)) P.proj.conds.push(c); });
     const fam = {}; TY.forEach(b => { fam[b.key] = famIds(conds[b.key]); P.proj.conds.forEach(c => { if (c.blockKey === b.key) famIds(c).forEach(id => fam[b.key].add(id)); }); }); const mine = i => TY.some(b => fam[b.key].has(i.cond));   // (at any height)
@@ -19528,14 +19536,24 @@ function blockMasonryAgent(o){
     TY.forEach(b => chainRuns(pieces.filter(p => p.type === b.key), 0.05 * k).flatMap(p => th.length ? runClear(p, th, k, 0.33) : [p]).forEach((pts, n) => {
       P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, blockAuto: true, label: (b.key === "8e" ? "External wall " : b.key === "8i" ? "Internal wall " : b.key === "6" ? "6\" wall " : b.par ? "Parapet " : "Partition ") + (n + 1)});
       sum[b.key] = (sum[b.key] || 0) + polyLen(pts) / k; }));
-    // openings: each door / window / ventilator tag on its nearest wall run (within 6 ft), at the run, as wide as its size
-    const tags = o.tags || {};
-    Object.entries(tags).forEach(([mark, sz]) => { if (!(sz.w > 0 && sz.h > 0)) return; const sch = (P.proj.openings || []).find(x => x.mark.toUpperCase() === mark.toUpperCase());
-      (sz.at || []).forEach(p => { let best = null;
-        pieces.forEach(q => { if (/^p/.test(q.type)) return; const d = distSeg(p, q.a, q.b); if (d <= 6 * k && (!best || d < best.d)) best = {d, q}; });
-        if (!best) { lost[mark] = (lost[mark] || 0) + 1; return; } const q = best.q, L = dist(q.a, q.b), u = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L], t = Math.max(0, Math.min(L, (p[0] - q.a[0]) * u[0] + (p[1] - q.a[1]) * u[1])), hw = sz.w * k / 2;
-        const put = it => { if (!onTop(it, onO, k)) P.proj.items.push(it); };   // (an opening you gave its size is there already)
-        put({id: uid("I"), cond: conds[q.type].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [[q.a[0] + u[0] * (t - hw), q.a[1] + u[1] * (t - hw)], [q.a[0] + u[0] * (t + hw), q.a[1] + u[1] * (t + hw)]], nos: 1, ai: true, blockAuto: true, label: "d/d of " + mark, ow: sz.w, oh: sz.h, sch: sch ? sch.id : undefined}); }); });
+    /* openings: each one the walls are carried through is deducted in the run it sits in. A tag beside it (within 4 ft) gives its mark and size — the width
+       drawn when none is given; one with no tag comes off at the width drawn and the height typed for those (none typed: listed, with no height). A tag with no
+       opening drawn by it goes on the nearest run within 6 ft, as wide as its size, and is named in the report */
+    const put = (q, a, b, label, ow, oh, sch) => { const it = {id: uid("I"), cond: conds[q.type].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [a, b], nos: 1, ai: true, blockAuto: true, label, ow: r3(ow), oh: r3(Math.min(oh, H)), sch: sch ? sch.id : undefined};
+      if (!onTop(it, onO, k)) P.proj.items.push(it); };   // (an opening you gave its size is there already)
+    const along = (q, p, w) => { const L = dist(q.a, q.b), u = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L], t = Math.max(0, Math.min(L, (p[0] - q.a[0]) * u[0] + (p[1] - q.a[1]) * u[1])), hw = w * k / 2; return [[q.a[0] + u[0] * (t - hw), q.a[1] + u[1] * (t - hw)], [q.a[0] + u[0] * (t + hw), q.a[1] + u[1] * (t + hw)]]; };
+    const walls = pieces.filter(q => !/^p/.test(q.type)), GP = (pieces.gaps || []).map(g => { const mid = [(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2]; return {g, mid, w: dist(g.a, g.b) / k, q: bx && !inArea(bx, mid) ? null : walls.find(r => Math.abs(r.t - g.t) < 0.02 && distSeg(mid, r.a, r.b) <= 0.15 * k)}; }).filter(x => x.q);
+    const TG = Object.entries(o.tags || {}).flatMap(([mark, sz]) => (sz.at || []).map(p => ({mark, sz, p, sch: (P.proj.openings || []).find(x => x.mark.toUpperCase() === mark.toUpperCase())})));
+    TG.flatMap(t => GP.map(x => ({t, x, d: distSeg(t.p, x.g.a, x.g.b) / k}))).filter(c => c.d <= 4).map(c => Object.assign(c, {cost: c.d + (c.t.sz.w > 0 ? Math.abs(c.t.sz.w - c.x.w) : 0) + (/^(W|V|KW|BW)/i.test(c.t.mark) !== c.x.g.win ? 1 : 0)})).sort((a, b) => a.cost - b.cost)
+      .forEach(({t, x}) => { if (t.x || x.t) return; t.x = x; x.t = t; });
+    TG.forEach(t => { const {w, h} = t.sz; if (!(h > 0)) return;   // (a mark given no height is not deducted)
+      if (t.x) { const ow = w > 0 ? w : t.x.w; ops.tag++; ops.ft += ow; put(t.x.q, ...along(t.x.q, t.x.mid, ow), "d/d of " + t.mark, ow, h, t.sch); return; }
+      if (!(w > 0)) { lost[t.mark] = (lost[t.mark] || 0) + 1; return; }
+      let best = null; walls.forEach(q => { const d = distSeg(t.p, q.a, q.b); if (d <= 6 * k && (!best || d < best.d)) best = {d, q}; });
+      if (!best) { lost[t.mark] = (lost[t.mark] || 0) + 1; return; }
+      ops.near[t.mark] = (ops.near[t.mark] || 0) + 1; ops.ft += w; put(best.q, ...along(best.q, t.p, w), "d/d of " + t.mark, w, h, t.sch); });
+    GP.forEach(x => { if (x.t) return; const h = +(x.g.win ? o.wh : o.dh) || 0, z = x.g.win ? "win" : "door"; ops[z]++; if (h > 0) ops.ft += x.w; else ops.noH++;
+      put(x.q, ...along(x.q, x.mid, x.w), (h > 0 ? "d/d of " : "") + (x.g.win ? "window" : "door") + " (no tag)", x.w, h); });
     // beams over the walls: a row each, length × depth below the slab (from the beam plan — given, not found)
     TY.forEach(b => { const L = +((o.beam || {})[b.key]) || 0; if (!(L > 0) || !(o.beamD > o.slab)) return; const q = pieces.find(p => p.type === b.key); if (!q || kept.some(i => i.label === "Beam D/d" && fam[b.key].has(i.cond))) return;
       P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [q.a.slice(), [q.a[0] + (q.b[0] - q.a[0]) * 0.01, q.a[1] + (q.b[1] - q.a[1]) * 0.01]], nos: 1, ai: true, blockAuto: true, label: "Beam D/d", ow: r3(L), oh: r3((o.beamD - o.slab) / 12)}); });
@@ -19544,7 +19562,7 @@ function blockMasonryAgent(o){
   const parapets = TY.filter(b => b.par && sum[b.key] > 0).map(b => ({type: conds[b.key].name, t_in: Math.round(b.t * 12), run_ft: +sum[b.key].toFixed(1)}));
   const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null}; });
   const asB = new Map(); pieces.forEach(p => { const b = BLOCK_TYPES.find(x => x.key === p.type); if (Math.abs(p.t - b.t) <= 0.06) return; const kk = Math.round(p.t * 24) / 2 + "|" + b.key; asB.set(kk, (asB.get(kk) || 0) + dist(p.a, p.b) / k); });
-  return {height_ft: H, rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, other: pieces.other, left: pieces.left, open: pieces.open, lost, drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
+  return {height_ft: H, rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
 }
 function blockLeftSay(r){   // what the block agent saw and did not take, or took for something near it
   const L = [], w = x => `${x.t_in}" walls, ${uLenT(x.ft)}`;
@@ -19554,7 +19572,10 @@ function blockLeftSay(r){   // what the block agent saw and did not take, or too
   (r.parapets || []).forEach(x => L.push(`<b>${esc(x.type)}</b>: ${uLenT(x.run_ft)} run, open on both sides — by the running length only, not in the masonry: give it its height, or select a run and move it to its block if it goes up to the slab`));
   (r.left || []).forEach(x => L.push(`${pg}${uLenT(x.ft)} of double lines ${x.t_in}" apart, left out: in the open with lines between them (a railing, glass)`));
   (r.drawn || []).forEach(x => L.push(`${w(x)}, are drawn that thick but taken as ${esc(x.as)}: check`));
-  if (r.lost && Object.keys(r.lost).length) L.push("No wall within 6 ft, <b>not deducted</b>: " + Object.entries(r.lost).map(([m, n]) => esc(m) + " × " + n).join(", "));
+  const o = r.ops, marks = m => Object.entries(m).map(([k2, n]) => esc(k2) + " × " + n).join(", "), noTag = o ? o.door + o.win : 0;
+  if (o && o.tag + noTag) L.push(`Openings the walls run through: <b>${o.tag + noTag}</b> — ${o.tag} by the tag beside them` + (noTag ? `, <b>${noTag} with no tag</b> (${o.door} doorways, ${o.win} windows) at the width drawn` + (o.noH ? `: <b>${o.noH} have no height and are not deducted</b> — give it in Bill → Opening schedule` : `, ${[o.door ? "doorways " + uLenT(o.dh) : "", o.win ? "windows " + uLenT(o.wh) : ""].filter(Boolean).join(" and ")} high: check these heights`) : ""));
+  if (o && Object.keys(o.near).length) L.push("Tags with no opening drawn by them, put on the nearest wall: <b>check</b> " + marks(o.near));
+  if (r.lost && Object.keys(r.lost).length) L.push("No opening or wall found for these tags, <b>not deducted</b>: " + Object.entries(r.lost).map(([m, n]) => esc(m) + " × " + n).join(", "));
   return (L.length ? "<br>" + L.join("<br>") : "") + asideSay(curScale(), r.scope === "view" ? viewRect() : null);
 }
 async function blockMasonryDialog(){
@@ -19569,14 +19590,15 @@ async function blockMasonryDialog(){
     <div class="grid" style="margin-top:8px"><div class="fg"><label>Floor to floor (ft)</label><input type="text" id="bmF" value="12"></div><div class="fg"><label>Slab thickness (in)</label><input type="text" id="bmS" value="7.5"></div>
       <div class="fg"><label>Beam depth (in, with the slab)</label><input type="text" id="bmBD" value="21"></div><div class="fg"><label>Beams over 4" walls (ft)</label><input type="text" id="bmB4" value="0"></div>
       <div class="fg"><label>Beams over 8" internal (ft)</label><input type="text" id="bmB8i" value="0"></div><div class="fg"><label>Beams over 8" external (ft)</label><input type="text" id="bmB8e" value="0"></div>
-      <div class="fg w2"><label>Openings deducted (width × height, ft) — ${marks.length} marks on this page; blank width = not deducted</label>
+      <div class="fg w2"><label>Openings deducted (width × height, ft) — ${marks.length} marks on this page; blank width = as drawn, blank height = not deducted</label>
         <div style="max-height:220px;overflow:auto">${marks.map(m => { const [w, h, src] = size(m); return `<div class="row" style="gap:6px;align-items:center;margin:2px 0"><b style="width:56px">${esc(m)}</b><span class="small" style="width:58px">${plan[m].length} Nos</span><input type="text" data-bmw="${esc(m)}" value="${w}" style="width:70px"> × <input type="text" data-bmh="${esc(m)}" value="${h}" style="width:70px"><span class="small">${src ? "from " + src + " — check" : ""}</span></div>`; }).join("") || '<span class="small">No door / window tags found on this page.</span>'}</div></div>
+      <div class="fg"><label>Doorways with no tag: height (ft)</label><input type="text" id="bmDH" value="${+P.proj.finDH > 0 ? +P.proj.finDH : 7}"></div><div class="fg"><label>Windows with no tag: height (ft)</label><input type="text" id="bmWH" value="8.5"></div>
       <div class="fg w2"><label>Where</label>${whereSel("bmW", {view: true})}</div></div>
     <p class="small" style="margin-top:6px">${WHERE_SAY}</p>
-    <p class="small">Wall height = floor to floor − slab. Blocks = net cft × 0.9 ÷ block volume. A wardrobe pad or other additions: add them as their own rows.</p>`, "Take off",
+    <p class="small">Every opening the walls run through is deducted: by the tag beside it, or — with no tag — at the width drawn and the height above (blank: listed, not deducted). Wall height = floor to floor − slab. Blocks = net cft × 0.9 ÷ block volume. A wardrobe pad or other additions: add them as their own rows.</p>`, "Take off",
     () => { const F = parseFt($("bmF").value), Sl = +$("bmS").value, BD = +$("bmBD").value; if (!(F > 0) || !(Sl >= 0)) return "Give the floor height (ft) and slab (in)";
       const tags = {}; marks.forEach(m => { const w = parseFloat(document.querySelector(`[data-bmw="${m}"]`).value), h = parseFloat(document.querySelector(`[data-bmh="${m}"]`).value); tags[m] = {w, h, at: plan[m]}; });
-      return {floor: F, slab: Sl, beamD: BD || 0, beam: {"4": parseFt($("bmB4").value || "0") || 0, "8i": parseFt($("bmB8i").value || "0") || 0, "8e": parseFt($("bmB8e").value || "0") || 0}, tags, page: $("bmW").value !== "view", where: $("bmW").value}; });
+      return {floor: F, slab: Sl, beamD: BD || 0, beam: {"4": parseFt($("bmB4").value || "0") || 0, "8i": parseFt($("bmB8i").value || "0") || 0, "8e": parseFt($("bmB8e").value || "0") || 0}, tags, dh: parseFt($("bmDH").value || "0") || 0, wh: parseFt($("bmWH").value || "0") || 0, page: $("bmW").value !== "view", where: $("bmW").value}; });
   if (!v) return; const bx = await whereBox(v.where); if (bx === false) return;
   if (bx) Object.values(v.tags).forEach(t2 => { t2.at = (t2.at || []).filter(p => inArea(bx, p)); });
   busy("Finding block walls…"); await new Promise(r => setTimeout(r, 20));
