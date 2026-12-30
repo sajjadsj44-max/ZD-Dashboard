@@ -2365,15 +2365,17 @@ function doorSymbols(g, ids, k){   // -> Set of segment ids that are door swings
     return segsIn(g, C[0] - r, C[1] - r, C[0] + r, C[1] + r).some(i => !mine.has(i) && !(G[i][4] & 1) && (dist([G[i][0], G[i][1]], C) < r || dist([G[i][2], G[i][3]], C) < r));
   }
   // a door leaf runs from the hinge to one end of the swing, as long as the swing's radius (hinge to the other end)
-  if (arcs.length) ids.forEach(i => {
+  // (looked for among the lines beside each swing's ends, by the page's grid: a flat PDF has hundreds of thousands of lines and a thousand curves)
+  const mineAll = arcs.length ? new Uint8Array(G.length) : null; if (mineAll) ids.forEach(i => { mineAll[i] = 1; });
+  const beside = (X, r) => segsIn(g, X[0] - r, X[1] - r, X[0] + r, X[1] + r).filter(i => mineAll[i]);
+  arcs.forEach(([A, B]) => [[A, B], [B, A]].forEach(([T, J]) => beside(T, 0.35 * k).forEach(i => {
     if (skip.has(i)) return; const s = G[i], p = [s[0], s[1]], q = [s[2], s[3]], L = dist(p, q);
     if (L < 1.2 * k || L > 7 * k) return;
-    for (const [A, B] of arcs) for (const [tip, hinge] of [[p, q], [q, p]]) for (const [T, J] of [[A, B], [B, A]])
-      if (dist(tip, T) < 0.35 * k && Math.abs(dist(hinge, J) - L) < 0.2 * L) { skip.add(i); return; }
-  });
+    for (const [tip, hinge] of [[p, q], [q, p]]) if (dist(tip, T) < 0.35 * k && Math.abs(dist(hinge, J) - L) < 0.2 * L) { skip.add(i); return; }
+  })));
   // the door opening: from the swing's centre (hinge) to the end of the swing that lies on the wall face, i.e. the end
   // whose line has the wall continuing behind the hinge and beyond the jamb
-  const lines = [], swings = [], wallNear = (pt, u) => ids.some(i => { if (skip.has(i)) return false; const s = G[i], l = Math.hypot(s[2] - s[0], s[3] - s[1]); if (l < 0.3 * k) return false;
+  const lines = [], swings = [], wallNear = (pt, u) => beside(pt, 0.25 * k).some(i => { if (skip.has(i)) return false; const s = G[i], l = Math.hypot(s[2] - s[0], s[3] - s[1]); if (l < 0.3 * k) return false;
     return Math.abs(u[0] * (s[3] - s[1]) - u[1] * (s[2] - s[0])) / l < 0.12 && distSeg(pt, [s[0], s[1]], [s[2], s[3]]) < 0.25 * k; });
   arcs.forEach(([A, B, M]) => {
     const C = circumcentre(A, M, B); if (!C) return;
@@ -17411,6 +17413,7 @@ async function drawingFacts(fileId, pageNo){
    is never taken from a model. The REVIEW says how far to trust it: qsChecks and reviewStatus, with the objects to look at.
    Every command is {action, scope, target, inputs}; it runs only when its inputs are valid, and its result says what changed,
    what was measured and what needs review — an error (never "done") when nothing could be done. */
+let WL = null; const wallsReady = import("./walls.js" + CADV).then(m => (WL = m)).catch(() => null);   // the walls of a plan as pure functions (which side is outside, …), unit-tested
 let MEAS = null; const measReady = import("./measure.js" + CADV).then(m => (MEAS = m)).catch(() => null);   // the measurement engine (pure formulas, unit-tested)
 /* review status of a measurement, as a QS says it: Needs calibration (no scale where it is, or a scale not yet checked against a
    dimension), Needs review (made by an agent, copied or flagged and not yet checked, or a QA recheck), Verified (checked by a
@@ -18255,6 +18258,11 @@ function scanWallFilter(g, k){
 /* the parts of the open page drawn at another scale than the page's (an enlarged detail: a viewport of its own). The agents measure at the
    page's scale, so what is in them is left out — a 4½" wall in a detail at twice the scale read as a 9" one, twice as long — and said
    (asideSay). -> null (none), or a test of a line */
+function penWallFilter(g, k){   // no wall layer: the lines of the pen the walls are plotted with (walls.js wallPens), when one stands out
+  if (!WL || !g || g.vec || !(k > 0)) return null;
+  if (g.penK !== k || g.penN !== g.segs.length) { g.penK = k; g.penN = g.segs.length; g.penW = WL.wallPens(g.segs, k, STD_WALLS.filter(t => t <= 13.5)); }
+  return g.penW && (i => g.penW.has(g.segs[i][6]));
+}
 function detailTest(k){
   const L = ((P.proj && P.proj.viewports) || {})[S.key]; if (!(k > 0) || !L || !L.length || !L.some(v => vpOther(v, k))) return null;
   return q => { const v = viewportAt(S.fileId, S.pageNo, [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2]); return !!v && vpOther(v, k); };
@@ -18270,7 +18278,7 @@ function asideSay(k, rect){   // what an agent could not look at on this page
 const LIM = {lines: 600000};   // the lines read of one page
 function wallLineIds(rect, k){   // the drawing's lines in rect less door swings and leaves (a leaf open against a wall is not a thin wall)
   const g = S.geo[S.key]; if (!g || !g.segs.length) return null;
-  const wf = segRoleFilter(g, new Set(["wall"])) || scanWallFilter(g, k);   // the PDF's wall layers, when it has them: no furniture, fixtures or hatch (a poché scan: its filled walls)
+  const wf = segRoleFilter(g, new Set(["wall"])) || scanWallFilter(g, k) || penWallFilter(g, k);   // the PDF's wall layers, when it has them: no furniture, fixtures or hatch (a poché scan: its filled walls; no layers: the walls' own pen)
   const off = rect ? null : layerOffIx(g);   // (the whole page: still not the layers switched off — segsIn leaves them out of a box)
   const DT = detailTest(k), ids = (rect ? segsIn(g, rect[0], rect[1], rect[2], rect[3]) : g.segs.map((_, i) => i)).filter(i => (!wf || wf(i)) && (!off || !off.has(g.segs[i][7])) && (!DT || !DT(g.segs[i]))), door = doorSymbols(g, ids, k);
   const out = ids.filter(i => !door.has(i)); out.doorLines = door.lines || []; return out;   // (the doorways too: the walls agent gives a doorway between a thin and a thick wall to the thin one)
@@ -18283,13 +18291,23 @@ function pairInWall(g, k, F1, F2, t0, t1){
   if (!F1 || !F2 || !g || !g.L) return false;
   if (!g._Lo) { g._Lo = g.L.slice().sort((a, b) => a.o - b.o); g._os = g._Lo.map(l => l.o); }
   const lo = Math.min(F1.o, F2.o), hi = Math.max(F1.o, F2.o), d = hi - lo, len = t1 - t0, e = 0.02 * k, run = 0.4 * k, os = g._os, L = g._Lo;
+  if (d + 0.1 * k > STD_MAX * k) return false;   // (no wall thicker than this pair to be inside of)
   let a = 0, b = os.length; const from = lo - 2 * k; while (a < b) { const m = (a + b) >> 1; if (os[m] < from) a = m + 1; else b = m; }
-  const cover = l => Math.min(t1, l.t1) - Math.max(t0, l.t0) >= 0.8 * len, lows = [], highs = [];
-  for (let i = a; i < os.length && os[i] <= hi + 2 * k; i++) { const l = L[i]; if (!cover(l)) continue; if (l.o <= lo + e) lows.push(l); if (l.o >= hi - e) highs.push(l); }
+  const c8 = 0.8 * len, end = hi + 2 * k, lows = [], highs = [];
+  for (let i = a; i < os.length && os[i] <= end; i++) { const l = L[i]; if ((l.t1 < t1 ? l.t1 : t1) - (l.t0 > t0 ? l.t0 : t0) < c8) continue; if (l.o <= lo + e) lows.push(l); if (l.o >= hi - e) highs.push(l); }
   for (const A of lows) for (const B of highs) { const w = B.o - A.o; if (w <= d + 0.1 * k || w > 2 * k || !stdWall(w / k)) continue;
     const inner = [F1, F2].filter(X => X !== A && X !== B && Math.abs(X.o - A.o) > e && Math.abs(X.o - B.o) > e);
     if (inner.length && inner.every(X => X.t0 >= Math.max(A.t0, B.t0) + run && X.t1 <= Math.min(A.t1, B.t1) - run)) return true; }
   return false;
+}
+/* the wall thicknesses drawn (ft), for findWalls: the same for every thickness looked for on a page, so worked out once for the same lines */
+const pageTh = new WeakMap();
+function pageThicknesses(gg, G, k, ids){
+  let h = ids.length; for (let i = 0; i < ids.length; i++) h = (h * 31 + ids[i]) | 0;
+  const key = k + "|" + ids.length + "|" + h, was = pageTh.get(gg); if (was && was.key === key) return was.TH;
+  const TH = [], H = new Map(); G.forEach(g => facePairs(g, 0.3 * k, 2 * k, 1.5 * k, (d, o, t0, t1, F1, F2) => { if (pairInWall(g, k, F1, F2, t0, t1)) return; const b = Math.round(d / k * 48); H.set(b, (H.get(b) || 0) + (t1 - t0) / k); }));
+  const tot = [...H.values()].reduce((a, v) => a + v, 0); [...H.entries()].sort((a, b) => b[1] - a[1]).forEach(([b, len]) => { if (len >= 0.04 * tot && len >= 6 && !TH.some(t => Math.abs(t * 48 - b) <= 1)) TH.push(b / 48); });
+  pageTh.set(gg, {key, TH}); return TH;
 }
 function wallThicknesses(rect){   // the wall thicknesses drawn here, most wall length first: [{t ft, len ft}]
   const k = curScale(), ids = k && wallLineIds(rect, k), G = ids && faceLines(null, k, ids); if (!k || !G) return [];
@@ -18378,8 +18396,8 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
      by length, as wallThicknesses): a pair whose face is, on its other side, the face of a much longer pair of one of those
      thicknesses is not a wall — a WC, basin or shelf drawn a wall's thickness off a wall's face, whose own top line and the
      wall's face make a short band */
-  const TH = []; { const H = new Map(); G.forEach(g => facePairs(g, 0.3 * k, 2 * k, 1.5 * k, (d, o, t0, t1, F1, F2) => { if (pairInWall(g, k, F1, F2, t0, t1)) return; const b = Math.round(d / k * 48); H.set(b, (H.get(b) || 0) + (t1 - t0) / k); }));
-    const tot = [...H.values()].reduce((a, v) => a + v, 0); [...H.entries()].sort((a, b) => b[1] - a[1]).forEach(([b, len]) => { if (len >= 0.04 * tot && len >= 6 && !TH.some(t => Math.abs(t * 48 - b) <= 1)) TH.push(b / 48); }); }
+  const TH = pageThicknesses(gg, G, k, ids);
+  const onWallL = !!segRoleFilter(gg, new Set(["wall"]));
   const claimed = (g, F, sg, t0, t1) => { const len = t1 - t0; let hit = false;   // sg: the side of F away from the pair (−1 below it, +1 above)
     near(g, F.o - 2.05 * k, F.o + 2.05 * k, l => { const d = (l.o - F.o) * sg; if (d < 0.25 * k || !TH.some(t => Math.abs(d - t * k) <= Math.max(0.04, 0.08 * t) * k)) return;
       const ov = Math.min(F.t1, l.t1) - Math.max(F.t0, l.t0), cov = Math.min(t1, l.t1) - Math.max(t0, l.t0);
@@ -18388,7 +18406,7 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
   G.forEach(g => {
     const C = [];   // centre lines of this direction
     facePairs(g, T * k - tol, T * k + tol, 0.2 * k, (d, o, t0, t1, F1, F2) => {
-      if (F1 && (claimed(g, F1, -1, t0, t1) || claimed(g, F2, 1, t0, t1))) return;
+      if (F1 && !onWallL && (claimed(g, F1, -1, t0, t1) || claimed(g, F2, 1, t0, t1))) return;   // (a drawing with wall layers has no furniture among these lines: a 4" wall built against a concrete one stays)
       if (pairInWall(g, k, F1, F2, t0, t1)) return;   // a window's glass (or frame) line inside a thicker wall and one of its faces: not a thinner wall
       // a third line of this direction between the two faces over half their length: not a wall's two faces (a window's
       // glass beside a bed, a cupboard against a wall) — a wall's hollow is empty but for its windows
@@ -18409,7 +18427,7 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
       // the wall behind a wardrobe — the hangers stop at the wardrobe's ends, the wall does not
       let comb = 0, c0 = Infinity, c1 = -Infinity; const len = t1 - t0;
       near(g, o - 1.5 * k, o + 1.5 * k, l => { const off = Math.abs(l.o - o); if (off <= d / 2 + 0.15 * k) return; if (Math.min(t1, l.t1) - Math.max(t0, l.t0) >= 0.6 * len) { comb++; c0 = Math.min(c0, l.t0); c1 = Math.max(c1, l.t1); } });
-      if (comb >= 3 && !(F1 && [F1, F2].every(F => F.t0 < c0 - 0.75 * k || F.t1 > c1 + 0.75 * k))) return;   // (both faces: a wardrobe's back beside a wall's face stops with the wardrobe)
+      if (comb >= (onWallL ? 6 : 3) && !(F1 && [F1, F2].every(F => F.t0 < c0 - 0.75 * k || F.t1 > c1 + 0.75 * k))) return;   // (both faces: a wardrobe's back beside a wall's face stops with the wardrobe)
       C.push({o, t0, t1}); });
     winRuns(g, C);
     C.sort((a, b) => a.o - b.o);
@@ -19343,18 +19361,28 @@ async function agentSlabsCmd(t){ const r = slabsAgent({page: !/\b(view|screen|he
      4" walls → Block masonry 4"x8"x12" · 8" walls with outside, a balcony, a courtyard or an open-to-sky / look-below void
      on one side → Block masonry 8"x8"x16" (external) · other 8" walls → Block masonry 8"x8"x12" (internal);
    runs carry on through door and window openings (each deducted as its own row: Nos × width × wall thickness × height) and stop
-   at columns and RCC walls (concrete hatch in the wall's band); balcony parapets (outside on both sides) are left out.
+   at columns and RCC walls (concrete hatch in the wall's band). One wall may face a balcony and then a room: it is cut where that
+   changes. In the open on both sides: with lines between its faces it is a railing, left out; a balcony's side wall is block work;
+   a closed or long one is a parapet, in an item of its own by the running foot.
    Wall height = floor to floor less the slab. Beams over the walls are deducted as rows of their own (length × the beam's depth
    below the slab). Blocks = net cft × 0.9 ÷ block volume (0.33 × 0.67 × 1, 0.67 × 0.67 × 1, 0.67 × 0.67 × 1.33 ft). */
 const BLOCK_TYPES = [{key: "4", name: 'Block masonry 4"x8"x12"', t: 0.33, vol: 0.33 * 0.67 * 1}, {key: "8i", name: 'Block masonry 8"x8"x12"', t: 0.67, vol: 0.67 * 0.67 * 1},
   {key: "8e", name: 'Block masonry 8"x8"x16"', t: 0.67, vol: 0.67 * 0.67 * 1.33},
-  {key: "6", name: 'Masonry 6" thick', t: 0.5, vol: 0, own: true}];   // (a 6" wall is neither block: its cft on its own, no number of blocks until its block is known; made only where one is drawn)
+  {key: "6", name: 'Masonry 6" thick', t: 0.5, vol: 0, own: true},   // (a 6" wall is neither block: its cft on its own, no number of blocks until its block is known; made only where one is drawn)
+  {key: "p4", name: 'Parapet / screen wall 4"', t: 0.33, vol: 0, own: true, par: true}, {key: "p8", name: 'Parapet / screen wall 8"', t: 0.67, vol: 0, own: true, par: true}];   // (open on both sides: its running length only, until its own height is given)
 const BLOCK_OUT_RX = /\b(BALCONY|OPEN\s+TO\s+SKY|LOOK\s+BELOW|VOID|COURT\s*YARD|TERRACE|SET\s*BACK|LAWN|SKY\s*LIGHT|DOUBLE\s+HEIGHT)\b/i;
-const BLOCK_ROOM_RX = /\b(BED\s*ROOM|LOUNGE|KITCHEN|BATH|DINING|STORE|LOBBY|HALL|ROOM|DRESS|LAUNDRY|PASSAGE|CORRIDOR|STAIR|LIFT|OFFICE|SHOP)\b/i;
+const BLOCK_VOID_RX = /\b(VOID|LOOK(ING)?\s+BELOW|DOUBLE\s+HEIGHT)\b/i;   // outside only when the space holds no room's name (an atrium over a lobby is inside)
+const BLOCK_ROOM_RX = /\b(BED\s*ROOM|LOUNGE|KITCHEN|BATH|DINING|STORE|LOBBY|HALL|ROOM|DRESS|LAUNDRY|PASSAGE|CORRIDOR|STAIR|LIFT|OFFICE|SHOP|ATRIUM|FOYER|CLOSET|TOILET|STUDY)\b/i;
+const midOfLine = l => { const c = Math.cos(l.r || 0), n = Math.sin(l.r || 0); return [l.x + c * l.w / 2 + n * l.h / 2, l.y + n * l.w / 2 - c * l.h / 2]; };   // the middle of a written line, turned with it
 function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this page (or in rect), centre-line pieces
   const k = curScale(), g = S.geo[S.key]; if (!k || !g || !g.segs.length) return null;
-  const ths = wallThicknesses(rect).filter(w => w.len > 10), runs = [], thick = [];
-  ths.forEach(({t}) => { if (t < 0.25 || t > 1.6) return; (findWalls(t, rect, 6) || []).forEach(r => { if (t <= 0.85) runs.push({t, a: r.a, b: r.b}); else if (dist(r.a, r.b) >= 3 * k) thick.push({t, a: r.a, b: r.b}); }); });
+  if (!WL) return null;   // (walls.js still loading)
+  /* the thicknesses drawn here, the main ones first, then the block sizes that are only a little of the plan (6" ducts and shafts on a floor of 4" and
+     8" walls: under the 4 % that makes a main one) — these only where no main wall is: a face is used once */
+  const ths = wallThicknesses(rect).filter(w => w.len > 10), thick = []; let runs = [];
+  [4, 6, 8].forEach(b => { if (ths.length && !ths.some(w => Math.abs(w.t * 12 - b) <= 0.75)) ths.push({t: b / 12, len: 0, few: true}); });
+  ths.forEach(({t, few}) => { if (t < 0.25 || t > 1.6) return; (findWalls(t, rect, 6) || []).forEach(r => { if (few && dist(r.a, r.b) < 2 * k) return; if (t <= 0.85) runs.push({t, a: r.a, b: r.b}); else if (dist(r.a, r.b) >= 3 * k) thick.push({t, a: r.a, b: r.b}); }); });
+  { const all = WL.oneFaceOnce(runs.concat(thick), k); runs = all.filter(r => r.t <= 0.85); thick.splice(0, thick.length, ...all.filter(r => r.t > 0.85 && dist(r.a, r.b) >= 3 * k)); }
   const dirOf = r => { const L = dist(r.a, r.b) || 1; return [(r.b[0] - r.a[0]) / L, (r.b[1] - r.a[1]) / L]; }, onLine = (p, r) => { const u = dirOf(r); return Math.abs((p[1] - r.a[1]) * u[0] - (p[0] - r.a[0]) * u[1]); };
   /* walls thicker than a block (12", 13.5"): not block work, and said so — but they close the rooms as much as any other wall does (without
      them every room inside was taken for the open, and its walls left out). Two lines beside a thinner wall (a plinth, a cladding line) are that wall */
@@ -19371,53 +19399,60 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
   const vb = S.base || {width: 0, height: 0}, px = 0.25 * k;
   let X0 = 0, Y0 = 0, X1 = vb.width, Y1 = vb.height; if (rect) { X0 = rect[0]; Y0 = rect[1]; X1 = rect[2]; Y1 = rect[3]; }
   const W = Math.max(8, Math.ceil((X1 - X0) / px)), H = Math.max(8, Math.ceil((Y1 - Y0) / px));
-  // the walls as barriers (each run lengthened 1.5 ft at both ends: corners and columns close), the open spaces between them as regions
-  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const c = cv.getContext("2d", {willReadFrequently: true});
-  c.setTransform(1 / px, 0, 0, 1 / px, -X0 / px, -Y0 / px); c.lineCap = "square"; c.strokeStyle = "#000";
-  walls.concat(shut).forEach(r => { const L = dist(r.a, r.b) || 1, ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, e = 1.5 * k;
-    c.lineWidth = r.t * k + 0.3 * k; c.beginPath(); c.moveTo(r.a[0] - ux * e, r.a[1] - uy * e); c.lineTo(r.b[0] + ux * e, r.b[1] + uy * e); c.stroke(); });
-  const im = c.getImageData(0, 0, W, H).data, N = W * H, bar = new Uint8Array(N); for (let i = 0; i < N; i++) bar[i] = im[i * 4 + 3] > 40 ? 1 : 0;
-  const reg = new Int32Array(N).fill(-1), info = [], st = new Int32Array(N);
-  for (let i0 = 0; i0 < N; i0++) { if (bar[i0] || reg[i0] >= 0) continue; const id = info.length, o = {n: 0, edge: false, x0: W, y0: H, x1: 0, y1: 0, rooms: 0}; info.push(o); let top = 0; st[top++] = i0; reg[i0] = id;
-    while (top) { const i = st[--top], x = i % W, y = (i - x) / W; o.n++; if (x < o.x0) o.x0 = x; if (x > o.x1) o.x1 = x; if (y < o.y0) o.y0 = y; if (y > o.y1) o.y1 = y; if (x === 0 || y === 0 || x === W - 1 || y === H - 1) o.edge = true;
-      for (const j of [i - 1, i + 1, i - W, i + W]) if (j >= 0 && j < N && !bar[j] && reg[j] < 0 && Math.abs(j % W - x) <= 1) { reg[j] = id; st[top++] = j; } } }
-  const at = (x, y) => { const u = Math.floor((x - X0) / px), v = Math.floor((y - Y0) / px); return u < 0 || v < 0 || u >= W || v >= H ? -2 : bar[v * W + u] ? -1 : reg[v * W + u]; };
-  const lines = textLines(S.texts[S.key] || []), outL = lines.filter(l => !l.tag && BLOCK_OUT_RX.test(l.s));
-  outL.forEach(l => { const r = at(l.x + l.w / 2, l.y - l.h / 2); if (r >= 0) info[r].out = true; });
-  lines.forEach(l => { if (!l.tag && BLOCK_ROOM_RX.test(l.s)) { const r = at(l.x + l.w / 2, l.y - l.h / 2); if (r >= 0) info[r].rooms++; } });
-  g.segs.forEach(q => { const L = Math.hypot(q[2] - q[0], q[3] - q[1]); if (L < 15 * k) return; const an = Math.abs(Math.atan2(q[3] - q[1], q[2] - q[0])) % (Math.PI / 2); if (an < 0.3 || an > 1.27) return;   // a slab opening's cross
-    const r = at((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); if (r >= 0) info[r].diag = (info[r].diag || 0) + 1; });
-  let bx0 = W, by0 = H, bx1 = 0, by1 = 0; info.forEach(o => { if (o.edge) return; bx0 = Math.min(bx0, o.x0); by0 = Math.min(by0, o.y0); bx1 = Math.max(bx1, o.x1); by1 = Math.max(by1, o.y1); });
-  info.forEach(o => { const bw = o.x1 - o.x0 + 1, bh = o.y1 - o.y0 + 1, strip = !o.rooms && (bw >= 0.35 * (bx1 - bx0) || bh >= 0.35 * (by1 - by0)) && (o.n < 0.3 * bw * bh || Math.max(bw, bh) >= 6 * Math.min(bw, bh));
-    o.outside = o.edge || !!o.out || (o.diag || 0) >= 2 || strip; });
-  const blocked = (P, Q) => { const L2 = dist(P, Q), n2 = Math.max(2, Math.ceil(L2 / (0.25 * k))); let hit = 0;
-    for (let j = 2; j < n2 - 1; j++) { if (at(P[0] + (Q[0] - P[0]) * j / n2, P[1] + (Q[1] - P[1]) * j / n2) === -1) { if (++hit > 2) return true; } else hit = 0; } return false; };
+  /* which side is outside (walls.js spaces): the walls as barriers; "outside" grows in from the sheet's edge and the balconies' names, "inside" from the
+     rooms' names, the widest passages first — a corridor open to the sheet's edge through a slit beside the stairs stays inside */
+  const bar = WL.barriers(walls.concat(shut), k, {W, H, px, X0, Y0}), cellOf = l => { const [x, y] = midOfLine(l); return {x: (x - X0) / px, y: (y - Y0) / px}; };
+  const lines = textLines(S.texts[S.key] || []).filter(l => !l.tag), weak = l => BLOCK_VOID_RX.test(l.s), room = l => BLOCK_ROOM_RX.test(l.s), out0 = l => BLOCK_OUT_RX.test(l.s) && !weak(l);
+  const st = WL.spaces(bar, W, H, lines.map(l => out0(l) ? Object.assign(cellOf(l), {out: true}) : room(l) ? cellOf(l) : weak(l) ? Object.assign(cellOf(l), {out: true, weak: true}) : null).filter(Boolean)
+    .concat(WL.stairs(g.segs, k).map(p => ({x: (p[0] - X0) / px, y: (p[1] - Y0) / px}))));   // (a stair has no name on many plans: its treads say it is inside)
+  const at = (x, y) => { const u = Math.floor((x - X0) / px), v = Math.floor((y - Y0) / px); return u < 0 || v < 0 || u >= W || v >= H ? 2 : st[v * W + u]; };   // 0 a wall, 1 inside, 2 outside, 3 a closed space with no name
+  const LN = WL.lone(st, W, H), idAt = (x, y) => { const u = Math.floor((x - X0) / px), v = Math.floor((y - Y0) / px); return u < 0 || v < 0 || u >= W || v >= H ? -1 : LN.id[v * W + u]; };
+  /* a closed space with no name: outside with a slab opening's cross in it, or a long strip along the plan (between the building and its boundary wall) */
+  g.segs.forEach(q => { const L = Math.hypot(q[2] - q[0], q[3] - q[1]); if (L < 15 * k) return; const an = Math.abs(Math.atan2(q[3] - q[1], q[2] - q[0])) % (Math.PI / 2); if (an < 0.3 || an > 1.27) return;
+    const r = idAt((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); if (r >= 0) LN.info[r].diag = (LN.info[r].diag || 0) + 1; });
+  let bx0 = W, by0 = H, bx1 = 0, by1 = 0; for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) if (st[i] === 1 || st[i] === 3) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
+  LN.info.forEach(o => { const bw = o.x1 - o.x0 + 1, bh = o.y1 - o.y0 + 1; o.outside = (o.diag || 0) >= 2 || ((bw >= 0.35 * (bx1 - bx0) || bh >= 0.35 * (by1 - by0)) && (o.n < 0.3 * bw * bh || Math.max(bw, bh) >= 6 * Math.min(bw, bh))); });
   const out = [], bare = [];
   runs.forEach(r => {
     const L = dist(r.a, r.b), ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, nx = -uy, ny = ux;
     // each side, sampled every 2 ft: walking out from the face, the first open space decides — and a narrow strip (a balcony)
     // behind a thin barrier (its parapet), with outside beyond it within 6 ft, is outside too
-    const side = (P, sg) => { let state = 0, b0 = 0;
-      for (let d = r.t / 2 + 0.3; d <= 7.5; d += 0.25) { const q = at(P[0] + sg * nx * d * k, P[1] + sg * ny * d * k); if (q === -2) return 1;
-        if (q >= 0 && info[q].n >= 100) { if (info[q].outside) return 1; if (state === 0) state = 1; if (state === 2) return 0; }
-        else if (state === 1 && q === -1) { if (d > 6) return 0; state = 2; b0 = d; }
-        if (state === 2 && q === -1 && d - b0 > 1.2) return 0; }
-      return 0; };
-    const lab = sg => outL.some(l => { const cc = [l.x + l.w / 2, l.y - l.h / 2], dx = cc[0] - r.a[0], dy = cc[1] - r.a[1], t = dx * ux + dy * uy, o = (dx * nx + dy * ny) * sg;
-      if (t < -k || t > L + k || o < r.t * k / 2 || o > 8 * k) return false; const tt = Math.min(Math.max(t, 0), L); return !blocked([r.a[0] + ux * tt + sg * nx * (r.t / 2 + 0.3) * k, r.a[1] + uy * tt + sg * ny * (r.t / 2 + 0.3) * k], cc); });
-    let o1 = 0, o2 = 0, n = 0, h = Math.min(0.5 * k, L / 2);
-    for (let t = h; t <= L - h + 1e-6 && n < 300; t += 2 * k) { n++; const P = [r.a[0] + ux * t, r.a[1] + uy * t]; o1 += side(P, 1); o2 += side(P, -1); }
-    if (lab(1)) o1 = n; if (lab(-1)) o2 = n;
-    const ext = Math.max(o1, o2) / Math.max(1, n), both = Math.min(o1, o2) / Math.max(1, n);
-    if (both >= 0.5) { bare.push(r); return; }   // outside on both sides: a parapet or a screen wall, not block work
-    put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : ext >= 0.25 ? "8e" : "8i");
+    const side = (P, sg) => { let state = 0, b0 = 0, open = false;   // 1 outside, 0 inside, -1 nothing open there (another wall)
+      for (let d = r.t / 2 + 0.3; d <= 7.5; d += 0.25) { const x = P[0] + sg * nx * d * k, y = P[1] + sg * ny * d * k, q = at(x, y);
+        if (q === 2) return 1; if (q === 1) return 0; if (q) open = true;
+        if (q === 3 && LN.info[idAt(x, y)].n >= 100) { if (LN.info[idAt(x, y)].outside) return 1; if (state === 0) state = 1; if (state === 2) return 0; }
+        else if (state === 1 && q === 0) { if (d > 6) return 0; state = 2; b0 = d; }
+        if (state === 2 && q === 0 && d - b0 > 1.2) return 0; }
+      return open ? 0 : -1; };
+    /* foot by foot: one wall is external along the balcony and internal beyond it, so the run is cut where that changes */
+    const n = Math.max(1, Math.round(L / k)), S1 = [], S2 = []; for (let i = 0; i < n; i++) { const t = (i + 0.5) * L / n, P = [r.a[0] + ux * t, r.a[1] + uy * t]; S1.push(side(P, 1)); S2.push(side(P, -1)); }
+    const cls = S1.map((a, i) => a < 0 || S2[i] < 0 ? null : a && S2[i] ? 2 : a || S2[i] ? 1 : 0); if (cls.filter(c => c === null).length > n / 2) cls.forEach((c, i) => { if (c === null) cls[i] = Math.max(S1[i], S2[i], 0); });
+    WL.stretches(cls, 3).forEach((q, _, Q) => { const w = {t: r.t, of: r, cont: Q.some(z => z.c !== 2), a: [r.a[0] + ux * L * q.from / n, r.a[1] + uy * L * q.from / n], b: [r.a[0] + ux * L * q.to / n, r.a[1] + uy * L * q.to / n]};
+      if (q.c === 2) bare.push(w);   // outside on both sides: a parapet or a screen wall, not block work
+      else put(w, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : q.c ? "8e" : "8i"); });
   });
   /* walls with the open on both sides are left out as parapets, and listed — unless they are most of the plan: then the plan does not close
      (a side left open, a part of a sheet), nothing can be said of inside and outside, and they are taken as external walls to check */
   const sumL = L => L.reduce((a, r) => a + dist(r.a, r.b), 0) / k, all = sumL(runs), bl = sumL(bare);
   if (bl > 0.4 * all) { bare.forEach(r => put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : "8e")); done(out); out.open = +bl.toFixed(2); }
-  else { done(out); const by = new Map(); bare.forEach(r => { const kk = Math.round(r.t * 24) / 2; by.set(kk, (by.get(kk) || 0) + dist(r.a, r.b) / k); }); out.left = [...by.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})); }
+  else {
+    /* …with lines between its faces it is a railing or glass. An empty band is a wall: a balcony's side wall (from the building to where the railing
+       starts) is block work as the rest, a loop closed all round is a parapet, in an item of its own */
+    const solid = [], rail = []; bare.forEach(r => (between(r) ? rail : solid).push(r));
+    const O = WL.openWalls(solid, walls.filter(w => !bare.some(q => q.of === w)), k, byColumn);
+    O.walls.forEach(r => put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : "8i")); O.parapets.forEach(r => put(r, r.t < 0.5 ? "p4" : "p8"));
+    bare.splice(0, bare.length, ...rail);
+    done(out); const by = new Map(); bare.forEach(r => { const kk = Math.round(r.t * 24) / 2; by.set(kk, (by.get(kk) || 0) + dist(r.a, r.b) / k); }); out.left = [...by.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})); }
   return out;
+  function between(r){   // a line along the wall between its two faces, half its length or more
+    const L = dist(r.a, r.b), ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, h = r.t * k / 2 - 0.06 * k, on = new Uint8Array(20);
+    segsIn(g, Math.min(r.a[0], r.b[0]) - k, Math.min(r.a[1], r.b[1]) - k, Math.max(r.a[0], r.b[0]) + k, Math.max(r.a[1], r.b[1]) + k).forEach(i => { const q = g.segs[i], dx = q[2] - q[0], dy = q[3] - q[1], l = Math.hypot(dx, dy);
+      if (l < 0.5 * k || Math.abs(dx * uy - dy * ux) > 0.03 * l || Math.abs((q[1] - r.a[1]) * ux - (q[0] - r.a[0]) * uy) > h) return;
+      const s0 = (q[0] - r.a[0]) * ux + (q[1] - r.a[1]) * uy, s1 = (q[2] - r.a[0]) * ux + (q[3] - r.a[1]) * uy, lo = Math.min(s0, s1) / L, hi = Math.max(s0, s1) / L; for (let j = 0; j < 20; j++) if ((j + 0.5) / 20 > lo && (j + 0.5) / 20 < hi) on[j] = 1; });
+    return on.reduce((a, b) => a + b, 0) >= 10;
+  }
+  function byColumn(p){   // a wall's end at a column: concrete hatch (specks under 0.12 ft) within a foot of it
+    let n = 0; segsIn(g, p[0] - k, p[1] - k, p[0] + k, p[1] + k).forEach(i => { const q = g.segs[i], l = Math.hypot(q[2] - q[0], q[3] - q[1]) / k; if (l > 0 && l < 0.12 && Math.hypot(q[0] - p[0], q[1] - p[1]) <= k) n++; }); return n >= 8; }   // (a railing post is a few)
   function put(r, type){
     const L = dist(r.a, r.b), ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, nx = -uy, ny = ux;
     // concrete hatch (specks under 0.12 ft) in the wall's band, in 0.5 ft slots: a column or an RCC wall — the run is cut there
@@ -19441,11 +19476,13 @@ function blockFixHtml(it){
 }
 function blockCond(b, H){   // a new condition for block b at wall height H (its name with the height when the plain name is taken)
   const nm = P.proj.conds.some(x => x.type === "linear" && x.name === b.name) ? b.name + " — " + f3(H).replace(/\.?0+$/, "") + " ft high" : b.name;
+  if (b.par) return {id: uid("C"), name: b.name, type: "linear", unit: "ft", color: COLORS[(P.proj.conds.length + 3) % COLORS.length], faces: 1, dedMin: 0, t: b.t, h: 0, agentWall: true, blockKey: b.key, mat: {kind: "none"}};
   return Object.assign({id: uid("C"), name: nm, type: "linear", unit: "cft", color: COLORS[(P.proj.conds.length + 3) % COLORS.length], faces: 1, dedMin: 0, t: b.t, h: H, agentWall: true, blockKey: b.key}, b.own ? {mat: {kind: "none"}} : {});
 }
 function blockFix(id, to){
   const it = P.proj.items.find(i => i.id === id), b = BLOCK_TYPES.find(x => x.key === to); if (!it || !b) return;
-  const h0 = (cond(it.cond) || {}).h, tc = P.proj.conds.find(x => x.type === "linear" && x.blockKey === to && Math.abs((+x.h || 0) - (+h0 || 0)) < 0.005) || blockCond(b, +h0 || 0);   // (the same block at this wall's height; none yet: made)
+  const c0 = cond(it.cond) || {}, wallH = P.proj.conds.find(x => x.blockKey && !/^p/.test(x.blockKey) && +x.h > 0 && P.proj.items.some(i => i.cond === x.id && i.file === it.file && i.page === it.page)) || P.proj.conds.find(x => x.blockKey && !/^p/.test(x.blockKey) && +x.h > 0);
+  const h0 = /^p/.test(c0.blockKey || "") ? (wallH || {}).h : c0.h, tc = P.proj.conds.find(x => x.type === "linear" && x.blockKey === to && Math.abs((+x.h || 0) - (+h0 || 0)) < 0.005) || blockCond(b, +h0 || 0);   // (the same block at this wall's height; none yet: made)
   const k = itemScale(it) || curScale() || 1, on = (p, q) => q.pts.some((a, i) => i && distSeg(p, q.pts[i - 1], a) <= 0.6 * k);
   let n = 0;
   mutate(() => {
@@ -19464,6 +19501,7 @@ function blockMasonryAgent(o){
   const k = curScale(); if (!k) return {error: "Set the page scale first (K)."};
   if (scaleDoubt()) return {error: "The page scale is doubtful — the drawing measures " + scaleDoubt().label + ", not the note. Settle it first (scale chip)."};
   if (!S.geo[S.key] || !S.geo[S.key].segs.length) return {error: "This page has no vector lines (a scan?) — walls are found from their face lines" + " — read its lines first: Auto takeoff › Read the drawing (OCR), free, in this browser."};
+  if (!WL) return {error: "The wall engine is still loading — try again in a moment (or reload the page)."};
   const rect = o.page ? null : viewRect(), pieces = blockRuns(rect);
   if (!pieces || !pieces.length) return {error: "No 4\" or 8\" walls found " + (o.page ? "on this page" : "in this view") + "." + (pieces ? blockLeftSay(pieces) : "")};
   const bx = runBox(), lim = rect || bx;
@@ -19472,6 +19510,7 @@ function blockMasonryAgent(o){
   if (learnt.length) pieces.forEach(q => { const mid = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2], l = learnt.find(l => l.pts.some((a, i) => i && distSeg(mid, l.pts[i - 1], a) <= 0.6 * k)); if (l) q.type = l.to; });
   const H = r3(o.floor - o.slab / 12), conds = {}, TY = BLOCK_TYPES.filter(b => !b.own || pieces.some(p => p.type === b.key) || P.proj.conds.some(c => c.blockKey === b.key));
   TY.forEach(b => { const as = [b.name, b.name + (b.key === "8i" ? " (internal)" : b.key === "8e" ? " (external)" : "")];   // (the Quick items / New condition preset names carry "(internal)" / "(external)")
+    if (b.par) { conds[b.key] = P.proj.conds.find(x => x.type === "linear" && (x.blockKey === b.key || x.name === b.name)) || blockCond(b, 0); return; }   // (its height and unit stay as you set them)
     let c = P.proj.conds.find(x => x.type === "linear" && x.name === b.name) || P.proj.conds.find(x => x.type === "linear" && as.includes(x.name));
     // a condition has one H: with walls of another height on another page it is left as it is, and this page's go into one of their own
     if (c && +c.h > 0 && Math.abs(+c.h - H) > 0.005 && P.proj.items.some(i => famIds(c).has(i.cond) && !(i.file === S.fileId && i.page === S.pageNo)))
@@ -19487,13 +19526,13 @@ function blockMasonryAgent(o){
     const on = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "shape" && !i.shape), onO = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "open"), th = placesOf(on);   // (a wall you checked or moved to another block stays in it: not drawn again in any of them)
     on.forEach(i => { const b = TY.find(x => fam[x.key].has(i.cond)); sum[b.key] = (sum[b.key] || 0) + (lim ? clipRun(i.pts, lim) : [i.pts]).reduce((a, q) => a + polyLen(q), 0) / k; });
     TY.forEach(b => chainRuns(pieces.filter(p => p.type === b.key), 0.05 * k).flatMap(p => th.length ? runClear(p, th, k, 0.33) : [p]).forEach((pts, n) => {
-      P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, blockAuto: true, label: (b.key === "8e" ? "External wall " : b.key === "8i" ? "Internal wall " : b.key === "6" ? "6\" wall " : "Partition ") + (n + 1)});
+      P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, blockAuto: true, label: (b.key === "8e" ? "External wall " : b.key === "8i" ? "Internal wall " : b.key === "6" ? "6\" wall " : b.par ? "Parapet " : "Partition ") + (n + 1)});
       sum[b.key] = (sum[b.key] || 0) + polyLen(pts) / k; }));
     // openings: each door / window / ventilator tag on its nearest wall run (within 6 ft), at the run, as wide as its size
     const tags = o.tags || {};
     Object.entries(tags).forEach(([mark, sz]) => { if (!(sz.w > 0 && sz.h > 0)) return; const sch = (P.proj.openings || []).find(x => x.mark.toUpperCase() === mark.toUpperCase());
       (sz.at || []).forEach(p => { let best = null;
-        pieces.forEach(q => { const d = distSeg(p, q.a, q.b); if (d <= 6 * k && (!best || d < best.d)) best = {d, q}; });
+        pieces.forEach(q => { if (/^p/.test(q.type)) return; const d = distSeg(p, q.a, q.b); if (d <= 6 * k && (!best || d < best.d)) best = {d, q}; });
         if (!best) { lost[mark] = (lost[mark] || 0) + 1; return; } const q = best.q, L = dist(q.a, q.b), u = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L], t = Math.max(0, Math.min(L, (p[0] - q.a[0]) * u[0] + (p[1] - q.a[1]) * u[1])), hw = sz.w * k / 2;
         const put = it => { if (!onTop(it, onO, k)) P.proj.items.push(it); };   // (an opening you gave its size is there already)
         put({id: uid("I"), cond: conds[q.type].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [[q.a[0] + u[0] * (t - hw), q.a[1] + u[1] * (t - hw)], [q.a[0] + u[0] * (t + hw), q.a[1] + u[1] * (t + hw)]], nos: 1, ai: true, blockAuto: true, label: "d/d of " + mark, ow: sz.w, oh: sz.h, sch: sch ? sch.id : undefined}); }); });
@@ -19502,16 +19541,18 @@ function blockMasonryAgent(o){
       P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [q.a.slice(), [q.a[0] + (q.b[0] - q.a[0]) * 0.01, q.a[1] + (q.b[1] - q.a[1]) * 0.01]], nos: 1, ai: true, blockAuto: true, label: "Beam D/d", ow: r3(L), oh: r3((o.beamD - o.slab) / 12)}); });
   });
   refresh();
-  const rows = TY.map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null}; });
+  const parapets = TY.filter(b => b.par && sum[b.key] > 0).map(b => ({type: conds[b.key].name, t_in: Math.round(b.t * 12), run_ft: +sum[b.key].toFixed(1)}));
+  const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null}; });
   const asB = new Map(); pieces.forEach(p => { const b = BLOCK_TYPES.find(x => x.key === p.type); if (Math.abs(p.t - b.t) <= 0.06) return; const kk = Math.round(p.t * 24) / 2 + "|" + b.key; asB.set(kk, (asB.get(kk) || 0) + dist(p.a, p.b) / k); });
-  return {height_ft: H, rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, other: pieces.other, left: pieces.left, open: pieces.open, lost, drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
+  return {height_ft: H, rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, other: pieces.other, left: pieces.left, open: pieces.open, lost, drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
 }
 function blockLeftSay(r){   // what the block agent saw and did not take, or took for something near it
   const L = [], w = x => `${x.t_in}" walls, ${uLenT(x.ft)}`;
   const pg = r.scope === "box" ? "On the whole page, " : "";   // (these are found before the box cuts them)
   if (r.open) L.push(`${pg}<b>${pg ? "a plan" : "The plan"} does not close</b> (a side is open): ${uLenT(r.open)} of wall taken as external — check which are`);
   (r.other || []).forEach(x => L.push(`${pg}<b>${w(x)}: not block masonry, not taken</b> — take them with 🧱 Walls`));
-  (r.left || []).forEach(x => L.push(`${pg}${w(x)}, left out: open on both sides (a parapet, a screen or a boundary wall)`));
+  (r.parapets || []).forEach(x => L.push(`<b>${esc(x.type)}</b>: ${uLenT(x.run_ft)} run, open on both sides — by the running length only, not in the masonry: give it its height, or select a run and move it to its block if it goes up to the slab`));
+  (r.left || []).forEach(x => L.push(`${pg}${uLenT(x.ft)} of double lines ${x.t_in}" apart, left out: in the open with lines between them (a railing, glass)`));
   (r.drawn || []).forEach(x => L.push(`${w(x)}, are drawn that thick but taken as ${esc(x.as)}: check`));
   if (r.lost && Object.keys(r.lost).length) L.push("No wall within 6 ft, <b>not deducted</b>: " + Object.entries(r.lost).map(([m, n]) => esc(m) + " × " + n).join(", "));
   return (L.length ? "<br>" + L.join("<br>") : "") + asideSay(curScale(), r.scope === "view" ? viewRect() : null);
@@ -19519,12 +19560,12 @@ function blockLeftSay(r){   // what the block agent saw and did not take, or too
 async function blockMasonryDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a PDF page first.");
   if (!curScale()) return aiLog("err", "Set the page scale first (K).");
-  if (!(await scanLinesFirst("block masonry agent"))) return;
+  if (!(await scanLinesFirst("block masonry agent"))) return; await wallsReady;
   const res = await scanTags("page"), plan = (res[0] && res[0].T.plan) || {}, sched = (res[0] && res[0].T.sched) || {};
   const marks = Object.keys(plan).filter(m => /^(D|W|V|SD|FD|RS|KW|BW)\d/i.test(m)).sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));
   const size = m => { const s = (P.proj.openings || []).find(x => x.mark.toUpperCase() === m) || sched[m]; if (s && +s.w && +s.h) return [+s.w, +s.h, "schedule"];
     const d = BLOCK_DOOR_DEF[m]; if (d) return [d[0], d[1], "your sheet"]; return /^V/.test(m) ? [2, 5, "your sheet"] : /^W/.test(m) ? ["", 8.5, ""] : ["", 7, ""]; };
-  const v = await ask("🧱 Block masonry", `<p>Every 4" and 8" wall on its centre line, by block: 4" → <b>4"×8"×12"</b>, 8" with outside / a balcony / a courtyard on one side → <b>8"×8"×16"</b>, other 8" → <b>8"×8"×12"</b>. Runs carry on through openings (deducted below), stop at columns and RCC walls; parapets are left out. Each run is marked AI — check it and move any wrong one to the right block (✎ condition).</p>
+  const v = await ask("🧱 Block masonry", `<p>Every 4" and 8" wall on its centre line, by block: 4" → <b>4"×8"×12"</b>, 8" with outside / a balcony / a courtyard on one side → <b>8"×8"×16"</b>, other 8" → <b>8"×8"×12"</b>. Runs carry on through openings (deducted below), stop at columns and RCC walls. A balcony's side walls are taken; its railing is left out; a parapet goes into an item of its own by its running length. Each run is marked AI — check it and move any wrong one to the right block (✎ condition).</p>
     <div class="grid" style="margin-top:8px"><div class="fg"><label>Floor to floor (ft)</label><input type="text" id="bmF" value="12"></div><div class="fg"><label>Slab thickness (in)</label><input type="text" id="bmS" value="7.5"></div>
       <div class="fg"><label>Beam depth (in, with the slab)</label><input type="text" id="bmBD" value="21"></div><div class="fg"><label>Beams over 4" walls (ft)</label><input type="text" id="bmB4" value="0"></div>
       <div class="fg"><label>Beams over 8" internal (ft)</label><input type="text" id="bmB8i" value="0"></div><div class="fg"><label>Beams over 8" external (ft)</label><input type="text" id="bmB8e" value="0"></div>
@@ -19550,7 +19591,7 @@ async function blockMasonryDialog(){
    house format, every door and window its own deduction row; the checker audits a takeoff for what a checking QS asks
    about, each finding with a button to show or fix it. A whole run is one undo step. */
 const STD_WALLS = [4, 4.5, 5, 6, 8, 9, 10, 12, 13.5, 18];   // inches: thicknesses taken on their own — any other spacing of parallel lines (window glass, a counter) is listed, not measured
-const stdWall = t => STD_WALLS.find(s => Math.abs(t * 12 - s) <= 0.26);
+const stdWall = t => STD_WALLS.find(s => Math.abs(t * 12 - s) <= 0.26), STD_MAX = (Math.max(...STD_WALLS) + 0.26) / 12;
 const PLASTER_DRAWN = {5.5: 4.5, 10: 9, 14.5: 13.5};   // inches drawn → the brick wall's own thickness (½" plaster drawn each side)
 /* a thickness drawn that is a brick wall with its plaster -> {drawn, t (ft, the masonry)} — only when no wall of that masonry is drawn plain
    on the page (then a 10" is a 10" wall); found: wallThicknesses() */

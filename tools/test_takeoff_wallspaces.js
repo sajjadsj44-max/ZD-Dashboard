@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+/* Unit tests of takeoff/walls.js (which side of a wall is outside, one face one wall, stairs, walls in the open) — plain Node, no browser:
+
+     node tools/test_takeoff_wallspaces.js
+
+   Small plans drawn by hand, 10 points a foot. */
+const fs = require("fs"), path = require("path"), {pathToFileURL} = require("url");
+let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) fails++; console.log((c ? "  ✓ " : "  ✗ ") + m); };
+(async () => {
+  const file = path.join(__dirname, "..", "takeoff", "walls.js"); let M; try { M = await import(pathToFileURL(file).href); } catch (e) { M = await import("data:text/javascript," + encodeURIComponent(fs.readFileSync(file, "utf8"))); }
+  const k = 10, px = 0.25 * k, run = (t, x0, y0, x1, y1) => ({t: t / 12, a: [x0 * k, y0 * k], b: [x1 * k, y1 * k]}), len = r => Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]) / k, sum = L => +L.reduce((a, r) => a + len(r), 0).toFixed(2);
+  const W = 240, H = 160, g = {W, H, px, X0: 0, Y0: 0}, seed = (x, y, o) => Object.assign({x: x / 0.25, y: y / 0.25}, o || {}), at = (st, x, y) => st[Math.floor(y / 0.25) * W + Math.floor(x / 0.25)];
+
+  console.log("clearance: the distance to the nearest wall");
+  { const b = new Uint8Array(20 * 9); for (let x = 0; x < 20; x++) b[x] = b[8 * 20 + x] = 1; const D = M.clearance(b, 20, 9); ok(D[4 * 20 + 10] === 16 && D[1 * 20 + 3] === 1 && D[5] === 0, "a passage 7 cells wide: 4² in its middle, 1 beside the wall, 0 on it (" + [D[90], D[23], D[5]] + ")"); }
+
+  console.log("spaces: inside and outside");
+  /* a flat 30 × 20 ft at (10, 10); an 8 ft gap (a wide window) in its right wall */
+  const shell = [run(8, 10, 10, 40, 10), run(8, 10, 10, 10, 30), run(8, 10, 30, 40, 30), run(8, 40, 10, 40, 14), run(8, 40, 26, 40, 30)];
+  { const bar = M.barriers(shell, k, g), st = M.spaces(bar, W, H, [seed(25, 20)]); ok(at(st, 25, 20) === 1 && at(st, 38, 12) === 1, "a room with its name in it is inside, though its window side is open"); ok(at(st, 50, 20) === 2 && at(st, 5, 5) === 2, "the sheet around it is outside"); ok(at(st, 25, 10) === 0, "a wall is neither");
+    const s2 = M.spaces(bar, W, H, [seed(11, 11.2)]); ok(at(s2, 25, 20) === 1, "…and the same with the name written close to a wall");
+    const s3 = M.spaces(bar, W, H, []); ok(at(s3, 25, 20) === 2, "without a name the open comes in by the gap"); }
+  { const box = shell.slice(0, 3).concat([run(8, 40, 10, 40, 30)]), bar = M.barriers(box, k, g);
+    ok(at(M.spaces(bar, W, H, []), 25, 20) === 3, "a closed space with no name is neither"); ok(at(M.spaces(bar, W, H, [seed(25, 20, {out: true})]), 25, 20) === 2, "a closed space named BALCONY is outside");
+    ok(at(M.spaces(bar, W, H, [seed(25, 20, {out: true, weak: true})]), 25, 20) === 2, "a void alone in its space is outside"); ok(at(M.spaces(bar, W, H, [seed(20, 20, {out: true, weak: true}), seed(30, 20)]), 25, 20) === 1, "a double height over a room with a name is inside");
+    const L = M.lone(M.spaces(bar, W, H, []), W, H); ok(L.info.length === 1 && L.info[0].n > 6000 && L.info[0].n < 9000, "…found as one space (" + L.info.map(i => i.n) + " cells of 0.0625 Sft)"); }
+
+  console.log("one face, one wall");
+  { const one = M.oneFaceOnce([run(8, 0, 10, 20, 10), run(4, 0, 9.83, 20, 9.83)], k); ok(one.length === 1 && Math.round(one[0].t * 12) === 8, "a line drawn inside an 8\" wall makes no 4\" wall beside it");
+    /* two 4" walls with a 4" gap: lines at 0, 4, 8, 12 */
+    const y = i => 10 + i / 12, dbl = M.oneFaceOnce([run(8, 0, y(4), 20, y(4)), run(8, 0, y(8), 20, y(8)), run(4, 0, y(2), 20, y(2)), run(4, 0, y(6), 20, y(6)), run(4, 0, y(10), 20, y(10)), run(12, 0, y(6), 20, y(6))], k);
+    ok(dbl.length === 2 && dbl.every(r => Math.round(r.t * 12) === 4) && Math.abs(Math.abs(dbl[0].a[1] - dbl[1].a[1]) / k - 8 / 12) < 0.01, "a double wall (lines at 0, 4, 8, 12) is its two 4\" walls, not an 8\" or a 12\" (" + dbl.map(r => Math.round(r.t * 12) + "\"").join(" + ") + ")");
+    const part = M.oneFaceOnce([run(8, 0, 10, 20, 10), run(4, 15, 10.17, 30, 10.17)], k); ok(Math.abs(sum(part.filter(r => r.t > 0.5)) - 20) < 0.01 && Math.abs(sum(part.filter(r => r.t < 0.5)) - 10) < 0.01, "a 4\" wall going on from an 8\" one is measured from where the 8\" ends (" + sum(part.filter(r => r.t < 0.5)) + " ft)");
+    const far = [run(8, 0, 10, 20, 10), run(8, 0, 14, 20, 14), run(8, 5, 0, 5, 9)]; ok(M.oneFaceOnce(far, k).length === 3, "walls apart, and walls across, are all kept"); }
+
+  console.log("a run cut where its type changes");
+  { const c = (s, l) => M.stretches([...s].map(x => x === "." ? null : +x), l).map(q => q.c + ":" + q.from + "-" + q.to).join(" ");
+    ok(c("1111100000000", 3) === "1:0-5 0:5-13", "5 ft on a balcony, 8 ft beyond it"); ok(c("0000100000", 3) === "0:0-10", "one odd foot changes nothing"); ok(c("..111...", 3) === "1:0-8", "feet that say nothing go with their neighbours"); ok(c("1", 3) === "1:0-1", "a short run stays whole"); ok(c("....", 3) === "0:0-4", "nothing known: internal"); }
+
+  console.log("stairs by their treads");
+  { const S = []; for (let i = 0; i < 10; i++) S.push([50, 100 + i * 10, 90, 100 + i * 10]); const f = M.stairs(S, k); ok(f.length === 1 && Math.abs(f[0][0] - 70) < 1 && f[0][1] > 130 && f[0][1] < 160, "ten 4 ft lines 12\" apart are a flight (" + JSON.stringify(f) + ")");
+    ok(!M.stairs(S.slice(0, 5), k).length, "five are not"); ok(!M.stairs(S.map((q, i) => [q[0], 100 + i * 4, q[2], 100 + i * 4]), k).length, "lines 5\" apart (a grille) are not"); ok(!M.stairs(S.map((q, i) => [q[0], 100 + i * i * 2 + i * 8, q[2], 100 + i * i * 2 + i * 8]), k).length, "nor are lines at growing distances"); }
+
+  console.log("walls with the open on both sides");
+  { const front = run(8, 0, 20, 40, 20), side = run(4, 10, 14, 10, 19.8), ret = run(8, 10, 13.7, 11.5, 13.7), at2 = L => L.walls.length + " / " + L.parapets.length;
+    ok(at2(M.openWalls([side], [front], k)) === "1 / 0", "a balcony's side wall, free where the railing starts, is a wall"); ok(at2(M.openWalls([side, ret], [front], k)) === "2 / 0", "…with a 1.5 ft return at its end too");
+    ok(at2(M.openWalls([side, run(4, 10, 14, 22, 14), run(4, 22, 14, 22, 19.8)], [front], k)) === "0 / 3", "three sides closed on the building are a parapet"); ok(at2(M.openWalls([run(8, 0, 5, 40, 5)], [front], k)) === "0 / 1", "a long wall in the open is a parapet or a boundary wall");
+    ok(at2(M.openWalls([Object.assign(run(8, 40, 20, 60, 20), {cont: true})], [front], k)) === "1 / 0", "…but the building's own wall carried on in line for 20 ft is a wall (a room open on one side)");
+    ok(at2(M.openWalls([run(4, 10, 17.3, 10, 19.8), run(4, 10, 17.3, 13, 17.3), run(4, 13, 17.3, 13, 19.8)], [front], k)) === "3 / 0", "a closed box 2.5 ft deep on the building is a pipe shaft: walls");
+    ok(at2(M.openWalls([run(8, 41, 10, 41, 18)], [front], k, p => p[1] < 105 || p[1] > 175)) === "0 / 1", "from column to column is a parapet"); }
+  console.log("the walls' own pen on a page with no layers");
+  { const S = [], line = (x0, y0, x1, y1, pen) => S.push([x0 * k, y0 * k, x1 * k, y1 * k, 0, 0, pen]), STD = [4, 4.5, 6, 8, 9, 12];
+    for (let i = 0; i < 6; i++) { line(0, i * 12, 40, i * 12, 0); line(0, i * 12 + 8 / 12, 40, i * 12 + 8 / 12, 0); }   // six 8" walls, pen 0
+    for (let i = 0; i < 12; i++) [0, 4, 8, 12].forEach(d => line(5, 3 + i * 5 + d / 12, 15, 3 + i * 5 + d / 12, 1));   // wardrobes and grilles: four lines 4" apart, pen 1
+    for (let i = 0; i < 30; i++) line(20, 2 + i * 2.1, 26, 2 + i * 2.1, 2);   // single lines, pen 2
+    const p = M.wallPens(S, k, STD); ok(p && [...p].join() === "0", "the pen of the clean pairs is the walls' (" + (p && [...p]) + ")");
+    for (let i = 0; i < 3; i++) { line(50 + i * 5, 0, 50 + i * 5, 20, 3); line(50 + i * 5 + 4 / 12, 0, 50 + i * 5 + 4 / 12, 20, 3); }
+    const p2 = M.wallPens(S, k, STD); ok(p2 && [...p2].sort().join() === "0,3", "…and a second pen as clean, the 4\" partitions', with it (" + (p2 && [...p2].sort()) + ")");
+    ok(M.wallPens(S.map(q => q.slice(0, 6).concat([0])), k, STD) === null, "one pen for everything: nothing is told apart, all lines stay"); ok(M.wallPens(S.slice(0, 2), k, STD) === null, "too little drawn to say: all lines stay"); }
+  console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall ${n} passed`); process.exit(fails ? 1 : 0);
+})();

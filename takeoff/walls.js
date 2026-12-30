@@ -1,0 +1,150 @@
+/* ZD PDF Takeoff — the walls of a plan, as pure functions (no page, no project): numbers in, numbers out, so plain Node can test
+   them (tools/test_takeoff_wallspaces.js). Loaded with takeoff.js's own ?v= — bump it in takeoff/index.html whenever this file changes.
+
+   spaces()   which side of a wall is outside. The walls are barriers on a grid; what is left are the open spaces between them. A plan
+              seldom closes: a corridor runs into a slit beside the stairs and so to the sheet's edge. One flood from the edge then takes
+              the corridors and lobbies for the open, their walls for external ones, and a wall between two of them for a parapet.
+              So two floods share the space, the widest passages first: "outside" from the sheet's edge and from the outside names
+              (BALCONY, TERRACE …), "inside" from the room names (BED ROOM, CORRIDOR …). They meet in the narrow places between. */
+
+/* the squared distance, in cells, from every open cell to the nearest barrier (Felzenszwalb and Huttenlocher, two passes) */
+export function clearance(bar, W, H){
+  const INF = 1e9, N = Math.max(W, H), f = new Float64Array(N), d = new Float64Array(N), v = new Int32Array(N), z = new Float64Array(N + 1), D = new Float32Array(W * H);
+  const line = n => { let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+    for (let q = 1; q < n; q++) { let s; for (;;) { const p = v[k]; s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p); if (s <= z[k] && k > 0) k--; else break; } if (s <= z[k]) { v[k] = q; z[k + 1] = INF; } else { k++; v[k] = q; z[k] = s; z[k + 1] = INF; } }
+    k = 0; for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const p = v[k]; d[q] = (q - p) * (q - p) + f[p]; } };
+  for (let x = 0; x < W; x++) { for (let y = 0; y < H; y++) f[y] = bar[y * W + x] ? 0 : INF; line(H); for (let y = 0; y < H; y++) D[y * W + x] = Math.min(d[y], INF); }
+  for (let y = 0; y < H; y++) { const o = y * W; for (let x = 0; x < W; x++) f[x] = D[o + x]; line(W); for (let x = 0; x < W; x++) D[o + x] = d[x]; }
+  return D;
+}
+/* bar: Uint8Array W × H, 1 = a wall; seeds: [{x, y, out, weak}] in cells -> Uint8Array: 0 a wall, 1 inside, 2 outside, 3 neither (no name in that
+   space and no way out of it). edge: the grid's border is the sheet's (outside). Each cell goes to the flood that reaches it by the widest way */
+export function spaces(bar, W, H, seeds, edge = true){
+  const N = W * H, D = clearance(bar, W, H), st = new Uint8Array(N), CAP = 80, lv = new Uint8Array(N);   // (passages over 40 ft across are all as wide)
+  for (let i = 0; i < N; i++) lv[i] = bar[i] ? 0 : Math.max(1, Math.min(CAP, Math.round(Math.sqrt(D[i]))));
+  const B = Array.from({length: CAP + 1}, () => []), put = (i, s) => { st[i] = s; B[lv[i]].push(i); };
+  /* a room's name is often written beside a wall, where it would start late and the open come in first by the window: it starts from the widest place uphill of it */
+  const widest = i => { for (;;) { const x = i % W; let b = i; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * W + dx; if (x + dx >= 0 && x + dx < W && j >= 0 && j < N && D[j] > D[b]) b = j; } if (b === i) return i; i = b; } };
+  if (edge) { for (let x = 0; x < W; x++) [x, (H - 1) * W + x].forEach(i => { if (!bar[i] && !st[i]) put(i, 2); }); for (let y = 0; y < H; y++) [y * W, y * W + W - 1].forEach(i => { if (!bar[i] && !st[i]) put(i, 2); }); }
+  seeds.forEach(s => { if (s.weak) return; const x = Math.floor(s.x), y = Math.floor(s.y); if (x < 0 || y < 0 || x >= W || y >= H) return; let i = y * W + x; if (bar[i]) return; if (!s.out) i = widest(i); if (!st[i]) put(i, s.out ? 2 : 1); });
+  /* widest first; within one width breadth first, so two floods in a passage of one width meet half-way */
+  for (let L = CAP; L > 0;) { const q = B[L]; if (!q.length) { L--; continue; }
+    let up = 0; const next = [];
+    for (let h = 0; h < q.length; h++) { const i = q[h], x = i % W, s = st[i];
+      const go = j => { if (bar[j] || st[j]) return; st[j] = s; const l = lv[j]; if (l === L) next.push(j); else if (l > L) { B[l].push(j); if (l > up) up = l; } else B[l].push(j); };
+      if (x > 0) go(i - 1); if (x < W - 1) go(i + 1); if (i >= W) go(i - W); if (i < N - W) go(i + W); }
+    B[L] = next; if (up > L) L = up; }   // (a wider place found behind a narrow one: filled first)
+  /* a void or a double height is in the open only when nothing else reached it: an atrium with a lobby's name in it is inside */
+  seeds.filter(s => s.weak).forEach(s => { const x = Math.floor(s.x), y = Math.floor(s.y); if (x < 0 || y < 0 || x >= W || y >= H) return; const i0 = y * W + x; if (bar[i0] || st[i0]) return;
+    const q = [i0]; st[i0] = 2; for (let h = 0; h < q.length; h++) { const i = q[h], c = i % W; [c > 0 ? i - 1 : -1, c < W - 1 ? i + 1 : -1, i - W, i + W].forEach(j => { if (j >= 0 && j < N && !bar[j] && !st[j]) { st[j] = 2; q.push(j); } }); } });
+  for (let i = 0; i < N; i++) if (!bar[i] && !st[i]) st[i] = 3;
+  return st;
+}
+/* the walls as barriers: each run a wall's thickness and 0.3 ft wide, carried 1.5 ft on at both ends (corners and columns close).
+   g: {W, H, px (page points a cell), X0, Y0}; runs: [{t ft, a, b}] in page points, k points a foot */
+export function barriers(runs, k, g){
+  const {W, H, px, X0, Y0} = g, bar = new Uint8Array(W * H);
+  runs.forEach(r => { const L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]) || 1, ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, hw = (r.t * k + 0.3 * k) / 2 + 0.25 * px, e = 1.5 * k + hw;
+    const ax = r.a[0] - ux * e, ay = r.a[1] - uy * e, bx = r.b[0] + ux * e, by = r.b[1] + uy * e, LL = L + 2 * e, ex = Math.abs(uy) * hw, ey = Math.abs(ux) * hw;
+    const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - ex - X0) / px)), x1 = Math.min(W - 1, Math.floor((Math.max(ax, bx) + ex - X0) / px)), y0 = Math.max(0, Math.floor((Math.min(ay, by) - ey - Y0) / px)), y1 = Math.min(H - 1, Math.floor((Math.max(ay, by) + ey - Y0) / px));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const dx = X0 + (x + 0.5) * px - ax, dy = Y0 + (y + 0.5) * px - ay, t = dx * ux + dy * uy; if (t >= 0 && t <= LL && Math.abs(-dx * uy + dy * ux) <= hw) bar[y * W + x] = 1; } });
+  return bar;
+}
+/* the spaces no flood reached (st 3), each on its own -> {id: Int32Array (−1: not one), info: [{n, x0, y0, x1, y1}]} */
+export function lone(st, W, H){
+  const N = W * H, id = new Int32Array(N).fill(-1), info = [], q = new Int32Array(N);
+  for (let i0 = 0; i0 < N; i0++) { if (st[i0] !== 3 || id[i0] >= 0) continue; const k = info.length, o = {n: 0, x0: W, y0: H, x1: 0, y1: 0}; info.push(o); let top = 0; q[top++] = i0; id[i0] = k;
+    while (top) { const i = q[--top], x = i % W, y = (i - x) / W; o.n++; if (x < o.x0) o.x0 = x; if (x > o.x1) o.x1 = x; if (y < o.y0) o.y0 = y; if (y > o.y1) o.y1 = y;
+      if (x > 0 && st[i - 1] === 3 && id[i - 1] < 0) { id[i - 1] = k; q[top++] = i - 1; } if (x < W - 1 && st[i + 1] === 3 && id[i + 1] < 0) { id[i + 1] = k; q[top++] = i + 1; }
+      if (y > 0 && st[i - W] === 3 && id[i - W] < 0) { id[i - W] = k; q[top++] = i - W; } if (y < H - 1 && st[i + W] === 3 && id[i + W] < 0) { id[i + W] = k; q[top++] = i + W; } } }
+  return {id, info};
+}
+/* every parallel pair of lines a wall's thickness apart is offered as a wall, so one set of lines offers several: a double wall (two 4" walls with a
+   gap, at a stair or a joint: lines at 0, 4, 8, 12) is three 4" walls, two 8" ones and a 12". A face belongs to one wall. At each place along a
+   wall the walls kept are, the main thickness first, those whose bands do not lie in one another; but a set of walls that shares no face and
+   accounts for more of them wins (the two 4" walls: four faces against three).
+   runs: [{t ft, a, b}], the main thickness first; k points a foot; least: the shortest piece kept, ft -> [{…run, a, b}] */
+export function oneFaceOnce(runs, k, least = 0.75){
+  const D = runs.map((r, i) => { let ux = r.b[0] - r.a[0], uy = r.b[1] - r.a[1]; const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L; if (ux < -1e-6 || (Math.abs(ux) <= 1e-6 && uy < 0)) { ux = -ux; uy = -uy; } return {i, r, an: Math.atan2(uy, ux), L}; }).filter(d => d.L > 1e-6);
+  /* one direction (0.6°) at a time, measured along and across its first run */
+  const groups = []; D.forEach(d => { let G = groups.find(g => { const e = Math.abs(g.an - d.an); return Math.min(e, Math.PI - e) < 0.0105; }); if (!G) groups.push(G = {an: d.an, M: []}); G.M.push(d); });
+  const keep = new Map();   // run index -> [[from, to] along the group]
+  groups.forEach(G => { const u = [Math.cos(G.an), Math.sin(G.an)];
+    const M = G.M.map(d => { const s = [d.r.a, d.r.b].map(p => p[0] * u[0] + p[1] * u[1]), o = [d.r.a, d.r.b].map(p => -p[0] * u[1] + p[1] * u[0]); return {i: d.i, t: d.r.t * k, s0: Math.min(...s), s1: Math.max(...s), o: (o[0] + o[1]) / 2}; }).sort((x, y) => x.o - y.o);
+    const tMax = Math.max(...M.map(m => m.t)), nb = M.map(() => []);   // the runs beside each one: bands overlapping or touching, side by side for 0.05 ft or more
+    for (let x = 0; x < M.length; x++) for (let y = x + 1; y < M.length && M[y].o - M[x].o <= tMax + 0.05 * k; y++) if (M[y].o - M[x].o <= (M[x].t + M[y].t) / 2 + 0.05 * k && Math.min(M[x].s1, M[y].s1) - Math.max(M[x].s0, M[y].s0) > 0.05 * k) { nb[x].push(y); nb[y].push(x); }
+    const seen = new Set(); M.forEach((m, x0) => { if (seen.has(x0)) return; const C = [x0]; seen.add(x0); for (let h = 0; h < C.length; h++) nb[C[h]].forEach(y => { if (!seen.has(y)) { seen.add(y); C.push(y); } });
+      if (C.length === 1) { keep.set(m.i, [[m.s0, m.s1]]); return; }
+      const cuts = [...new Set(C.flatMap(x => [M[x].s0, M[x].s1]))].sort((a, b) => a - b);
+      for (let c = 0; c + 1 < cuts.length; c++) { const a = cuts[c], b = cuts[c + 1]; if (b - a < 1e-9) continue; const on = C.filter(x => M[x].s0 <= a + 1e-9 && M[x].s1 >= b - 1e-9).sort((x, y) => M[x].i - M[y].i);
+        pick(on.map(x => M[x]), k).forEach(q => { const K = keep.get(q.i) || keep.set(q.i, []).get(q.i), z = K[K.length - 1]; if (z && a - z[1] <= 0.02 * k) z[1] = b; else K.push([a, b]); }); } }); });
+  const out = [];
+  D.forEach(d => { const K = (keep.get(d.i) || []).filter(v => v[1] - v[0] >= Math.min(least * k, d.L - 1e-6)); if (!K.length) return; const g = groups.find(x => x.M.includes(d)), u = [Math.cos(g.an), Math.sin(g.an)], s = p => p[0] * u[0] + p[1] * u[1], sa = s(d.r.a), sb = s(d.r.b);
+    K.forEach(([a, b]) => { if (a <= Math.min(sa, sb) + 0.03 * k && b >= Math.max(sa, sb) - 0.03 * k) { out.push(d.r); return; }
+      const at = v => { const f = (v - sa) / ((sb - sa) || 1); return [d.r.a[0] + (d.r.b[0] - d.r.a[0]) * f, d.r.a[1] + (d.r.b[1] - d.r.a[1]) * f]; }; out.push(Object.assign({}, d.r, {a: at(a), b: at(b)})); }); });
+  return out;
+}
+function pick(on, k){   // the walls kept of those side by side at one place, the main one first
+  if (on.length < 2) return on;
+  const gap = (p, q) => Math.abs(p.o - q.o) - (p.t + q.t) / 2, first = []; on.forEach(m => { if (first.every(q => gap(m, q) > -0.08 * k)) first.push(m); });
+  if (on.length > 12) return first;
+  const f = [], face = v => { if (!f.some(x => Math.abs(x - v) <= 0.06 * k)) f.push(v); }; first.forEach(m => { face(m.o - m.t / 2); face(m.o + m.t / 2); });
+  let best = null; const go = (h, set) => { if (h === on.length) { if (set.length * 2 > f.length && (!best || set.length > best.length)) best = set; return; } if (set.every(q => gap(on[h], q) > 0.06 * k)) go(h + 1, set.concat([on[h]])); go(h + 1, set); }; go(0, []);
+  return best || first;
+}
+/* one class a foot (null: nothing said there) -> [{c, from, to}] in feet, no stretch shorter than `least` but where the whole run is: a short one goes to
+   the longer neighbour, a null to the one before it */
+export function stretches(cls, least){
+  const L = []; cls.forEach((c, i) => { const z = L[L.length - 1]; if (z && (c === null || z.c === c)) z.to = i + 1; else if (z && z.c === null) { z.c = c; z.to = i + 1; } else L.push({c, from: i, to: i + 1}); });
+  while (L.length > 1) { let m = 0; L.forEach((z, i) => { if (z.to - z.from < L[m].to - L[m].from) m = i; }); if (L[m].to - L[m].from >= least) break;
+    const p = L[m - 1], q = L[m + 1], into = !p ? q : !q ? p : p.to - p.from >= q.to - q.from ? p : q; into.from = Math.min(into.from, L[m].from); into.to = Math.max(into.to, L[m].to); L.splice(m, 1);
+    for (let i = L.length - 1; i > 0; i--) if (L[i].c === L[i - 1].c) { L[i - 1].to = L[i].to; L.splice(i, 1); } }
+  return L.map(z => ({c: z.c || 0, from: z.from, to: z.to}));
+}
+/* flights of stairs: six or more parallel lines of one length (2.5 to 12 ft), side by side at one going (8 to 14 inches) -> [[x, y]] the middle of each */
+export function stairs(segs, k){
+  const by = new Map(), out = [];
+  segs.forEach(q => { let ux = q[2] - q[0], uy = q[3] - q[1]; const L = Math.hypot(ux, uy); if (L < 2.5 * k || L > 12 * k) return; ux /= L; uy /= L; if (ux < -1e-6 || (Math.abs(ux) <= 1e-6 && uy < 0)) { ux = -ux; uy = -uy; }
+    const mx = (q[0] + q[2]) / 2, my = (q[1] + q[3]) / 2, s = mx * ux + my * uy, key = Math.round(Math.atan2(uy, ux) * 180 / Math.PI) + "," + Math.round(L / (0.25 * k)) + "," + Math.round(s / (0.5 * k)); (by.get(key) || by.set(key, []).get(key)).push([-mx * uy + my * ux, mx, my]); });
+  by.forEach(M => { if (M.length < 6) return; M.sort((a, b) => a[0] - b[0]); const F = M.filter((m, i) => !i || m[0] - M[i - 1][0] > 0.05 * k); let i0 = 0;
+    for (let i = 1; i <= F.length; i++) { const d = i < F.length ? F[i][0] - F[i - 1][0] : 0, d0 = i - 1 > i0 ? F[i0 + 1][0] - F[i0][0] : d; if (i < F.length && d >= 0.66 * k && d <= 1.17 * k && Math.abs(d - d0) < 0.08 * k) continue;
+      if (i - i0 >= 6) { const m = F[(i0 + i - 1) >> 1]; out.push([m[1], m[2]]); } i0 = i < F.length && d >= 0.66 * k && d <= 1.17 * k ? i - 1 : i; } });
+  return out;
+}
+/* walls with the open on both sides: a balcony's side wall goes from the building (or a column) to a free end, where the railing starts, with or without a
+   short return there; a parapet is closed all round (no free end) and deeper than a pipe shaft, or long. Pieces joined end to end are judged together.
+   open, solid: [{t ft, a, b, cont: a building's wall carried on in line, of any length}]; atColumn(p): the end stands at a column; reach: the longest side wall, ft -> {walls, parapets} */
+export function openWalls(open, solid, k, atColumn, reach = 12){
+  const len = r => Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]) / k, far = (p, r) => { const dx = r.b[0] - r.a[0], dy = r.b[1] - r.a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - r.a[0]) * dx + (p[1] - r.a[1]) * dy) / l2)); return Math.hypot(p[0] - r.a[0] - dx * t, p[1] - r.a[1] - dy * t); };
+  const near = (p, r, q) => far(p, q) <= ((r.t + q.t) / 2 + 0.75) * k;
+  const at = (e, r, q) => { const p = r[e], o = r[e === "a" ? "b" : "a"]; return far(p, q) <= ((r.t + q.t) / 2 + (far(p, q) <= far(o, q) ? 0.75 : 0.15)) * k; };   // this end stands at q (a short return: only its nearer end)
+  const walls = [], parapets = [], seen = new Set();
+  open.forEach((r0, i0) => { if (seen.has(i0)) return; const C = [i0]; seen.add(i0);
+    for (let h = 0; h < C.length; h++) open.forEach((q, j) => { if (seen.has(j)) return; const r = open[C[h]]; if (near(r.a, r, q) || near(r.b, r, q) || near(q.a, q, r) || near(q.b, q, r)) { seen.add(j); C.push(j); } });
+    let free = 0; C.forEach(i => ["a", "b"].forEach(e => { const r = open[i], p = r[e]; if (atColumn && atColumn(p) || solid.some(q => at(e, r, q))) return; if (!C.some(j => j !== i && at(e, r, open[j]))) free++; }));
+    const u = [(open[i0].b[0] - open[i0].a[0]) / len(open[i0]) / k, (open[i0].b[1] - open[i0].a[1]) / len(open[i0]) / k], E = C.flatMap(i => [open[i].a, open[i].b]), wide = f => Math.max(...E.map(f)) - Math.min(...E.map(f));
+    const shaft = C.length > 1 && Math.min(wide(p => p[0] * u[0] + p[1] * u[1]), wide(p => p[1] * u[0] - p[0] * u[1])) <= 3 * k;   // a closed box under 3 ft deep on an outside wall: pipes, not a balcony
+    ((free || shaft) && C.every(i => open[i].cont || len(open[i]) <= reach) ? walls : parapets).push(...C.map(i => open[i])); });
+  return {walls, parapets};
+}
+/* a page with no wall layer (a flat PDF, a drawing all on one layer) still has its pens: a CAD drawing is plotted with a colour and width for each layer, and the
+   walls have theirs. A wall is a clean pair — two lines a wall's thickness apart, side by side for 2 ft or more, with nothing of that pen between them or within
+   0.9 ft beside them (a railing, a window, a grille are three lines and more). When one pen holds half of all the clean pairs of the page or more, the walls' lines
+   are that pen's and those of any pen half as clean. segs: [x0, y0, x1, y1, flags, sub, pen]; std: wall thicknesses, inches -> Set of pens, or null (none stands out) */
+export function wallPens(segs, k, std){
+  const P = new Map();
+  segs.forEach(q => { if (q[4] & 27) return; let x = q[2] - q[0], y = q[3] - q[1]; const L = Math.hypot(x, y); if (L < k) return; x /= L; y /= L; if (x < -1e-6 || (Math.abs(x) <= 1e-6 && y < 0)) { x = -x; y = -y; }
+    const an = Math.round(Math.atan2(y, x) * 360 / Math.PI), G = P.get(q[6]) || P.set(q[6], {ft: 0, clean: 0, dir: new Map()}).get(q[6]), c = Math.cos(an * Math.PI / 360), n = Math.sin(an * Math.PI / 360), s0 = q[0] * c + q[1] * n, s1 = q[2] * c + q[3] * n;
+    G.ft += L / k; (G.dir.get(an) || G.dir.set(an, []).get(an)).push({o: (-(q[0] + q[2]) * n + (q[1] + q[3]) * c) / 2, a: Math.min(s0, s1), b: Math.max(s0, s1)}); });
+  if (P.size < 2) return null;
+  P.forEach(G => G.dir.forEach(L => { L.sort((p, q) => p.o - q.o); const n = L.length, iv = L.map(() => []), dMax = (Math.max(...std) + 0.26) / 12 * k, e = 0.04 * k;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n && L[j].o - L[i].o <= dMax; j++) { const d = (L[j].o - L[i].o) / k * 12; if (d < 3.7 || !std.some(t => Math.abs(d - t) <= 0.26)) continue;
+      const a = Math.max(L[i].a, L[j].a), b = Math.min(L[i].b, L[j].b); if (b - a < 2 * k) continue; const beside = l => Math.min(b, l.b) - Math.max(a, l.a) > 0.3 * (b - a); let dirty = false;
+      for (let h = i - 1; h >= 0 && !dirty && L[i].o - L[h].o <= 0.9 * k; h--) dirty = L[i].o - L[h].o > e && beside(L[h]);
+      for (let h = i + 1; h < n && !dirty && L[h].o - L[j].o <= 0.9 * k; h++) dirty = h !== j && L[h].o - L[i].o > e && Math.abs(L[h].o - L[j].o) > e && beside(L[h]);
+      if (!dirty) { iv[i].push([a, b]); iv[j].push([a, b]); } }
+    iv.forEach(v => { v.sort((p, q) => p[0] - q[0]); let end = -Infinity; v.forEach(([a, b]) => { if (b > end) { G.clean += (b - Math.max(a, end)) / k; end = b; } }); }); }));
+  const R = [...P.entries()].map(([pen, G]) => ({pen, clean: G.clean, rate: G.clean / G.ft})).sort((a, b) => b.clean - a.clean), all = R.reduce((a, r) => a + r.clean, 0), top = R[0];
+  if (all < 100 || top.clean < 0.5 * all || top.rate < 0.3) return null;
+  const keep = new Set(R.filter(r => r.rate >= 0.5 * top.rate).map(r => r.pen)); return keep.size < P.size ? keep : null;
+}
