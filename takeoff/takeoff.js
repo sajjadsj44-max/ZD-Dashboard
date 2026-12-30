@@ -587,8 +587,8 @@ if (TABCH) TABCH.onmessage = e => { const m = e.data || {}; if (!P.proj || m.tab
   const first = !S.otherTab; S.otherTab = m.t === "saved" ? "changed in another tab or window at " + dmyHm(m.at).slice(-5) : "also open in another tab or window";
   renderSheet(); if (first) toast("⚠ This project is " + S.otherTab + " — two open copies overwrite each other's work. Keep one open (the measurement sheet has Reload this one).", 9000); };
 const UNDO_KEYS = ["units", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "mkLayers", "mkStatuses", "mkFilters", "cadEd", "bbImp", "cols", "rot", "pageOrder", "pageHide", "flShare",
-  "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed"];   // (not vec: scan lines are large and only change with the PDF)
-const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
+  "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed", "beamNo", "beamOver"];   // (not vec: scan lines are large and only change with the PDF)
+const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed", "beamNo", "beamOver"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
 function snapshot(){ const o = {}; UNDO_KEYS.forEach(k => { o[k] = P.proj[k]; }); return JSON.stringify(o); }
 /* every change goes through mutate(): the project before it is kept for Ctrl+Z (200 steps), with a name for the
    undo / redo buttons ("Undo: Move 3 measurements") */
@@ -777,7 +777,13 @@ function rotData(pr, key, d, W, H){   // a page's measurements, markups, viewpor
     else m.pts = m.pts.map(T); });
   ((pr.viewports || {})[key] || []).forEach(v => { v.r = box(v.r); });
   ((pr.floors || {})[key] || []).forEach(f => { if (Array.isArray(f.r)) f.r = box(f.r); });   // floor folders' boundaries
+  pageNotes(pr, on, key, T, 1);
   const cal = ((pr.scales || {})[key] || {}).cal; if (cal) { if (Array.isArray(cal.a)) cal.a = T(cal.a); if (Array.isArray(cal.b)) cal.b = T(cal.b); if (Array.isArray(cal.pts)) cal.pts = cal.pts.map(T); }
+}
+/* what the agents keep about places on a page — walls and beams rejected, corrections learned, the columns — moved with it (T: a point's new place, s: its size) */
+function pageNotes(pr, on, key, T, s){
+  ["missed", "beamNo"].forEach(n => (pr[n] || []).forEach(m => { if (on(m) && Array.isArray(m.a) && Array.isArray(m.b)) { m.a = T(m.a); m.b = T(m.b); } })); (pr.blockLearn || []).forEach(l => { if (on(l) && Array.isArray(l.pts)) l.pts = l.pts.map(T); });
+  const C = (pr.planCols || {})[key]; if (Array.isArray(C)) pr.planCols[key] = C.map(c => [...T([c[0], c[1]]), c[2] * s, c[3] * s].map(v => +v.toFixed(3)));
 }
 async function rotatePage(key, d){
   if (!P.proj) return; d = ((+d % 360) + 360) % 360; if (!d || d % 90) return;
@@ -4730,7 +4736,7 @@ function setTool(t){
   if (t !== "gap") S.gap = null;
   if (t !== "fillet" && t !== "chamfer") S.fc.first = null;
   if (t !== "stretch") S.str = null;
-  if (t !== "linepick") S.lpk = null; if (t !== "wallpick") { S.wpk = null; clearTimeout(S.wpT); }
+  if (t !== "linepick") S.lpk = null; if (t !== "wallpick") { S.wpk = null; clearTimeout(S.wpT); } if (t !== "beampick") { S.bpk = null; clearTimeout(S.bpT); }
   if (t !== "floorbox") S.flRedraw = null;
   S.cedF = null; S.cedO = null; S.cedJ = null; S.cedHov = null;
   if (t !== "typref" && S.typ) { S.typ = null; $("cmpLegend").style.display = "none"; toast("Typical copy stopped — nothing copied"); }
@@ -4762,6 +4768,7 @@ function hint(){
     lasso: "Lasso: drag round the objects to select (touching counts) · Shift adds to the selection.", pan: "Drag to pan; scroll to zoom.",
     draw: !c ? "" : c.type === "area" ? "Click the corners; click the first point, right-click or press Enter to close." + drawing : c.type === "linear" ? (S.resume ? "Continuing the run — click on; Enter, double-click or right-click to finish." : "Click along the run; Enter, double-click or right-click to finish.") + drawing : "Click each item to count it; Esc when done.",
     wallpick: "Wall pick: click either face of a wall — its centre line, thickness and length, through its doors and windows (put in as openings). Shift+click takes the walls joined to it, round the corners. It goes into the wall of that thickness",
+    beampick: "Beam pick: click a beam — either edge, between them, or its mark. Its centre line, width and depth go in as 🏗 Beams would draw them, below the slab. Ctrl+Z takes it back.",
     linepick: "Line pick: click one line of the drawing — the whole run joined to it is taken off with the active condition (a closed outline: an area). It stops at a junction; Shift+click goes on through it, the straightest way. Ctrl+Z takes it back.",
     fence: "Draw a line across the opening where Auto area leaks (click points; double-click, right-click or Enter to finish). It counts as a wall for Auto area only.", vsearch: "Box one symbol (two corners) — every matching symbol is counted.", note: "Click where the note goes, then type it.", cloud: "Click two opposite corners of the area to cloud.", arrow: "Click the tail, then the head of the arrow.", hilite: "Click two opposite corners to highlight.",
     area: "Box the takeoff area: click two opposite corners around the part of the drawing to take off. Esc cancels.",
@@ -4858,6 +4865,7 @@ function onDown(e){
   if (S.tool === "match") return matchClick(sp);
   if (S.tool === "linepick") return lpClick(sp, e);
   if (S.tool === "wallpick") return wpClick(sp, e);
+  if (S.tool === "beampick") return bpClick(sp);
   const {p} = cursorPoint(e, sp);
   if (S.tool === "cadxf") return cadXfClick(p, e);   // AutoCAD objects: Move, Copy, Rotate, Mirror, Scale, Paste
   if (mkIsTool(S.tool)) return mkDown(p, sp, e);
@@ -4953,6 +4961,7 @@ function onMove(e){
   if (S.tool === "select" && !S.drag) hoverAt(sp, e);
   if (S.tool === "linepick" && !S.drag) lpHover(sp, e);
   if (S.tool === "wallpick" && !S.drag) wpHover(sp, e);
+  if (S.tool === "beampick" && !S.drag) bpHover(sp);
   if (S.tool === "cadsel" && !S.drag) cadHoverAt(sp);
   if (cedHere() && cadOn() && !S.drag) cedHover(sp);
   const k = hereScale(p), vp = viewportAt(S.fileId, S.pageNo, p);
@@ -5584,6 +5593,29 @@ async function wpClick(sp, e){
   toast(wpText(r) + " → " + w.c.name + (w.made ? " (new)" : other ? " (its thickness)" : "") + (no ? ` — ${no} opening${no > 1 ? "s have" : " has"} no height yet and ${no > 1 ? "are" : "is"} not deducted` : ""), no ? 6000 : 3500);
 }
 
+/* one-click beam: the beam under the pointer — either edge, between them, or its mark — read as 🏗 Beams reads it, from the lines within 60 ft (kept while the clicks stay near) */
+const bpFrom = () => (S.beamFrom || {})[S.fileId] || "", bpHas = p => { const C = S.bpF, k = curScale(); return C && C.g === S.geo[S.key] && C.k === k && C.from === bpFrom() && C.off === JSON.stringify((P.proj.layersOff || {})[S.fileId] || []) && Math.abs(p[0] - C.c[0]) <= 25 * k && Math.abs(p[1] - C.c[1]) <= 25 * k ? C.F : null; };
+function bpRead(p){
+  const F0 = bpHas(p); if (F0) return F0; const k = curScale(), r = 60 * k, from = bpFrom(), F = readAll(() => findBeams([p[0] - r, p[1] - r, p[0] + r, p[1] + r], {from: from === "picture" ? "" : from}))();
+  S.bpF = {g: S.geo[S.key], k, from, off: JSON.stringify((P.proj.layersOff || {})[S.fileId] || []), c: p.slice(), F}; return F;
+}
+function bpHover(sp){
+  const g = S.geo[S.key], k = curScale(); clearTimeout(S.bpT); if (!g || !g.segs || !g.segs.length || !(k > 0) || !MEAS) return; const p = toBase(sp[0], sp[1]), F = bpHas(p);
+  if (!F) { if (S.bpk) { S.bpk = null; draw(); } if (g.segs.length <= 60000) S.bpT = setTimeout(() => { if (S.tool !== "beampick" || S.geo[S.key] !== g) return; bpRead(p); bpHover(sp); }, 160); return; }   // (a big sheet: read at the click)
+  const r = F.runs && beamAt(F, p, k) || null; if (r === (S.bpk && S.bpk.r)) return; S.bpk = r && {r, key: S.key}; draw();
+}
+function bpText(r){ const k = curScale(), d = r.depth > 0 ? r.depth : 0; return (r.mark ? r.mark + " · " : "") + beamWidthIn(r.w) + '" wide' + (d ? " × " + +(d * 12).toFixed(2) + '" deep' : "") + " · " + uLenT(polyLen(r.pts || [r.a, r.b]) / k); }
+function bpSvg(r){ const w = Math.max(5, r.w * curScale() * S.view.s), Q = (r.pts || [r.a, r.b]).map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" "); return `<polyline points="${Q}" fill="none" stroke="#eb6834" stroke-opacity=".32" stroke-width="${w.toFixed(1)}"/><polyline points="${Q}" fill="none" stroke="#c2410c" stroke-width="2" stroke-dasharray="9 4 2 4"/>`; }
+async function bpClick(sp){
+  const g = S.geo[S.key]; if (!g || !g.segs || !g.segs.length) return toast("Beam pick reads the drawing's own lines — this page has none (a scan or photo): read them first with Auto › Read a scan, or run 🏗 Beams", 5000);
+  if (!curScale()) return toast("Set the page scale first (K) — a beam's width is read in feet", 3500);
+  const p = toBase(sp[0], sp[1]), key = S.key; clearTimeout(S.bpT); await measReady; if (!bpHas(p)) { busy("Reading the beams here…"); await new Promise(z => setTimeout(z, 30)); if (S.key !== key) return busy(""); }
+  let r; try { const F = bpRead(p); r = await beamsAgent({page: true, only: p, F: F.error ? {runs: [], lonely: [], layers: [], how: "none"} : F, from: bpFrom(), slab: P.proj.items.some(i => i.bfull && onPage(i)) ? 0 : null}); } finally { busy(""); }
+  if (r.error) return toast(r.dup || /^No beam there/.test(r.error) || !/^No beam edges/.test(r.error) ? r.error : "No beam there: no two lines here run a beam's width apart", 3500);
+  S.bpk = null; renderConds(); draw(); const q = r.pick;
+  toast(`${q.mark ? q.mark + ": " : ""}${q.w}" wide${q.d ? " × " + +(q.d * 12).toFixed(2) + '" deep' : ""}, ${uLenT(q.ft)} → ${q.cond}` + (!q.d ? " — no depth on the drawing: give the condition its H" : q.from === "usual" ? " — no depth of its own: the usual one here, check" : "") + (r.flags.length ? " — " + r.flags[0] : ""), !q.d || q.from === "usual" || r.flags.length ? 6000 : 3500);
+}
+
 /* ------------------------------------------------------------------ overlay */
 let raf = 0;
 /* a heavy takeoff (the layer slower to draw than OV_FAST_MS) is not drawn again at every step of a zoom or pan: the layer as drawn is
@@ -5681,8 +5713,8 @@ function drawNow(){
     }
     if (it.kind === "open") {
       const a = toScr(it.pts[0]), b = toScr(it.pts[1]);
-      h.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#d03b3b" stroke-width="${sel ? 6 : Math.max(1, +c.sw || 4)}" stroke-linecap="round" opacity=".85"/>`);
-      if (k) { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], r = rowsOf(it, k)[0]; h.push(label(m, (it.label ? it.label + " " : "") + uLen(r.L) + " × " + uLen(+it.oh || 0), "#9b2222")); }
+      h.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${isBeamDed(it) ? "#7c3aed" : "#d03b3b"}" stroke-width="${sel ? 6 : isBeamDed(it) ? 2 : Math.max(1, +c.sw || 4)}"${isBeamDed(it) ? ' stroke-dasharray="7 4"' : ""} stroke-linecap="round" opacity=".85"/>`);
+      if (k && (sel || !isBeamDed(it))) { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], r = rowsOf(it, k)[0]; h.push(label(m, (it.label ? it.label + " " : "") + uLen(r.L) + " × " + uLen(+it.oh || 0), "#9b2222")); }
     } else h.push(measSvg(it._pts ? Object.assign({}, it, {pts: it._pts}) : it, c, {T: toScr, z: 1, lz, lps: lblPS() && S.lbl.zoom !== false, lblOut: LB, lo: LD && LD.id === it.id ? LD.lo : undefined, sp: S.view.s, sel: sel && S.multi.size <= 1, selMany: sel && S.multi.size > 1, k, lbl: S.lbl.on, seg: S.lbl.on && S.lbl.seg, small: S.lbl.small, screen: true}));   // as its appearance says (the exports draw it the same way)
     if (sel && !S.multi.size) {
       (it._pts || it.pts).forEach((p, i) => { const q = toScr(p); h.push(`<rect x="${(q[0] - 4).toFixed(1)}" y="${(q[1] - 4).toFixed(1)}" width="8" height="8" fill="${it.locked ? "#e8ecf1" : i === S.selPt ? "#0b0b0b" : "#fff"}" stroke="${it.locked ? "#8a97a6" : i === S.selPt ? "#0b0b0b" : col}" stroke-width="2"/>`); });
@@ -5698,6 +5730,7 @@ function drawNow(){
   const c = S.cond ? cond(S.cond) : null, cur = S.cursor;
   let live = "";
   if (S.tool === "wallpick" && S.wpk && S.wpk.key === S.key) { if (S.wpk.pts) dyn.push(wpSvg(S.wpk)); live = "Wall pick: " + (S.wpk.pts ? wpText(S.wpk) : wpIn(S.wpk.t) + '" apart — click to take the wall'); }
+  if (S.tool === "beampick" && S.bpk && S.bpk.key === S.key) { dyn.push(bpSvg(S.bpk.r)); live = "Beam pick: " + bpText(S.bpk.r); }
   if (S.tool === "linepick" && S.lpk && S.lpk.key === S.key && S.lpk.pts.length > 1) { dyn.push(lpSvg(S.lpk, c)); live = "Line pick: " + lpText(S.lpk, c); }   // the run a click would take
   if (S.tool === "stretch" && S.str && cur) dyn.push(...stretchPreview(cur));
   if (S.autoPrev && S.autoPrev.key === S.key) { dyn.push(`<polygon points="${S.autoPrev.pts.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")}" fill="#e8a33d" fill-opacity=".18" stroke="#c77700" stroke-width="2.5" stroke-dasharray="8 5"/>`);
@@ -6979,7 +7012,8 @@ async function removePdf(fid, moved){
   savePr = P.proj; await flushSave(); await backupNow("before removing " + f.name).catch(() => {});
   const pr = P.proj, mine = k => String(k).split(":")[0] === fid;
   pr.files = pr.files.filter(x => x.id !== fid); pr.items = pr.items.filter(i => i.file !== fid); pr.marks = (pr.marks || []).filter(m => m.file !== fid);
-  ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) delete pr[n][k]; })); ["pageOrder", "pageHide", "flShare"].forEach(n => { if (pr[n]) pr[n] = pr[n].filter(k => !mine(k)); });
+  ["missed", "beamNo", "blockLearn"].forEach(n => { if (pr[n]) pr[n] = pr[n].filter(m => m.file !== fid); });
+  ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec", "planCols"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) delete pr[n][k]; })); ["pageOrder", "pageHide", "flShare"].forEach(n => { if (pr[n]) pr[n] = pr[n].filter(k => !mine(k)); });
   ["cadEd", "bbImp"].forEach(n => { if (pr[n]) delete pr[n][fid]; }); if (pr.levels) pr.levels = pr.levels.filter(l => l.file !== fid);   // (its AutoCAD edits, Bluebeam import and spot levels: nothing left of it in the project)
   if (pr.pins) pr.pins = pr.pins.filter(k => !mine(k)); if (S.pgSel) [...S.pgSel].forEach(k => { if (mine(k)) S.pgSel.delete(k); });
   if (pr.layersOff) delete pr.layersOff[fid]; if (pr.clean) delete pr.clean[fid]; if (pr.last && pr.last.file === fid) pr.last = {};
@@ -7024,7 +7058,8 @@ async function moveFolder(fid){
     tp.files.push(JSON.parse(JSON.stringify(f)));
     its.forEach(i => { const n = JSON.parse(JSON.stringify(i)); n.cond = cmap[i.cond] || n.cond; tp.items.push(n); });
     mks.forEach(m => { const n = JSON.parse(JSON.stringify(m)); if (Array.isArray(n.conds)) n.conds = n.conds.map(id => cmap[id]).filter(Boolean); if (n.layer != null) { if (lmap[n.layer]) n.layer = lmap[n.layer]; else delete n.layer; } (tp.marks = tp.marks || []).push(n); });
-    ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) { (tp[n] = tp[n] || {})[k] = JSON.parse(JSON.stringify(pr[n][k])); } }));   // (its scan lines too)
+    ["missed", "beamNo", "blockLearn"].forEach(n => { const L = (pr[n] || []).filter(m => m.file === fid); if (L.length) tp[n] = (tp[n] || []).concat(JSON.parse(JSON.stringify(L))); });
+    ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec", "planCols"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) { (tp[n] = tp[n] || {})[k] = JSON.parse(JSON.stringify(pr[n][k])); } }));   // (its scan lines too)
     ["pageOrder", "pageHide", "flShare", "pins"].forEach(n => { const L = (pr[n] || []).filter(mine); if (L.length) tp[n] = (tp[n] || []).concat(L); });
     ["layersOff", "clean", "bbImp", "cadEd"].forEach(n => { if (pr[n] && pr[n][fid]) (tp[n] = tp[n] || {})[fid] = JSON.parse(JSON.stringify(pr[n][fid])); });
     if (pr.levels) { const L = pr.levels.filter(l => l.file === fid); if (L.length) tp.levels = (tp.levels || []).concat(JSON.parse(JSON.stringify(L))); }
@@ -7534,7 +7569,7 @@ function lockSel(){
 function delObjects(ids){
   const objs = [...ids].map(objById).filter(Boolean), lk = objs.filter(o => o.locked).length, del = new Set(objs.filter(o => !o.locked).map(o => o.id));
   if (!del.size) return lockedMsg();
-  mutate(() => { P.proj.items = P.proj.items.filter(i => !del.has(i.id)); P.proj.marks = (P.proj.marks || []).filter(m => !del.has(m.id)); }, "Delete " + del.size + " object" + (del.size > 1 ? "s" : ""));
+  mutate(() => { P.proj.items = P.proj.items.filter(i => !del.has(i.id) && !(i.beamCut && !isTheirs(i) && del.has(i.of))); P.proj.marks = (P.proj.marks || []).filter(m => !del.has(m.id)); }, "Delete " + del.size + " object" + (del.size > 1 ? "s" : ""));
   setSel([...ids].filter(id => !del.has(id))); refresh();
   toast(del.size + " deleted" + (lk ? " · " + lk + " locked left" : "") + " — Ctrl+Z brings " + (del.size > 1 ? "them" : "it") + " back", 2600);
 }
@@ -11524,7 +11559,7 @@ async function tbDialog(){
    starts its tool; several ticked are added in one step. Auto takeoff puts the free agents and the fast tools (rooms in a window,
    the whole floor traced) in one menu. Nos ×N gives every new area, run, cut-out and opening that Nos until set back to ×1 — a
    typical floor or unit measured once; a count stays one marker a click. *3 + Enter while drawing gives one shape Nos 3. */
-function ribRepeatable(t){ return ["draw", "linepick", "wallpick", "rect", "circle", "polygon", "auto", "count", "vsearch", "ded", "dedrect", "open", "measure", "angle", "radius"].indexOf(t) >= 0; }
+function ribRepeatable(t){ return ["draw", "linepick", "wallpick", "beampick", "rect", "circle", "polygon", "auto", "count", "vsearch", "ded", "dedrect", "open", "measure", "angle", "radius"].indexOf(t) >= 0; }
 function nosTool(t){ return ["draw", "linepick", "rect", "circle", "polygon", "auto", "ded", "dedrect", "open"].indexOf(t) >= 0; }
 /* the contact number: shown on a click of the phone button in the top bar (no longer in the window's title) */
 const CONTACT_NO = "03016-5486522";
@@ -11705,7 +11740,7 @@ function autoMenu(){
     {t: "Full takeoff — rooms, walls, doors / windows, finishes…", fn: ag("fulltakeoff")},
     {t: "Rooms — every named room on this page", fn: ag("rooms"), dis: !pg}, {t: "Rooms in box — box part of the plan (a window)", fn: autoWindowUI, dis: !pg},
     {t: "Trace floor — the whole floor from the drawing's wall layers", fn: ag("tracefloor"), dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("apartment"), dis: !pg}, {sep: 1},
-    {t: "Walls — from their two face lines…", fn: ag("walls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("beams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("slabs"), dis: !pg || !$("agSlabs")}, {t: "Columns and RCC walls — by size and thickness, with their caps…", fn: ag("columns"), dis: !pg || !$("agCols")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("blocks"), dis: !pg || !$("agBlock")}, {t: "Lintels — over the openings of the walls, by width and wall…", fn: ag("lintels"), dis: !P.proj},
+    {t: "Walls — from their two face lines…", fn: ag("walls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("beams"), dis: !pg || !$("agBeams")}, {t: "Beam pick — one beam by a click on it", fn: () => setTool("beampick"), dis: !pg}, {t: "Slabs — outline and openings deducted…", fn: ag("slabs"), dis: !pg || !$("agSlabs")}, {t: "Columns and RCC walls — by size and thickness, with their caps…", fn: ag("columns"), dis: !pg || !$("agCols")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("blocks"), dis: !pg || !$("agBlock")}, {t: "Lintels — over the openings of the walls, by width and wall…", fn: ag("lintels"), dis: !P.proj},
     {t: "Doors / windows — tags and schedules…", fn: ag("doorswin"), dis: !pg}, {t: "Finishes — plaster, paint, skirting, ceiling per room…", fn: ag("finishes"), dis: !pg},
     {t: "Name rooms by contents (this page)", fn: ag("namerooms"), dis: !pg}, {t: "Hatch areas — ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply skills — what your team takes off with each room", fn: ag("learnapply"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: ag("learned")}, {t: "My symbols — count the WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {t: "Count tags… — every tag-like label (D1, W2, C3…) with its count; tick to count", fn: () => labelsDialog(), dis: !pg}, {sep: 1},
     {t: "Spot levels — earthworks: click in, or read those written…", fn: () => levelsMenu(), dis: !pg}, {t: "Cut / fill — earthworks from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
@@ -13644,6 +13679,7 @@ async function reviewAct(a, id){
       if (it.blockAuto && it.kind === "shape" && k) { const leg = it.pts.slice(1).map((b, i) => [it.pts[i], b]), M = P.proj.missed = P.proj.missed || [];   // a wall: remembered, and the openings the agent put in it go with it
         leg.forEach(([a2, b]) => M.push({id: uid("M"), file: it.file, page: it.page, a: a2.map(r3), b: b.map(r3), t: +(x.c.t) || 0.67, type: x.c.blockKey, why: "rejected", ft: r3(dist(a2, b) / k), st: "no", run: true}));
         P.proj.items.forEach(o => { if (o.kind === "open" && o.blockAuto && !isTheirs(o) && o.cond === it.cond && o.file === it.file && o.page === it.page && o.pts.every(p => leg.some(([a2, b]) => distSeg(p, a2, b) <= 0.1 * k))) go.add(o.id); }); }
+      if (it.beamAuto && it.kind === "shape" && k) { const M = P.proj.beamNo = P.proj.beamNo || []; it.pts.slice(1).forEach((b, i) => M.push({file: it.file, page: it.page, a: it.pts[i].map(r3), b: b.map(r3)})); P.proj.items.forEach(o => { if (o.beamCut && o.of === it.id && !isTheirs(o)) go.add(o.id); }); }   // (a beam: the same)
       P.proj.items = P.proj.items.filter(o => !go.has(o.id)); }, "Reject " + x.name)); }
   if (a === "no") return reviewDone([x.id], () => mutate(() => { x.m.st = "no"; }, "Ignore: not a wall"));
   if (a === "ok") {   // a "wall?" taken: a run of the block it would be, checked by you
@@ -15669,7 +15705,8 @@ function wire(){
     const b = e.target.closest("[data-bact]"); if (b) return b.dataset.bact === "open" ? openingsDialog() : b.dataset.bact === "mat" ? matDialog() : revCompareDialog(); });
   $("bill").addEventListener("change", e => { if (e.target.id === "billGrp") { S.billGrp = e.target.value; renderBill(); } if (e.target.id === "billSplit") { S.billSplit = e.target.checked; pref("tkBillSplit", S.billSplit ? "1" : "0"); renderBill(); } });
   $("bSheet").onclick = () => P.proj && sheetInfoDialog();
-  $("aiLog").addEventListener("click", e => { const b = e.target.closest("[data-rvopen]"); if (b && P.proj) reviewOpen(b.dataset.rvopen); if (e.target.closest("[data-lintels]") && P.proj) lintelsDialog(); });
+  $("aiLog").addEventListener("click", e => { const b = e.target.closest("[data-rvopen]"); if (b && P.proj) reviewOpen(b.dataset.rvopen); if (e.target.closest("[data-lintels]") && P.proj) lintelsDialog();
+    const bk = e.target.closest("[data-beamback]"); if (bk && P.proj) { const kk = bk.dataset.beamback, n = (P.proj.beamNo || []).filter(m => keyOf(m.file, m.page) === kk).length; bk.disabled = true; if (n) { mutate(() => { P.proj.beamNo = P.proj.beamNo.filter(m => keyOf(m.file, m.page) !== kk); }, "Rejected beams allowed again"); toast("Run 🏗 Beams again: they are drawn with the others", 3000); } } });
   $("qaBar").addEventListener("click", e => {
     const f = e.target.closest("[data-qf]"); if (f) { S.qaFilter = S.qaFilter === f.dataset.qf ? "" : f.dataset.qf; renderSheet(); renderQaBar(); return; }
     const a = e.target.closest("[data-qact]"); if (a && a.dataset.qact === "next") return nextUnchecked(1); if (a && a.dataset.qact === "prev") return nextUnchecked(-1); if (a && a.dataset.qact === "list") return reviewOpen(); if (a) setQa(P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.qa !== "checked"), "checked");
@@ -19322,6 +19359,14 @@ function beamCore(segs, kind, texts, k, o){
       if (c) { R.mark = c.Q.mark; R.inherited = true; if (c.Q.depth) { R.depth = c.Q.depth; R.from = "span"; } ch = true; } });
     if (!ch) break; }
   const used = new Set(runs.filter(r => r.mt).map(r => r.mt)), lonely = marks.filter(m => !used.has(m));
+  /* two beams as wide crossing: the deeper runs on and the other stops at its faces (their depths are read only here) */
+  const one2 = (p, q) => Math.abs(p.depth - q.depth) < 0.02 && (!p.mark || !q.mark || p.mark === q.mark);   // (its two halves: one beam, not two of different marks)
+  for (let i = 0, turns = 0; i < runs.length && turns < 2000; i++) { const R = runs[i]; if (!(R.depth > 0) || R.pts || R.taper) continue; const L = D(R.a, R.b), u = [(R.b[0] - R.a[0]) / L, (R.b[1] - R.a[1]) / L], loc = p => [(p[0] - R.a[0]) * u[0] + (p[1] - R.a[1]) * u[1], (p[1] - R.a[1]) * u[0] - (p[0] - R.a[0]) * u[1]], hw = R.w * k / 2, tl = Math.max(tol, 0.06 * k), side = {};
+    runs.forEach(Q => { if (Q === R || Q.pts || Q.taper || !(Q.depth > R.depth + 0.04) || Math.abs(Q.w - R.w) > 0.045 || Math.abs(Q.u[0] * u[0] + Q.u[1] * u[1]) > 0.2) return; ["a", "b"].forEach(e => { const [t, o] = loc(Q[e]); if (t > hw && t < L - hw && Math.abs(Math.abs(o) - hw) <= tl) (side[Math.round(t / (0.25 * k))] = side[Math.round(t / (0.25 * k))] || []).push({Q, e, t, s: Math.sign(o)}); }); });
+    const pr = Object.values(side).find(x => x.some(q => q.s > 0 && x.some(z => z.s < 0 && one2(q.Q, z.Q)))); if (!pr) continue; const A = pr.find(q => q.s < 0 && pr.some(z => z.s > 0 && one2(q.Q, z.Q))), B = pr.find(q => q.s > 0 && one2(q.Q, A.Q)), t = (A.t + B.t) / 2, far = q => q.Q[q.e === "a" ? "b" : "a"], fe = q => q.Q[q.e === "a" ? "endB" : "endA"], M = A.Q.mt ? A.Q : B.Q, a = far(A), b = far(B), t0 = M.u[0] * a[0] + M.u[1] * a[1], t1 = M.u[0] * b[0] + M.u[1] * b[1], w2 = (A.Q.w * k / 2) / Math.max(0.5, Math.abs(M.u[0] * u[1] - M.u[1] * u[0]));
+    const one = Object.assign({}, M, {a, b, endA: fe(A), endB: fe(B), t0: Math.min(t0, t1), t1: Math.max(t0, t1)}), at = d => [R.a[0] + u[0] * d, R.a[1] + u[1] * d], cut = (p, q, x) => { const c0 = R.u[0] * p[0] + R.u[1] * p[1], c1 = R.u[0] * q[0] + R.u[1] * q[1]; return Object.assign({}, R, {a: p, b: q, t0: Math.min(c0, c1), t1: Math.max(c0, c1), crossCut: true}, x); };
+    const parts = [cut(R.a, at(t - w2), {endB: "beam"}), cut(at(t + w2), R.b, {endA: "beam"})].filter(q => D(q.a, q.b) > 0.3 * k); if (R.mt && parts.length > 1) { const [p, q] = parts, d = r => distSeg(R.mt.p, r.a, r.b), z = d(p) <= d(q) ? q : p; delete z.mt; z.inherited = true; }
+    [A.Q, B.Q].forEach(q => runs.splice(runs.indexOf(q), 1)); runs.splice(runs.indexOf(R), 1, ...parts); runs.push(one); turns++; i = -1; }
   /* centre to centre beside the clear length: half of what each end rests on — the column or wall it runs into (up to 5 ft of it), or the
      beam it frames into (half that beam's width) */
   runs.forEach(R => { const P2 = R.pts || [R.a, R.b]; let add = 0; [[P2[0], P2[1]], [P2[P2.length - 1], P2[P2.length - 2]]].forEach(([E, F]) => { const L = D(E, F) || 1, v = [(E[0] - F[0]) / L, (E[1] - F[1]) / L], at = t => [E[0] + v[0] * t, E[1] + v[1] * t];
@@ -19329,19 +19374,57 @@ function beamCore(segs, kind, texts, k, o){
       let best = null; runs.forEach(Q => { if (Q === R || Q.pts || Math.abs(Q.u[0] * v[0] + Q.u[1] * v[1]) > 0.95) return; const q = D(Q.a, Q.b), t = (E[0] - Q.a[0]) * Q.u[0] + (E[1] - Q.a[1]) * Q.u[1], o = Math.abs((E[1] - Q.a[1]) * Q.u[0] - (E[0] - Q.a[0]) * Q.u[1]), sgn = Q.u[0] * (Q.b[0] - Q.a[0]) + Q.u[1] * (Q.b[1] - Q.a[1]) < 0 ? -t : t;
         if (o > Q.w * k / 2 + 0.35 * k || sgn < -k || sgn > q + k) return; if (best == null || Math.abs(o - Q.w * k / 2) < best.d) best = {d: Math.abs(o - Q.w * k / 2), w: Q.w}; }); if (best && best.d <= 0.35 * k) add += best.w / 2; });
     R.cc = polyLen2(P2) / k + add; });
-  runs.forEach(r => { delete r.gr; delete r.mt; });
+  runs.forEach(r => { if (r.mt) r.lb = r.mt; delete r.gr; delete r.mt; });   // (lb: its own label)
   return {runs, lonely, left, alone: loose, schedule: sch.sizes.size, twice: sch.twice || []};
 }
 function beamWidthIn(w){ return Math.round(w * 12 * 2) / 2; }
+/* the beam under a click: on either edge, between them, or on its mark (F: findBeams') -> its run, or null */
+function beamAt(F, p, k){
+  const inTx = m => { const x = m.t, a = +x.r || 0, h = x.h || 6, w = x.w || 0.55 * h * String(x.s || "").length, dx = p[0] - x.x, dy = p[1] - x.y, s = dx * Math.cos(a) + dy * Math.sin(a), o = -dx * Math.sin(a) + dy * Math.cos(a), g = 0.3 * h; return s >= -g && s <= w + g && o >= -h - g && o <= g; };
+  const byL = F.runs.find(r => r.lb && inTx(r.lb)); if (byL) return byL;
+  const d = r => { const L = r.pts || [r.a, r.b]; return Math.min(...L.slice(1).map((q, i) => distSeg(p, L[i], q))); }, L = F.runs.map(r => ({r, d: d(r)})).filter(x => x.d <= x.r.w * k / 2 + Math.max(0.25 * k, 4 / S.view.s)).sort((a, b) => a.d - b.d); return L[0] ? L[0].r : null;
+}
+/* the columns of the page open, kept with the project (page units: middle and sides), to lay its beam plan over another floor plan */
+function planColsKeep(k){
+  if (!WL) return; try { const L = rccHere(k, null).cols.slice(0, 3000).map(c => [c.at[0], c.at[1], c.mn, c.mx].map(v => +v.toFixed(3))); P.proj.planCols = P.proj.planCols || {}; if (L.length) P.proj.planCols[S.key] = L; else delete P.proj.planCols[S.key]; } catch (e) { console.warn("planCols", e); }
+}
+/* beams billed at their full depth hold the slab's concrete within their own width: that width is cut out of the page's slabs, a row for each beam (inside mutate) */
+function beamSlabCut(k){
+  const go = new Set(P.proj.items.filter(i => i.beamCut && onPage(i) && !isTheirs(i))); if (go.size) { P.proj.items = P.proj.items.filter(i => !go.has(i)); AG_GONE.push(...go); }
+  const B = P.proj.items.filter(i => i.bfull && i.beamAuto && +i.bw > 0 && onPage(i) && i.kind === "shape"), SL = P.proj.items.filter(i => { const c = cond(i.cond); return onPage(i) && i.kind === "shape" && c && c.type === "area" && !i.colAuto && (i.slabAuto || c.group === "Slabs" || /\bslab/i.test(c.name)); }), has = P.proj.items.filter(i => i.beamCut && onPage(i)), HO = P.proj.items.filter(i => i.kind === "ded" && !i.beamCut && onPage(i)); let n = 0, sft = 0; if (!B.length || !SL.length) return {n, sft, slabs: SL.length};
+  B.forEach(b => { const Q = b.pts, h = b.bw * k / 2, nr = Q.map((p, i) => { const a = Q[Math.max(0, i - 1)], c = Q[Math.min(Q.length - 1, i + 1)], l = dist(a, c) || 1; return [-(c[1] - a[1]) / l, (c[0] - a[0]) / l]; }), pts = Q.map((p, i) => [p[0] + nr[i][0] * h, p[1] + nr[i][1] * h]).concat(Q.map((p, i) => [p[0] - nr[i][0] * h, p[1] - nr[i][1] * h]).reverse());
+    const m = Q.length > 2 ? Q[Q.length >> 1] : [(Q[0][0] + Q[1][0]) / 2, (Q[0][1] + Q[1][1]) / 2], host = SL.find(s => pointInPoly(m, itemPoly(s))); if (!host || HO.some(h => h.cond === host.cond && pointInPoly(m, itemPoly(h)))) return; const it = {id: uid("I"), cond: host.cond, file: S.fileId, page: S.pageNo, kind: "ded", pts, nos: 1, ai: true, beamCut: true, of: b.id, label: "beam " + (b.label ? b.label + " " : "") + "at its full depth"}; if (onTop(it, has, k)) return;
+    P.proj.items.push(it); n++; sft += polyArea(pts) / k / k; });
+  return {n, sft: +sft.toFixed(2), slabs: SL.length};
+}
+/* the beam plans measured in this project: the spans of a page, plan by plan (spans over 15 ft apart are another plan's) -> [{key, items, box (page units), k}] */
+function beamPlans(){
+  const by = new Map(); P.proj.items.forEach(i => { if (i.beamAuto && i.kind === "shape" && +i.bw > 0) { const kk = keyOf(i.file, i.page); if (!by.has(kk)) by.set(kk, []); by.get(kk).push(i); } }); const out = [];
+  by.forEach((L, key) => { const k = +((P.proj.scales[key] || {}).ptPerFt) || 0; if (!(k > 0)) return; const g = 7.5 * k, bx = i => { const x = i.pts.map(p => p[0]), y = i.pts.map(p => p[1]); return [Math.min(...x) - g, Math.min(...y) - g, Math.max(...x) + g, Math.max(...y) + g]; }; let C = L.map(i => ({b: bx(i), items: [i]}));
+    for (let ch = true; ch;) { ch = false; const R = []; C.sort((a, b) => a.b[0] - b.b[0]).forEach(c => { const h = R.find(q => q.b[2] >= c.b[0] && q.b[3] >= c.b[1] && c.b[3] >= q.b[1] && c.b[2] >= q.b[0]); if (h) { h.b = [Math.min(h.b[0], c.b[0]), Math.min(h.b[1], c.b[1]), Math.max(h.b[2], c.b[2]), Math.max(h.b[3], c.b[3])]; h.items = h.items.concat(c.items); ch = true; } else R.push(c); }); C = R; }
+    C.filter(c => c.items.length >= 3 || C.length === 1).sort((a, b) => a.b[0] - b.b[0] || a.b[1] - b.b[1]).forEach((c, n) => out.push({id: key + "|" + n, key, k, items: c.items, box: [c.b[0] + g, c.b[1] + g, c.b[2] - g, c.b[3] - g]})); });
+  return out;
+}
+/* the walls of the page open that stand under the beams of a plan measured elsewhere: the two plans laid over each other by the columns both show. pieces: [{a, b, t}]
+   -> {rows: [{i, a, b, L, d, mark}], shift, plan} or {err} */
+function beamsOver(plan, pieces, k, dDef){
+  if (plan.key === S.key) planColsKeep(k);   // (the framing plan is on this page: its columns as they are now)
+  const CA = ((P.proj.planCols || {})[plan.key] || []).map(c => ({x: c[0] / plan.k, y: c[1] / plan.k, a: c[2] / plan.k, b: c[3] / plan.k})), m = 6, B0 = plan.box.map(v => v / plan.k), A = CA.filter(c => c.x > B0[0] - m && c.x < B0[2] + m && c.y > B0[1] - m && c.y < B0[3] + m), ft = p => [p[0] / k, p[1] / k];
+  if (A.length < 3) return {err: "no columns were read on the beam plan — open it, run 🏗 Beams once more, then come back"};
+  const xs = pieces.flatMap(q => [q.a[0], q.b[0]]), ys = pieces.flatMap(q => [q.a[1], q.b[1]]), W = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], inW = p => p[0] > W[0] - 15 * k && p[0] < W[2] + 15 * k && p[1] > W[1] - 15 * k && p[1] < W[3] + 15 * k, H = rccHere(k, null), L = H.cols.map(c => ({x: c.at[0] / k, y: c.at[1] / k, a: c.mn / k, b: c.mx / k, at: c.at})).concat(concreteHere(k).filter(b => b.mn >= 0.5 * k && b.mx <= 8 * k).map(b => { const c = polyCentroid(b.P); return {x: c[0] / k, y: c[1] / k, a: b.mn / k, b: b.mx / k, at: c}; })), C = []; L.forEach(c => { if (inW(c.at) && !C.some(q => Math.abs(q.x - c.x) < 0.5 && Math.abs(q.y - c.y) < 0.5)) C.push(c); });
+  const s = WL.planShift(A, C); if (!WL.planSure(s)) return {err: C.length < 3 ? "no columns were found on this floor plan to line the two up by" : "the two plans do not line up for certain" + (s ? " (" + s.n + " of " + s.of + " columns meet" + (s.next ? ", and " + s.next + " in another position" : "") + ")" + (s.n - s.next < Math.max(2, 0.1 * s.n) ? " — with several floors on this sheet, box one of them (Where)" : "") : "")};
+  const BM = plan.items.flatMap(i => i.pts.slice(1).map((q, n) => ({a: i.pts[n], b: q})).map(l => ({a: [l.a[0] / plan.k + s.dx, l.a[1] / plan.k + s.dy], b: [l.b[0] / plan.k + s.dx, l.b[1] / plan.k + s.dy], w: +i.bw, d: +i.bd > 0 ? +i.bd : dDef, mark: i.label || "", no: !(+i.bd > 0)}))).filter(b => b.d > 0);
+  const WW = pieces.map(q => ({a: ft(q.a), b: ft(q.b), t: q.t})), R = WL.beamsOnWalls(WW, BM); return {shift: s, plan, beams: BM.length, rows: R.map(r => { const w = pieces[r.i], l = dist(w.a, w.b), at = v => [w.a[0] + (w.b[0] - w.a[0]) * v * k / l, w.a[1] + (w.b[1] - w.a[1]) * v * k / l], b = BM[r.j]; return {i: r.i, a: at(r.from), b: at(r.to), L: r.L, d: b.d, mark: b.mark, no: b.no}; }), bare: plan.items.filter(i => !(+i.bd > 0)).length};
+}
 async function beamsAgent(o){
-  await measReady;
+  await measReady; await wallsReady;
   o = o || {}; const k = curScale(); if (!k) return {error: "Set the page scale first (K) — an AutoCAD drawing has it already."};
   if (scaleDoubt()) return {error: "The page scale is doubtful — the drawing measures " + scaleDoubt().label + ", not the note. Settle it first (scale chip)."};
   const g = S.geo[S.key]; if (!g) return {error: "Open a drawing page first."};
   if (o.from == null && S.beamFrom && S.beamFrom[S.fileId]) o = Object.assign({}, o, {from: S.beamFrom[S.fileId]});   // (the layer last picked for this drawing in 🏗 Beams)
   const rect = o.page ? null : (o.rect || viewRect()), from = String(o.from || ""), none = {runs: [], lonely: [], layers: [], how: "none"};
-  let F = from !== "picture" && g.segs.length ? findBeams(rect, o) : none; if (F.error) F = none;
-  if (F.how !== "named" && F.how !== "chosen" && from !== "lines" && (from === "picture" || g.images > 0 || !g.segs.length)) {
+  let F = o.F || (from !== "picture" && g.segs.length ? findBeams(rect, o) : none); if (F.error) F = none;
+  if (!o.F && F.how !== "named" && F.how !== "chosen" && from !== "lines" && (from === "picture" || g.images > 0 || !g.segs.length)) {
     /* the plan is a picture — Revit prints a whole sheet as one when any view on it is shaded (raster processing), or a scan: its lines read off
        the pixels (beamPixLines), and whichever reads more beams, the PDF's own lines or the picture's, is taken */
     if (o.busy) o.busy("Reading the beams off the page's picture…");
@@ -19355,20 +19438,23 @@ async function beamsAgent(o){
   /* a condition has one H: beams of one width and different depths are conditions of their own (B1 (12x18) and B2 (12x30) under one H are
      billed wrong, whichever depth it takes), and a beam with no depth on the drawing is not given another's. o.slab (ft): the slab the
      beams carry — H is then the depth below it, for a slab measured over its beams */
-  const sl0 = slabHere(); if (o.slab == null) o = Object.assign({}, o, {slab: sl0.t});   // (the slab runs over the beams: its thickness as measured or noted here, unless told; 0: full depth)
+  const sl0 = slabHere(), told0 = o.slab === 0 || o.slab === "0"; if (o.slab == null) o = Object.assign({}, o, {slab: sl0.t});   // (the slab runs over the beams: its thickness as measured or noted here, unless told; 0: full depth)
   /* no depth on the drawing: the depth most of this floor's beams of that width have, else most of all of them — "to check"; none has one: the length alone */
   const bare = F.runs.filter(r => !(r.depth > 0)); if (bare.length && !(+o.h > 0)) { const usual = L => { const m = new Map(); let all = 0; L.forEach(r => { if (!(r.depth > 0) || r.flag) return; const l = dist(r.a, r.b), q = r3(r.depth); all += l; m.set(q, (m.get(q) || 0) + l); }); const b = [...m.entries()].sort((x, y) => y[1] - x[1])[0]; return b && L.filter(r => r.depth > 0 && !r.flag).length >= 3 && b[1] >= 0.5 * all ? b[0] : 0; };
     const wk = r => beamWidthIn(r.w), byW = new Map(); F.runs.forEach(r => { const w = wk(r); if (!byW.has(w)) byW.set(w, []); byW.get(w).push(r); }); const any = usual(F.runs), of = new Map([...byW].map(([w, L]) => [w, usual(L) || any])); bare.forEach(r => { const d = of.get(wk(r)); if (d) { r.depth = d; r.from = "usual"; } }); }
-  const grp = o.group || "width", dep = r => r.depth > 0 ? r.depth : +o.h > 0 ? +o.h : 0, under = r => +o.slab > 0 && dep(r) > +o.slab, inn = v => String(+(v * 12).toFixed(2));
+  /* one beam, by a click on it (o.only: the point) — or every one but those you rejected here */
+  if (o.only) { const h = beamAt(F, o.only, k); if (!h) return {error: "No beam there: click on one of its two edges, between them, or on its mark"}; F = Object.assign({}, F, {runs: [h], lonely: []}); }
+  let nNo = 0; if (!o.only) { const no = ((P.proj && P.proj.beamNo) || []).filter(m => m.file === S.fileId && m.page === S.pageNo); if (no.length) { const keep = F.runs.filter(r => { const L = r.pts || [r.a, r.b]; return !(runClear(L, no.map(m => [m.a, m.b]), k, 0.33).reduce((a, q) => a + polyLen(q), 0) < 0.5 * polyLen(L)); }); nNo = F.runs.length - keep.length; F = Object.assign({}, F, {runs: keep}); if (!keep.length) return {error: "Every beam found here is one you rejected before.", rejected: nNo}; } }
+  const grp = o.group || "width", dep = r => r.depth > 0 ? r.depth : +o.h > 0 ? +o.h : 0, under = r => +o.slab > 0 && dep(r) > +o.slab, full = r => told0 && dep(r) > 0, inn = v => String(+(v * 12).toFixed(2));
   const wide = r => r.taper ? r.taper.map(beamWidthIn).join("\" to ") + "\" wide, tapering" : beamWidthIn(r.w) + "\" wide", pre = r => String(r.mark || "").replace(/[-\d].*$/, "");
   const who = r => grp === "mark" ? (r.mark || "Unmarked beam") + " — " : grp === "prefix" ? (pre(r) ? pre(r) + " beams" : "Unmarked beams") + " — " : "";
   const name = r => who(r) + "Beam " + wide(r) + (dep(r) ? " × " + inn(dep(r)) + "\" deep" + (under(r) ? ", below a " + inn(+o.slab) + "\" slab" : "") : "") + " (centre line)", name0 = r => who(r) + "Beam " + wide(r) + " (centre line)", key = name;   // (name0: as conditions were named before the depth was in it)
   const bx = runBox(), lim = rect || bx, cut = p => bx ? clipRun(p, bx) : [p];
   if (bx) { F = Object.assign({}, F, {runs: F.runs.filter(r => cut(r.pts || [r.a, r.b]).length), lonely: F.lonely.filter(m => inArea(bx, [m.t.x, m.t.y]))}); if (!F.runs.length) return {error: "No beams found inside the boxed area."}; }
   const byK = new Map(); F.runs.forEach(r => { const kk = key(r); if (!byK.has(kk)) byK.set(kk, []); byK.get(kk).push(r); });
-  const made = []; let total = 0, nKept = 0;
+  const made = []; let total = 0, nKept = 0, cutS = {n: 0, sft: 0, slabs: 0}, nPut = 0;
   mutate(() => {
-    nKept = agentClear(i => i.beamAuto && onPage(i) && (!rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]))).length;
+    nKept = o.only ? 0 : agentClear(i => i.beamAuto && onPage(i) && (!rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]))).length;
     const bc = new Set(P.proj.conds.filter(c => c.type === "linear" && c.group === "Beams").map(c => c.id)), on = P.proj.items.filter(i => onPage(i) && i.kind === "shape" && !i.shape && (i.beamAuto || bc.has(i.cond))), th = placesOf(on), now = new Map();   // on: the spans that stay — a person's, and those outside the view
     const put = (id, len, mark) => { const n = now.get(id) || {len: 0, n: 0, marks: new Set()}; n.len += len; n.n++; if (mark) n.marks.add(mark); now.set(id, n); };
     [...byK.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([nm, L]) => { const r0 = L[0], H = r3(dep(r0) - (under(r0) ? +o.slab : 0)), line = r => r.pts || [r.a, r.b];
@@ -19376,16 +19462,19 @@ async function beamsAgent(o){
       let c = P.proj.conds.find(x => x.type === "linear" && x.name === nm) || (H ? P.proj.conds.find(x => x.type === "linear" && x.name === name0(r0) && Math.abs(+x.h - H) < 0.005) : null);
       if (!c) { c = {id: uid("C"), name: nm, type: "linear", unit: "ft", color: COLORS[(P.proj.conds.length + made.length) % COLORS.length], h: H || "", t: +((r0.taper ? (beamWidthIn(r0.taper[0]) + beamWidthIn(r0.taper[1])) / 2 : beamWidthIn(r0.w)) / 12).toFixed(4), faces: 1, dedMin: 0, group: "Beams"}; P.proj.conds.push(c); }
       else if (H && !(+c.h > 0) && !P.proj.items.some(i => i.cond === c.id)) c.h = H;   // (an H you cleared on a condition in use stays blank)
-      Pc.forEach(({r, pts}) => { const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, beamAuto: true, label: r.mark || "", bw: +r.w.toFixed(4)}; if (dep(r) > 0) { it.bd = +(+dep(r)).toFixed(4); it.bds = r.depth > 0 ? r.from || "label" : "given"; }   // (its width and depth, and where the depth is from)
-        if (r.cc > 0 && Math.abs(polyLen(pts) - polyLen(line(r))) < 0.01 * k) it.cc = +r.cc.toFixed(3); const nt = [r.flag, r.from === "usual" ? "no depth on the drawing: " + inn(r.depth) + "\" is this floor's usual one — check" : "", r.taper ? "tapers " + wide(r).replace(" wide, tapering", "") + " — T is the mean width" : "", r.curve ? "curved, " + f3(r.curve) + " ft radius on its centre line" : ""].filter(Boolean).join("; "); if (nt) it.note = nt; P.proj.items.push(it); put(c.id, polyLen(pts) / k, r.mark); }); });
+      Pc.forEach(({r, pts}) => { const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, beamAuto: true, label: r.mark || "", bw: +r.w.toFixed(4)}; if (o.only) delete it.ai; if (full(r)) it.bfull = true; if (dep(r) > 0) { it.bd = +(+dep(r)).toFixed(4); it.bds = r.depth > 0 ? r.from || "label" : "given"; }   // (its width and depth, and where the depth is from)
+        if (r.cc > 0 && Math.abs(polyLen(pts) - polyLen(line(r))) < 0.01 * k) it.cc = +r.cc.toFixed(3); const nt = [r.flag, r.from === "usual" ? "no depth on the drawing: " + inn(r.depth) + "\" is this floor's usual one — check" : "", r.taper ? "tapers " + wide(r).replace(" wide, tapering", "") + " — T is the mean width" : "", r.curve ? "curved, " + f3(r.curve) + " ft radius on its centre line" : ""].filter(Boolean).join("; "); if (nt) it.note = nt; P.proj.items.push(it); nPut++; if (o.only) S.sel = it.id; put(c.id, polyLen(pts) / k, r.mark); }); });
     on.forEach(i => { const len = (lim ? clipRun(i.pts, lim) : [i.pts]).reduce((a, q) => a + polyLen(q), 0) / k; if (len > 0) put(i.cond, len, i.label); });
     [...now.entries()].sort((a, b) => b[1].n - a[1].n).forEach(([id, n]) => { const c = cond(id); if (!c) return; total += n.len; made.push({cond: c.name, id, spans: n.n, length_ft: +n.len.toFixed(3), width_in: beamWidthIn(+c.t || 0), marks: n.marks.size, h_ft: +c.h || 0, cft: +c.h > 0 && +c.t > 0 ? +(n.len * c.h * c.t).toFixed(3) : 0}); });
-  }, "Beam centre lines");
+    if (!o.only || told0) cutS = beamSlabCut(k);
+  }, o.only ? "Beam pick" : "Beam centre lines");
+  if (o.only && !nPut) return {error: "That beam is taken off already", dup: true};
+  if (!o.only || !(P.proj.planCols || {})[S.key]) planColsKeep(k);
   if (made[0]) S.cond = made[0].id; refresh();
   const unused = P.proj.conds.filter(c => c.type === "linear" && c.group === "Beams" && (c.boq || c.ra || +c.rate > 0 || (c.asm || []).length) && !P.proj.items.some(i => i.cond === c.id)).map(c => c.name);   // (your rate or BOQ link stays on a beam condition whose beams went to another: said)
   const runs = F.runs, unl = runs.filter(r => !r.mark).length, inh = runs.filter(r => r.inherited).length, flags = runs.filter(r => r.flag).map(r => r.flag), corners = runs.filter(r => r.endA === "corner" || r.endB === "corner").length;
-  const nm = runs.filter(r => r.taper || r.curve), sl = sl0, full = runs.filter(r => dep(r) > 0), vol = s => +full.reduce((a, r) => a + polyLen(r.pts || [r.a, r.b]) / k * r.w * Math.max(0, dep(r) - s), 0).toFixed(3);
-  return {unused, full_cft: vol(0), slab_ft: +o.slab || 0, slab_here: sl.t, slab_from: sl.from, below_cft: +o.slab > 0 || sl.t > 0 ? vol(+o.slab || sl.t) : 0, no_depth: runs.length - full.length, no_depth_marks: [...new Set(runs.filter(r => !(dep(r) > 0)).map(r => r.mark || "unmarked"))].slice(0, 40), usual: runs.filter(r => r.from === "usual").length, cc_ft: +runs.reduce((a, r) => a + (r.cc || polyLen(r.pts || [r.a, r.b]) / k), 0).toFixed(3), clear_ft: +runs.reduce((a, r) => a + polyLen(r.pts || [r.a, r.b]) / k, 0).toFixed(3), tapered: nm.filter(r => r.taper).length, curved: nm.filter(r => r.curve).length,
+  const nm = runs.filter(r => r.taper || r.curve), sl = sl0, fulls = runs.filter(r => dep(r) > 0), vol = s => +fulls.reduce((a, r) => a + polyLen(r.pts || [r.a, r.b]) / k * r.w * Math.max(0, dep(r) - s), 0).toFixed(3);
+  return {unused, full_cft: vol(0), slab_ft: +o.slab || 0, slab_here: sl.t, slab_from: sl.from, below_cft: +o.slab > 0 || sl.t > 0 ? vol(+o.slab || sl.t) : 0, no_depth: runs.length - fulls.length, rejected: nNo, shallow: +o.slab > 0 ? runs.filter(r => dep(r) > 0 && !under(r)).length : 0, full_depth: told0, cut_slab: cutS, pick: o.only ? {cond: made[0] && made[0].cond, w: beamWidthIn(runs[0].w), ft: polyLen(runs[0].pts || [runs[0].a, runs[0].b]) / k, d: dep(runs[0]), mark: runs[0].mark || "", from: runs[0].from || ""} : null, no_depth_marks: [...new Set(runs.filter(r => !(dep(r) > 0)).map(r => r.mark || "unmarked"))].slice(0, 40), usual: runs.filter(r => r.from === "usual").length, cc_ft: +runs.reduce((a, r) => a + (r.cc || polyLen(r.pts || [r.a, r.b]) / k), 0).toFixed(3), clear_ft: +runs.reduce((a, r) => a + polyLen(r.pts || [r.a, r.b]) / k, 0).toFixed(3), tapered: nm.filter(r => r.taper).length, curved: nm.filter(r => r.curve).length,
     not_measured: (F.left || []).map(x => ({ft: +x.ft.toFixed(2), curve: !!x.curve, pts: x.pts})), loose: !["named", "chosen", "lines", "scan"].includes(F.how),
     spans: made.reduce((a, m) => a + m.spans, 0), kept: nKept, total_length_ft: +total.toFixed(3), conditions: made, widths_in: [...new Set(runs.map(r => beamWidthIn(r.w)))].sort((a, b) => b - a), marked: runs.length - unl, inherited: inh, unmarked: unl, corners, flags, lonely_marks: F.lonely.map(m => m.t.s.trim()).slice(0, 40), lonely_n: F.lonely.length, alone: F.alone || {n: 0, ft: 0}, schedule: F.schedule || 0, twice: F.twice || [], depth_from: ["label", "schedule", "mark", "span", "usual"].map(f => [f, runs.filter(r => r.depth > 0 && (r.from || "label") === f).length]).filter(q => q[1]), layers: F.layers, how: F.how, tried: F.tried, scope: rect ? "view" : bx ? "box" : "page"};
 }
@@ -19425,9 +19514,12 @@ function beamReport(r){
   aiLog("tool", `🏗 <b>${r.spans} beam span${r.spans === 1 ? "" : "s"}</b>, <b>${uLenT(r.total_length_ft)}</b> of centre line ${r.scope === "view" ? "in the part on screen" : r.scope === "box" ? "inside the boxed area" : "on the page"} — widths ${r.widths_in.map(w => w + "\"").join(", ")}<table style="width:100%;border-collapse:collapse;font-size:11px;margin-top:6px"><tr><th align="left">Condition</th><th align="right">Spans</th><th align="right">Marks</th><th align="right">Length</th><th align="right">Concrete</th></tr>${r.conditions.map(c => `<tr><td>${esc(c.cond)}</td><td align="right">${c.spans}</td><td align="right">${c.marks}</td><td align="right">${uLenT(c.length_ft)}</td><td align="right">${c.cft ? uVol(c.cft) : "—"}</td></tr>`).join("")}</table>`);
   const notes = [], inn = v => +(v * 12).toFixed(2) + "\"";
   if (r.cc_ft) notes.push(`Clear length, face to face: <b>${uLenT(r.clear_ft)}</b> (centre to centre of the supports ${uLenT(r.cc_ft)})`);
-  if (r.full_cft && r.slab_ft) notes.push(`H is the depth <b>below the ${inn(r.slab_ft)} slab</b>${r.slab_from && Math.abs(r.slab_here - r.slab_ft) < 0.002 ? " (" + esc(r.slab_from) + ")" : ""}, which runs over the beams: ${uVol(r.below_cft)} (${uVol(r.full_cft)} at full depth). Full depth instead: slab 0 in 🏗 Beams, and take the beams' widths off the slab`);
-  else if (r.full_cft) notes.push(`H is the <b>full depth</b>: ${uVol(r.full_cft)}` + (r.slab_here ? `. The slab here is ${inn(r.slab_here)} (${esc(r.slab_from)}): below it the beams are ${uVol(r.below_cft)}. At full depth take the beams' widths off the slab, or it is counted twice` : " — <b>to check</b>: no slab thickness is known here. If the slab runs over the beams, give it in 🏗 Beams so it is not counted twice"));
+  if (r.full_cft && r.slab_ft) notes.push(`H is the depth <b>below the ${inn(r.slab_ft)} slab</b>${r.slab_from && Math.abs(r.slab_here - r.slab_ft) < 0.002 ? " (" + esc(r.slab_from) + ")" : ""}, which runs over the beams: ${uVol(r.below_cft)} (${uVol(r.full_cft)} at full depth). Full depth instead: slab 0 in 🏗 Beams — the beams' widths are then taken off the slab`);
+  else if (r.full_cft && r.full_depth) { const q = r.cut_slab || {}; notes.push(`H is the <b>full depth</b>, as you asked: ${uVol(r.full_cft)}. ` + (q.n ? `The beams' widths are taken off the slab, a row for each: ${q.n} rows, <b>${uArea(q.sft)}</b>` : q.slabs ? "<b>None of them lies in the slab measured here</b>: nothing was taken off it" : "No slab is measured on this page yet: when ▦ Slabs is run, the beams' widths come off it")); }
+  else if (r.full_cft) notes.push(`H is the <b>full depth</b>: ${uVol(r.full_cft)}` + (r.slab_here ? `. The slab here is ${inn(r.slab_here)} (${esc(r.slab_from)}): below it the beams are ${uVol(r.below_cft)}. Give the slab in 🏗 Beams, or 0 to have the beams' widths taken off it, or it is counted twice` : " — <b>to check</b>: no slab thickness is known here. If the slab runs over the beams, give it in 🏗 Beams so it is not counted twice"));
   if ((r.unused || []).length) notes.push(`<b>Nothing is drawn any more on ${r.unused.slice(0, 6).map(n => "“" + esc(n) + "”").join(", ")}</b>, which carr${r.unused.length === 1 ? "ies" : "y"} your rate, BOQ link or assembly: the beams are now on the conditions listed above (the slab's thickness is taken off the depth). Copy the link across, or run Beams with slab 0 for the full depth as before`);
+  if (r.shallow) notes.push(`<b>${r.shallow} span${r.shallow === 1 ? " is" : "s are"} no deeper than the slab</b>: at their own depth, inside the slab — counted twice unless you take ${r.shallow === 1 ? "it" : "them"} out`);
+  if (r.rejected) notes.push(`${r.rejected} beam${r.rejected === 1 ? "" : "s"} you rejected before ${r.rejected === 1 ? "was" : "were"} not drawn again <button class="btn sm" data-beamback="${esc(S.key)}">Draw ${r.rejected === 1 ? "it" : "them"} next time</button>`);
   if (r.no_depth) notes.push(`<b>${r.no_depth} span${r.no_depth === 1 ? " has" : "s have"} no depth</b> on the drawing: length only until you give H — ${(r.no_depth_marks || []).slice(0, 12).map(esc).join(", ")}`);
   if (r.usual) notes.push(`<b>${r.usual} span${r.usual === 1 ? " has" : "s have"} no depth</b> on the drawing: this floor's usual depth was taken — check ${r.usual === 1 ? "it" : "them"}`);
   const DF = {label: "its own label", schedule: "the beam schedule on the sheet", mark: "another beam of the same mark", span: "the span it continues", usual: "this floor's usual depth"}; if (r.depth_from && r.depth_from.length) notes.push("Depth from " + r.depth_from.map(([f, n]) => DF[f] + ": " + n).join(", "));
@@ -19622,10 +19714,10 @@ function slabsAgent(o){
   const T = S.texts[S.key] || [], R = slabCore(segs, kind, T, k, o);
   if (!R.slabs.length) return {error: "No slab traced " + (rect ? "in this view" : "on this page") + " — the beams, columns and walls must close round it." + asideSay(k, rect).replace(/<[^>]+>/g, " ")};
   const bx = runBox(); if (bx) { R.slabs = R.slabs.filter(s => boxHas({kind: "shape", cond: "", pts: s.pts}, bx)); R.gaps = (R.gaps || []).filter(x => inArea(bx, x.at)); if (!R.slabs.length) return {error: "No slab traced inside the boxed area — its middle must be in the box."}; }
-  const made = []; let gross = 0, ded = 0, nOpen = 0, nKept = 0;
+  const made = []; let gross = 0, ded = 0, nOpen = 0, nKept = 0, cutS = {n: 0, sft: 0};
   mutate(() => {
     nKept = agentClear(i => i.slabAuto && onPage(i) && (!rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]))).length;
-    const on = P.proj.items.filter(i => i.slabAuto && onPage(i) && i.kind === "shape"), onD = P.proj.items.filter(i => onPage(i) && i.kind === "ded" && (i.slabAuto || on.some(s => s.cond === i.cond)));   // (what stays: a slab or an opening you checked or corrected)
+    const on = P.proj.items.filter(i => i.slabAuto && onPage(i) && i.kind === "shape"), onD = P.proj.items.filter(i => onPage(i) && i.kind === "ded" && !i.beamCut && (i.slabAuto || on.some(s => s.cond === i.cond)));   // (what stays: a slab or an opening you checked or corrected)
     R.slabs.sort((a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1]).forEach((s, n) => { const base = o.one ? "Slab" : slabName(s), tt = s.t || (+o.t > 0 ? +o.t : 0), nm = base + (tt ? " " + f3(tt * 12).replace(/\.?0+$/, "") + "\"" : "") + (o.one ? "" : R.slabs.filter(x => slabName(x) === base).length > 1 ? " (" + (n + 1) + ")" : "");
       const host = on.find(i => { const A = itemPoly(i), a1 = polyArea(A), a2 = polyArea(s.pts); return overlapSft(A, s.pts, k) * k * k > 0.5 * Math.min(a1, a2); });
       let c = host ? cond(host.cond) : P.proj.conds.find(x => x.type === "area" && x.name === nm);
@@ -19636,9 +19728,10 @@ function slabsAgent(o){
       const d = rows.reduce((a, op) => a + op.sft, 0); gross += sg; ded += d; nOpen += rows.length;
       const by = {}; rows.forEach(op => { by[op.what] = (by[op.what] || 0) + 1; });
       made.push({cond: c.name, id: c.id, gross_sft: +sg.toFixed(2), deducted_sft: +d.toFixed(2), net_sft: +(sg - d).toFixed(2), openings: rows.length, by, t_in: tt ? +(tt * 12).toFixed(2) : 0}); });
+    cutS = beamSlabCut(k);
   }, "Slab outlines and openings");
   if (made[0]) S.cond = made[0].id; refresh();
-  return {slabs: made.length, gross_sft: +gross.toFixed(2), deducted_sft: +ded.toFixed(2), net_sft: +(gross - ded).toFixed(2), openings: nOpen, kept: nKept, conditions: made, skipped: R.skipped, gaps: R.gaps || [], detail: detailNames(k, rect), scope: rect ? "view" : bx ? "box" : "page"};
+  return {slabs: made.length, gross_sft: +gross.toFixed(2), deducted_sft: +ded.toFixed(2), net_sft: +(gross - ded).toFixed(2), openings: nOpen, kept: nKept, cut_beams: cutS, beams_full: P.proj.items.filter(i => { const c = i.beamAuto && !i.bfull && +i.bd > 0 && onPage(i) && cond(i.cond); return c && Math.abs(+c.h - i.bd) < 0.005; }).length, conditions: made, skipped: R.skipped, gaps: R.gaps || [], detail: detailNames(k, rect), scope: rect ? "view" : bx ? "box" : "page"};
 }
 async function slabsDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a drawing page first.");
@@ -19668,6 +19761,8 @@ function slabReport(r){
     const d = aiLog("bot", (sh.length ? `<b>The slab's edge has ${sh.length === 1 ? "a short break" : sh.length + " short breaks"}</b>, closed in a straight line: ${sh.map(bt).join(" ")} — check the beam runs on there.` : "") + (wd.length ? (sh.length ? "<br>" : "") + `<b>The slab's edge is open</b> at ${wd.map(bt).join(" ")}: about ${uArea(wd[0].sft)} inside it is <b>left out</b>. Draw it by hand (▱ Area), or close the edge on the drawing.` : ""));
     d.addEventListener("click", e => { const b = e.target.closest("[data-slgap]"); if (!b) return; if (S.key !== key) return toast("Go back to the page the slab was read from"); const q = gp[+b.dataset.slgap].at, m = 6 * curScale(); zoomPts([[q[0] - m, q[1] - m], [q[0] + m, q[1] + m]]); }); }
   if (as) aiLog("bot", as.replace(/^<br>/, ""));
+  if (r.cut_beams && r.cut_beams.n) aiLog("bot", `The beams here are billed at their full depth: their widths are taken off the slab besides, ${r.cut_beams.n} rows, <b>${uArea(r.cut_beams.sft)}</b>.`);
+  if (r.beams_full) aiLog("bot", `<b>${r.beams_full} beam span${r.beams_full === 1 ? "" : "s"} on this page ${r.beams_full === 1 ? "is" : "are"} billed at the full depth</b>, the slab's thickness with it: run 🏗 Beams again so they stop under this slab, or the concrete is counted twice.`);
   aiLog("bot", keptSay(r.kept) + "Outlines and openings are marked AI — check them on the drawing. " + (r.conditions.some(c => !c.t_in) ? "Give a slab its thickness T (✎) to get its cft." : "The slab thickness came from the drawing's note: the cft is on the sheet."));
   rccOfferLog(r.conditions.map(x => x.id), "rcc-slab");   // (offered: added only when the user clicks)
 }
@@ -19756,6 +19851,7 @@ function columnsAgent(o){
   if (made[0]) S.cond = made[0].id; refresh();
   const touch = R.walls.reduce((a, w) => a + w.runs.reduce((s, r) => s + [r.a, r.b].filter(p => R.cols.some(c => pointInPoly(p, c.P) || c.P.some((q, i) => distSeg(p, q, c.P[(i + 1) % c.P.length]) <= 0.1 * k))).length * r.t / k, 0), 0);
   const twice = []; { const m = new Map(); R.cols.forEach(c => { if (c.mark) { if (!m.has(c.mark)) m.set(c.mark, new Set()); m.get(c.mark).add(size(c)); } }); m.forEach((s, q) => { if (s.size > 1) twice.push(q + ": " + [...s].join(" and ")); }); }
+  planColsKeep(k);
   return {columns: R.cols.length, walls: R.walls.length, wall_runs: R.walls.reduce((a, w) => a + w.runs.length, 0), wall_plan_sft: +R.walls.reduce((a, w) => a + w.A / k / k, 0).toFixed(3), kept: nKept, conditions: made, floor_ft: F, beam_ft: D, beam_from: o.beam != null ? "given" : bd.d ? "page" : "", beams_n: bd.n, slab_ft: SL, slab_from: o.slab != null ? "given" : sl.from, to, no_beam: noD, cap_ft: cap, h_ft: H, touch_ft: +touch.toFixed(3), touch_sft: +(touch * (H + (cap > 0 ? cap : 0))).toFixed(2), marked: R.cols.filter(c => c.mark).length + R.walls.filter(w => w.mark).length, lonely_marks: [...new Set(R.lone)].slice(0, 40), twice, left: R.left, layers: R.layers, how: R.how, detail: detailNames(k, rect), scope: bx ? "box" : rect ? "view" : "page"};
 }
 async function columnsDialog(){
@@ -20003,12 +20099,14 @@ function blockMasonryAgent(o){
     if (!c) c = blockCond(b, H);
     Object.assign(c, {unit: "cft", t: b.t, h: H, agentWall: true, blockKey: b.key}); conds[b.key] = c; });
   const ids = Object.values(conds).map(c => c.id), inR = it => !rect || it.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]);
+  /* beams over the walls (o.over: a beam plan of this project): how each wall stands under them, the two plans laid over each other by their columns */
+  const plans = beamPlans(), OP = o.over ? plans.find(p => p.id === o.over) : null, blk = pieces.filter(q => !/^p/.test(q.type)), OV = !o.over ? null : !OP ? {err: "that beam plan is no longer in the project"} : beamsOver(OP, blk, k, (+o.beamD || 0) / 12), over = OV && {plan: o.overName || "", err: OV.err || "", n: 0, ft: 0, cft: 0, thin: 0, met: OV.shift ? OV.shift.n : 0, of: OV.shift ? OV.shift.of : 0, bare: OV.bare || 0, there: 0};
   const sum = {}, lost = {}, ops = {tag: 0, door: 0, win: 0, noH: 0, ft: 0, near: {}}; let nKept = 0, miss = null;   // ops: the openings deducted, and how each was placed
   mutate(() => {
     Object.values(conds).forEach(c => { if (!P.proj.conds.includes(c)) P.proj.conds.push(c); });
     const fam = {}; TY.forEach(b => { fam[b.key] = famIds(conds[b.key]); P.proj.conds.forEach(c => { if (c.blockKey === b.key) famIds(c).forEach(id => fam[b.key].add(id)); }); }); const mine = i => TY.some(b => fam[b.key].has(i.cond));   // (at any height)
     const kept = agentClear(i => i.blockAuto && mine(i) && onPage(i) && inR(i)); nKept = kept.length;
-    const on = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "shape" && !i.shape), onO = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "open"), th = placesOf(on);   // (a wall you checked or moved to another block stays in it: not drawn again in any of them)
+    const on = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "shape" && !i.shape), onA = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "open"), onO = onA.filter(i => !isBeamDed(i)), onB = onA.filter(isBeamDed), th = placesOf(on);   // (a wall you checked or moved to another block stays in it: not drawn again in any of them)
     on.forEach(i => { const b = TY.find(x => fam[x.key].has(i.cond)); sum[b.key] = (sum[b.key] || 0) + (lim ? clipRun(i.pts, lim) : [i.pts]).reduce((a, q) => a + polyLen(q), 0) / k; });
     TY.forEach(b => chainRuns(pieces.filter(p => p.type === b.key), 0.05 * k).flatMap(p => th.length ? runClear(p, th, k, 0.33) : [p]).forEach((pts, n) => {
       P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, blockAuto: true, label: (b.key === "8e" ? "External wall " : b.key === "8i" ? "Internal wall " : b.key === "6" ? "6\" wall " : b.brick ? "Brick wall " : b.par ? "Parapet " : "Partition ") + (n + 1)});
@@ -20034,14 +20132,19 @@ function blockMasonryAgent(o){
     // beams over the walls: a row each, length × depth below the slab (from the beam plan — given, not found)
     TY.forEach(b => { const L = +((o.beam || {})[b.key]) || 0; if (!(L > 0) || !(o.beamD > o.slab)) return; const q = pieces.find(p => p.type === b.key); if (!q || kept.some(i => i.label === "Beam D/d" && fam[b.key].has(i.cond))) return;
       P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [q.a.slice(), [q.a[0] + (q.b[0] - q.a[0]) * 0.01, q.a[1] + (q.b[1] - q.a[1]) * 0.01]], nos: 1, ai: true, blockAuto: true, label: "Beam D/d", ow: r3(L), oh: r3((o.beamD - o.slab) / 12)}); });
+    if (OV && OV.rows) OV.rows.forEach(r => { const q = blk[r.i], oh = r3(r.d - o.slab / 12); if (!(oh > 0)) { over.thin++; return; }
+      const it = {id: uid("I"), cond: conds[q.type].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [r.a, r.b], nos: 1, ai: true, blockAuto: true, label: "Beam D/d — " + (r.mark || "no mark"), ow: r3(r.L), oh: Math.min(oh, H)}; if (r.no) it.note = "no depth on the beam plan: the depth typed was taken — check";
+      if (onTop(it, onB, k)) { over.there++; return; } P.proj.items.push(it); over.n++; over.ft += r.L; over.cft += r.L * it.oh * (+conds[q.type].t || 0); });
     miss = missedKeep(pieces.missed || [], lim, k, placesOf(on));
   });
   refresh();
   const parapets = TY.filter(b => b.par && sum[b.key] > 0).map(b => ({type: conds[b.key].name, t_in: Math.round(b.t * 12), run_ft: +sum[b.key].toFixed(1)}));
   const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null, brick: !!b.brick}; });
   const asB = new Map(); pieces.forEach(p => { const b = BLOCK_TYPES.find(x => x.key === p.type); if (Math.abs(p.t - b.t) <= 0.06) return; const kk = Math.round(p.t * 24) / 2 + "|" + b.key; asB.set(kk, (asB.get(kk) || 0) + dist(p.a, p.b) / k); });
-  return {height_ft: H, mat: matN, said: said && said.why === "said" ? said.s : "", rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, missed: miss, trellis: pieces.trellis || 0, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
+  if (over) { over.ft = +over.ft.toFixed(2); over.cft = +over.cft.toFixed(3); }
+  return {over, beam_plans: plans.length, height_ft: H, mat: matN, said: said && said.why === "said" ? said.s : "", rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, missed: miss, trellis: pieces.trellis || 0, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
 }
+const isBeamDed = i => /^Beam D\/d\b/.test(i.label || "");   // a beam taken off a wall: not an opening (no lintel, no door)
 function blockLeftSay(r){   // what the block agent saw and did not take, or took for something near it
   const L = [], w = x => `${x.t_in}" walls, ${uLenT(x.ft)}`;
   const pg = r.scope === "box" ? "On the whole page, " : "";   // (these are found before the box cuts them)
@@ -20054,6 +20157,8 @@ function blockLeftSay(r){   // what the block agent saw and did not take, or too
   const o = r.ops, marks = m => Object.entries(m).map(([k2, n]) => esc(k2) + " × " + n).join(", "), noTag = o ? o.door + o.win : 0;
   if (o && o.tag + noTag) L.push(`Openings the walls run through: <b>${o.tag + noTag}</b> — ${o.tag} by the tag beside them` + (noTag ? `, <b>${noTag} with no tag</b> (${o.door} doorways, ${o.win} windows) at the width drawn` + (o.noH ? `: <b>${o.noH} have no height and are not deducted</b> — give it in Bill → Opening schedule` : `, ${[o.door ? "doorways " + uLenT(o.dh) : "", o.win ? "windows " + uLenT(o.wh) : ""].filter(Boolean).join(" and ")} high: check these heights`) : ""));
   if (o && Object.keys(o.near).length) L.push("Tags with no opening drawn by them, put on the nearest wall: <b>check</b> " + marks(o.near));
+  if (r.over) L.push(r.over.err ? `<b>The beams over the walls were not taken off</b>: ${esc(r.over.err)}` : `Beams over the walls${r.over.plan ? " (" + esc(r.over.plan) + ")" : ""}, a row each — length over the wall × the depth below the slab: <b>${r.over.n}</b>, ${uLenT(r.over.ft)}, <b>${uVol(r.over.cft)}</b>. The two plans were lined up by ${r.over.met} of ${r.over.of} columns: check one on the drawing` + (r.over.there ? `; ${r.over.there} you checked stayed as they are` : "") + (r.over.thin ? `; <b>${r.over.thin} no deeper than the slab</b>, not taken off` : "") + (r.over.bare ? `; <b>${r.over.bare} beam${r.over.bare === 1 ? " has" : "s have"} no depth</b> on the beam plan: the depth typed was taken` : ""));
+  else if (r.beam_plans) L.push("The beams over these walls are <b>not deducted</b>. If this job deducts them, run it again with <b>Beams over the walls</b> set to their framing plan");
   if (r.lost && Object.keys(r.lost).length) L.push("No opening or wall found for these tags, <b>not deducted</b>: " + Object.entries(r.lost).map(([m, n]) => esc(m) + " × " + n).join(", "));
   if (r.missed && r.missed.n) L.push(`<b>${r.missed.n}</b> place${r.missed.n > 1 ? "s" : ""} (${uLenT(r.missed.ft)}) drawn as two lines a wall apart, not taken: dashed on the drawing as <b>“wall?”</b>` + (r.missed.rail ? ` — ${uLenT(r.missed.railFt)} of it look like railings` : "") + ` <button class="btn sm" data-rvopen="missed">Look at them</button>`);
   return (L.length ? "<br>" + L.join("<br>") : "") + asideSay(curScale(), r.scope === "view" ? viewRect() : null);
@@ -20064,7 +20169,7 @@ function blockLeftSay(r){   // what the block agent saw and did not take, or too
 const markOfOpening = it => { const sch = it.sch && (P.proj.openings || []).find(o => o.id === it.sch); if (sch) return sch.mark; const l = String(it.label || "").replace(/^d\/d of /i, "").trim(); return /\(no tag\)$/.test(l) ? (/window/i.test(l) ? "Window, no tag" : "Doorway, no tag") : l || "Opening"; };
 function lintelOps(here){   // -> {ops: [{id, mark, w, t, nos, it}], full: those as high as their wall, noT: on walls with no thickness}
   const out = {ops: [], full: 0, noT: 0};
-  P.proj.items.forEach(it => { if (it.kind !== "open" || it.label === "Beam D/d" || it.finAuto || (here && !onPage(it))) return; const c = cond(it.cond); if (!c || c.type !== "linear" || (BLOCK_TYPES.find(b => b.key === c.blockKey) || {}).par) return;
+  P.proj.items.forEach(it => { if (it.kind !== "open" || isBeamDed(it) || it.finAuto || (here && !onPage(it))) return; const c = cond(it.cond); if (!c || c.type !== "linear" || (BLOCK_TYPES.find(b => b.key === c.blockKey) || {}).par) return;
     const k = qScale(it), w = +it.ow > 0 ? +it.ow : k && it.pts.length > 1 ? dist(it.pts[0], it.pts[it.pts.length - 1]) / k : 0; if (!(w > 0) || !k) return; if (!(+c.t > 0)) { if (normU(c.unit) !== "sft") out.noT++; return; }
     if (+c.h > 0 && +it.oh >= +c.h - 0.05) { out.full++; return; }
     out.ops.push({id: it.id, mark: markOfOpening(it), w, t: +c.t, nos: (+it.nos || 1) * flRep(repFloor(it)), it}); });
@@ -20111,8 +20216,12 @@ async function blockMasonryDialog(){
   const MH = masonryHere(), PM = P.proj.wallMat, ev = MH.why === "said" || PM ? MH : masonryHere(wallThicknesses(null).map(w => [w.t * 12, w.len]));
   const mSel = ev.why === "said" ? (ev.mat === "both" ? "said" : ev.mat) : PM || (ev.why === "drawn" ? ev.mat : ""), mSay = ev.why === "said" ? `the drawing says “${esc(ev.s.slice(0, 90))}”` : PM ? "as you chose for this project" : ev.why === "drawn" ? `<b>not said on this sheet</b>, but drawn at ${ev.mat === "brick" ? 'brick sizes (4½", 9")' : 'block sizes (4", 6", 8")'}: check` : `<b>${ev.s ? esc(ev.s) + ", without saying which is which" : "not said on this sheet"}: pick one</b> — asked once, kept for this project`;
   const mOpt = [mSel ? null : ["", "Pick one…"], ev.mat === "both" ? ["said", "Brick and block, as the drawing says"] : null, ["block", "Block masonry"], ["brick", "Brick masonry"]].filter(Boolean);
+  /* the beam plans measured in this project, named by their titles; the one used here before, or — when the last masonry deducted its beams — the one titled as this floor */
+  const BP = beamPlans(), ovw = P.proj.beamOver || {}, was = (ovw.at || {})[S.key], here = BP.length && ovw.on ? await floorTitleIn(S.key, [0, 0, 1e6, 1e6]) : ""; for (const p of BP) { const [f0, pg0] = [p.key.slice(0, p.key.lastIndexOf(":")), p.key.slice(p.key.lastIndexOf(":") + 1)]; p.title = await floorTitleIn(p.key, p.box); p.name = (p.title ? p.title + " — " : "") + pageName({file: f0, page: +pg0}) + ", " + p.items.length + " beams"; }
+  const bSel = was === "" ? null : was ? BP.find(p => p.key === was.key && was.c[0] >= p.box[0] && was.c[0] <= p.box[2] && was.c[1] >= p.box[1] && was.c[1] <= p.box[3]) : here && ovw.on ? BP.find(p => p.title && flLow(p.title) === flLow(here)) : null;
   const v = await ask("🧱 Block masonry", `<div class="fg" style="margin-bottom:8px"><label for="bmMat">The walls are — ${mSay}</label><select id="bmMat">${mOpt.map(([a, b]) => `<option value="${a}"${a === mSel ? " selected" : ""}>${b}</option>`).join("")}</select></div><p>Every 4" and 8" wall on its centre line, by block: 4" → <b>4"×8"×12"</b>, 8" with outside / a balcony / a courtyard on one side → <b>8"×8"×16"</b>, other 8" → <b>8"×8"×12"</b>. Brick by its thickness: <b>4½"</b>, <b>9"</b>, <b>13½"</b>. Runs carry on through openings (deducted below), stop at columns and RCC walls. A balcony's side walls are taken; its railing is left out; a parapet goes into an item of its own by its running length. Each run is marked AI — check it and move any wrong one to the right block (✎ condition).</p>
     <div class="grid" style="margin-top:8px"><div class="fg"><label>Floor to floor (ft)</label><input type="text" id="bmF" value="12"></div><div class="fg"><label>Slab thickness (in)</label><input type="text" id="bmS" value="7.5"></div>
+      <div class="fg w2"><label for="bmOv">Beams over the walls</label><select id="bmOv"><option value="">Not deducted${BP.length ? "" : " — run 🏗 Beams on the framing plan to have them found"}</option>${BP.map(p => `<option value="${esc(p.id)}"${p === bSel ? " selected" : ""}>Deduct those of ${esc(p.name)}</option>`).join("")}</select></div>
       <div class="fg"><label>Beam depth (in, with the slab)</label><input type="text" id="bmBD" value="21"></div><div class="fg"><label>Beams over 4" walls (ft)</label><input type="text" id="bmB4" value="0"></div>
       <div class="fg"><label>Beams over 8" internal (ft)</label><input type="text" id="bmB8i" value="0"></div><div class="fg"><label>Beams over 8" external (ft)</label><input type="text" id="bmB8e" value="0"></div>
       <div class="fg w2"><label>Openings deducted (width × height, ft) — ${marks.length} marks on this page; blank width = as drawn, blank height = not deducted</label>
@@ -20121,11 +20230,12 @@ async function blockMasonryDialog(){
       <div class="fg w2"><label>Where</label>${whereSel("bmW", {view: true})}</div></div>
     <p class="small" style="margin-top:6px">${WHERE_SAY}</p>
     <p class="small">Every opening the walls run through is deducted: by the tag beside it, or — with no tag — at the width drawn and the height above (blank: listed, not deducted). Wall height = floor to floor − slab. Blocks = net cft × 0.9 ÷ block volume. A wardrobe pad or other additions: add them as their own rows.</p>`, "Take off",
-    () => { const F = parseFt($("bmF").value), Sl = +$("bmS").value, BD = +$("bmBD").value; if (!(F > 0) || !(Sl >= 0)) return "Give the floor height (ft) and slab (in)"; const mat = $("bmMat").value; if (!mat) return "Say what the walls are: block or brick";
+    () => { const F = parseFt($("bmF").value), Sl = +$("bmS").value, BD = +$("bmBD").value; if (!(F > 0) || !(Sl >= 0)) return "Give the floor height (ft) and slab (in)"; const mat = $("bmMat").value; if (!mat) return "Say what the walls are: block or brick"; const over = $("bmOv").value; if (over && ["bmB4", "bmB8i", "bmB8e"].some(id => parseFt($(id).value || "0") > 0)) return "The beams' lengths come from the framing plan: set the three typed lengths to 0, or choose Not deducted";
       const tags = {}; marks.forEach(m => { const w = parseFloat(document.querySelector(`[data-bmw="${m}"]`).value), h = parseFloat(document.querySelector(`[data-bmh="${m}"]`).value); tags[m] = {w, h, at: plan[m]}; });
-      return {mat, floor: F, slab: Sl, beamD: BD || 0, beam: {"4": parseFt($("bmB4").value || "0") || 0, "8i": parseFt($("bmB8i").value || "0") || 0, "8e": parseFt($("bmB8e").value || "0") || 0}, tags, dh: parseFt($("bmDH").value || "0") || 0, wh: parseFt($("bmWH").value || "0") || 0, page: $("bmW").value !== "view", where: $("bmW").value}; });
+      return {over, overName: over ? (BP.find(p => p.id === over) || {}).name : "", mat, floor: F, slab: Sl, beamD: BD || 0, beam: {"4": parseFt($("bmB4").value || "0") || 0, "8i": parseFt($("bmB8i").value || "0") || 0, "8e": parseFt($("bmB8e").value || "0") || 0}, tags, dh: parseFt($("bmDH").value || "0") || 0, wh: parseFt($("bmWH").value || "0") || 0, page: $("bmW").value !== "view", where: $("bmW").value}; });
   if (!v) return; const bx = await whereBox(v.where); if (bx === false) return;
   if (v.mat !== "said" && !(ev.why === "said" && ev.mat === v.mat)) P.proj.wallMat = v.mat;   // (your word: kept for the next page)
+  if (BP.length) { const p = BP.find(q => q.id === v.over), at = Object.assign({}, ovw.at); at[S.key] = p ? {key: p.key, c: [(p.box[0] + p.box[2]) / 2, (p.box[1] + p.box[3]) / 2]} : ""; P.proj.beamOver = {on: !!p, at}; }
   if (bx) Object.values(v.tags).forEach(t2 => { t2.at = (t2.at || []).filter(p => inArea(bx, p)); });
   busy("Finding block walls…"); await new Promise(r => setTimeout(r, 20));
   let r; try { r = await areaRun("Block masonry", bx, () => blockMasonryAgent(v)); } finally { busy(""); }
@@ -21456,6 +21566,7 @@ async function cadRelayout(fid){
       if (it.det && Array.isArray(it.det.pts0)) it.det.pts0 = XP(it.det.pts0); if (Array.isArray(it.p0)) it.p0 = XP(it.p0); if (own) it.s0 = itSig(it); if (Array.isArray(it.lo) && it.lo.length === 2) it.lo = it.lo.map(v => v * s); });
     (P.proj.marks || []).forEach(mk => { if (mk.file !== fid || !Array.isArray(mk.pts)) return; nM++; mk.pts = XP(mk.pts); });
     (P.proj.levels || []).forEach(l => { if (l.file === fid && Array.isArray(l.p)) l.p = X(l.p); });
+    pageNotes(P.proj, o => o.file === fid, keyOf(fid, 1), X, s);
     Object.keys(P.proj.floors || {}).forEach(k => { if (fileOfKey(k) === fid) (P.proj.floors[k] || []).forEach(f => { if (Array.isArray(f.r) && f.r.length === 4) f.r = XR(f.r); }); });
     Object.keys(P.proj.viewports || {}).forEach(k => { if (fileOfKey(k) === fid) (P.proj.viewports[k] || []).forEach(v => { if (Array.isArray(v.r) && v.r.length === 4) v.r = XR(v.r); if (v.ptPerFt > 0) v.ptPerFt *= s; }); });
     Object.keys(P.proj.scales || {}).forEach(k => { if (fileOfKey(k) !== fid) return; const c = P.proj.scales[k]; delete c.doubt; delete c.checked;
@@ -23072,7 +23183,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   try { DB = await openDB(); } catch (e) { $("drop").innerHTML = '<div class="box">This browser blocks local storage (private window?) — projects cannot be saved here.</div>'; return; }
   trashPurge().catch(() => {});   // drawings of projects deleted more than 30 days ago
   if (location.protocol !== "file:") learnSeedLoad().finally(() => learnTeamLoad());   // the reference method, then the team's learned method, added to this browser's
-  window.zdTakeoff = {wpAt, wpClick, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, columnsDialog, columnsAgent, columnsReport, rccHere, beamDepthHere, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
+  window.zdTakeoff = {wpAt, wpClick, bpClick, bpRead, beamAt, beamPlans, beamsOver, beamSlabCut, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, columnsDialog, columnsAgent, columnsReport, rccHere, beamDepthHere, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedE, cleanSet, cleanFix, cleanOf, cleanToggle, cleanPop, cleanInfo, readAll, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),

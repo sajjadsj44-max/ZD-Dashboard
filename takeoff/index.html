@@ -1649,6 +1649,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
         <div class="rg" data-g="struct"><div class="rgb">
           <button class="tool" data-fn="walls" title="Walls (free, instant): walls found from their two parallel face lines and marked on the centre line"><svg class="ic"><use href="#i-walls"/></svg><span class="tl">Walls</span></button>
           <button class="tool" data-fn="beams" title="Beams (free, instant): every beam's centre line from its two edge lines — face to face of columns, walls and beams, one line a span, by width, with its beam mark"><svg class="ic"><use href="#i-beam"/></svg><span class="tl">Beams</span></button>
+          <button class="tool" data-tool="beampick" title="Beam pick — click one beam (either edge, between them, or its mark): its centre line, width and depth in one click, below the slab, in the beam item of that size"><svg class="ic"><use href="#i-beampick"/></svg><span class="tl">Beam pick</span></button>
           <button class="tool" data-fn="slabs" title="Slabs (free, instant): every slab's outline on the outer face of its beams, columns and walls, with its duct boxes, lift shafts, stair openings and voids deducted"><svg class="ic"><use href="#i-slab"/></svg><span class="tl">Slabs</span></button>
           <button class="tool" data-fn="columns" title="Columns and RCC walls (free, instant): every column by its size and every RCC wall by its thickness, height to the beam's soffit, the cap up to the slab as its own row — concrete, shuttering and steel"><svg class="ic"><use href="#i-column"/></svg><span class="tl">Columns</span></button>
           <button class="tool" data-fn="blocks" title="Block masonry (free, instant): every 4&quot; and 8&quot; wall by block, with door, window and beam deductions and the number of blocks"><svg class="ic"><use href="#i-blockwall"/></svg><span class="tl">Block masonry</span></button>
@@ -1866,6 +1867,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
       <symbol id="i-pan" viewBox="0 0 24 24"><path d="M8 12V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v8c0 4-2.5 7-6.5 7-3 0-4.5-2-6.5-5l-1.8-2.8a1.5 1.5 0 012.4-1.7L8 14"/></symbol>
       <symbol id="i-draw" viewBox="0 0 24 24"><path d="M3 18l6-9 5 5 7-9"/><circle cx="3" cy="18" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="14" r="1.5"/><circle cx="21" cy="5" r="1.5"/></symbol>
       <symbol id="i-wallpick" viewBox="0 0 24 24"><path d="M2 4h20M2 11h9M16 11h6"/><path d="M2 7.5h20" stroke-dasharray="3 2"/><path d="M12.6 12.4l3.3 8.6 1.5-3.4 3.5-1.5z"/></symbol>
+      <symbol id="i-beampick" viewBox="0 0 24 24"><path d="M3 4h14M3 14h7" stroke-width="2.4"/><path d="M10 5.2v7.6" stroke-width="2"/><path d="M12.6 12.4l3.3 8.6 1.5-3.4 3.5-1.5z"/></symbol>
       <symbol id="i-linepick" viewBox="0 0 24 24"><path d="M2 15V5h12v4" stroke-width="2.6"/><path d="M13 12l3.5 9 1.6-3.6 3.6-1.6z"/></symbol>
       <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 11l5-5M4 16l10-10M9 18L20 7M15 18l5-5" opacity=".45"/></symbol>
       <symbol id="i-auto" viewBox="0 0 24 24"><path d="M12 3l2 5.5L19.5 10 14 12l-2 5.5L10 12 4.5 10 10 8.5z"/><path d="M19 16v4M17 18h4"/></symbol>
@@ -2182,7 +2184,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-30s"></script>
+<script type="module" src="takeoff.js?v=2026-12-30t"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with

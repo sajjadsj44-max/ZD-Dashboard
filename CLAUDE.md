@@ -51,6 +51,11 @@
 - **Columns** (Auto tab, `columnsAgent` in takeoff.js, outlines read by `rccFaces` / `rccRuns` in walls.js): columns by size in cft
   (T = the height), RCC walls on their centre lines, caps (beam depth − slab) as their own rows. A condition name must not hold the
   word "slab" unless it is one: `slabHere` and others go by the name. `tools/test_takeoff_rcccolumns.js` checks it.
+- **Beams over block walls** (🧱 Block masonry › "Beams over the walls"): the framing plan is laid over the floor plan by the columns both
+  show (`planShift` / `planSure` in walls.js; each page's columns are kept in `P.proj.planCols`, page units). Not sure → nothing is taken off
+  and the report says why. Their rows are labelled `Beam D/d — <mark>`; anything that reads openings must skip them (`isBeamDed`).
+  Beams at full depth (slab 0) cut their widths out of the page's slabs (`beamSlabCut`, rows `beamCut` with `of` = the beam).
+  `tools/test_takeoff_beamswalls.js` checks both, and Beam pick.
 - When a `takeoff/cad.js` change alters how a DWG / DXF is read or drawn (text placement, geometry,
   layers), raise `CAD_VER` in cad.js too. Each browser keeps the drawing as it was first read and
   only reads it again from the DWG when `CAD_VER` changes, so without it drawings already added keep
