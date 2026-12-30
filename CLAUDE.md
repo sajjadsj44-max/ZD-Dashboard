@@ -32,6 +32,9 @@
   vectors, layers and markups untouched; `tools/test_takeoff_compress.js`).
   And for `takeoff/scanlines.js` (reading the lines of a scanned drawing — "line OCR" — in a worker; unit-tested by
   `tools/test_takeoff_scanlines.js` in plain Node, the app on a scan by `tools/test_takeoff_scan.js`).
+  And for `takeoff/slabs.js` (the slab engine: outline, openings, thicknesses, as pure functions; every slab button and sentence goes
+  through `slabsRun` → `slabsAgent` in takeoff.js; unit-tested by `tools/test_takeoff_slabcore.js` in plain Node, in the app by
+  `tools/test_takeoff_slabs.js`).
   And for `takeoff/measure.js` (the measurement engine: geometry and QS formulas, unit-tested by
   `tools/test_takeoff_measure.js` in plain Node), and `takeoff/workbook.js` (the CostX-style Workbook, Costing → Workbook,
   tested by `tools/test_takeoff_workbook.js`).

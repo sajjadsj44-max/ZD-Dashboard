@@ -92,6 +92,16 @@ First-floor check (Recon block work, 4" / 8"×8"×12" / 8"×8"×16"): runs found
 | A beam that narrows, or runs on a curve | its centre line, at the mean of its widths / along the curve |
 | Lines on the beam layer that are no beam the agent can measure | listed with a button that zooms to each one |
 | "6" THK SLAB", "150 THK.", `7 1/2"` | read as a slab's thickness (3" to 36"); a beam size, a level, a bar spacing or a note on another trade is not one |
+| A slab's outline | the slab edge drawn past the beams (balcony, chajja, cantilever: its own layer, or its box by its note), else the outer face of the perimeter beams, columns and walls; columns are never deducted |
+| An opening (VOID, DOUBLE HEIGHT, LIFT, SHAFT, OPEN TO SKY, CUT OUT, a duct) | the smallest closed box, X or loop round its note, in its true shape; a lift to its walls' inner faces, not its car; overlapping ones joined, and cut at the slab's edge |
+| An opening only the beams close | the whole bay is deducted, "to check", first in the review list |
+| A note that names a beam, a wall, a column or a room (STAIR BEAM SB1, ELEC. ROOM, LIFT LOBBY) | no opening; a walled space with a room's name in it is listed, not deducted |
+| A stair | the bay round its steps; only UP written on the first steps: the flight starts on this slab, listed, not deducted |
+| A cross set across its bay | a two-way slab's span symbol, no opening |
+| Bays of another thickness (`S2 = 7 1/2"`, a note in the bay) | each thickness its own condition, taken out of the main one |
+| What the slab report gives | gross, each deduction, net, concrete (net × thickness), shuttering (soffit less the openings over 5 Sft, and the edges); under the beams the soffit is the beams' own shuttering |
+| "Measure slab area 8 inch" | the typed thickness goes over the drawing's note, and the report says so; the outside face of the walls is used only where no beam, column or RCC wall can be traced |
+| A likely opening that is not deducted | listed with the reason, a zoom and a Deduct button |
 | Openings already in the slab's condition | deducted once in the net area, checked or not; the ones still to check are listed; one drawn in another condition is copied only when a person has confirmed it |
 | A break of up to 3 ft in the slab's edge beam | closed in a straight line and said, when it gives back 40 Sft or more; a wider one is not closed, and the area left out is said |
 | A detail drawn at another scale on the same page | left out by the walls, block masonry, beams and slab agents, and named; the measuring tools use its own scale |
