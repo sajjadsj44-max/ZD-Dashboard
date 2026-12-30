@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+/* Unit tests (plain Node, no browser) of takeoff/schedule.js: the door / window schedule read by its headings, and every mark compared
+   both ways. The tables are made up here, each as our sheets draw them.
+     node tools/test_takeoff_schedule.js */
+const path = require("path"), {pathToFileURL} = require("url");
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log("  ✓ " + m); } else { fail++; console.log("  ✗ " + m); } };
+const tag = s => { const m = /^(D|W|V|DW|FD|SD)\s*[-.]?\s*0*(\d{1,3})\s*([A-Z]?)('{0,2}|")$/i.exec(String(s).trim()); return m ? m[1].toUpperCase() + m[2] + (m[3] || "").toUpperCase() + (m[4] === '"' ? "''" : m[4]) : null; };
+const ft = s => { s = String(s).trim(); let m = /^(\d+(?:\.\d+)?)\s*'\s*-?\s*(\d+(?:\.\d+)?)?(?:\s*(\d)\/(\d))?"?$/.exec(s); if (m) return +m[1] + ((+m[2] || 0) + (m[3] ? m[3] / m[4] : 0)) / 12; m = /^(\d+(?:\.\d+)?)(?:\s*(\d)\/(\d))?\s*"$/.exec(s); if (m) return (+m[1] + (m[2] ? m[2] / m[3] : 0)) / 12; m = /^(\d+(?:\.\d+)?)\s*mm$/i.exec(s); return m ? m[1] / 304.8 : /^\d+(\.\d+)?$/.test(s) ? +s : NaN; };
+const H = 6, cell = (s, x, y) => ({s, x0: x, x1: x + s.length * H * 0.55, y0: y - H, y1: y}), grid = (X, Y, R) => R.flatMap((r, j) => r.map((s, i) => s ? cell(s, X[i], Y[j]) : null).filter(Boolean));
+const steps = (y, d, n) => Array.from({length: n}, (_, i) => y + d * i), near = (a, b) => Math.abs(a - b) < 0.004, by = L => Object.fromEntries(L.map(r => [r.k, r]));
+
+(async () => {
+  const {readTables, compare} = await import(pathToFileURL(path.join(__dirname, "..", "takeoff", "schedule.js"))), rd = c => readTables(c, {tag, ft});
+  console.log("Read by the headings");
+  let R = rd(grid([0, 60, 130, 200, 260, 320], steps(20, 14, 5), [["MARK", "HEIGHT", "WIDTH", "THK", "QTY", "REMARKS"], ["D1", "7'-0\"", "3'-6\"", "1 1/2\"", "4", "FLUSH 2 LEAVES"], ["D2", "7'-0\"", "3'-0\"", "1 1/2\"", "12", ""], ["D3", "6'-9\"", "2'-6\"", "1 1/2\"", "9", "PVC"], ["W1", "4'-6\"", "6'-0\"", "", "3", ""]])), B = by(R);
+  ok(R.length === 4 && near(B.D1.w, 3.5) && near(B.D1.h, 7) && near(B.D3.w, 2.5) && near(B.D3.h, 6.75), "height written before width: each from under its own heading"); ok(near(B.D1.t, 0.125) && B.D2.qty === 12 && B.W1.qty === 3, "thickness and quantity"); ok(B.W1.miss.join() === "thickness" && !B.D1.miss.length, "an empty cell is known: W1 has no thickness");
+  R = rd(grid([0, 60, 160], steps(20, 14, 4), [["DOOR NO.", "SIZE (W X H) MM", "NOS"], ["D-01", "1050 x 2100", "4 NOS"], ["D-02", "900 x 2100", "2 + 3"], ["D-03", "750X2100", "1"]])); B = by(R); ok(R.length === 3 && near(B.D1.w, 1050 / 304.8) && near(B.D1.h, 2100 / 304.8) && B.D2.qty === 5, "SIZE in one column, mm, quantities “4 NOS” and “2 + 3”");
+  R = rd([cell("TYPE", 0, 30), cell("SIZE", 80, 20), cell("WIDTH", 60, 32), cell("HEIGHT", 110, 32), cell("QTY", 170, 30)].concat(grid([0, 60, 110, 170], steps(50, 16, 3), [["W1", "72", "54", "3"], ["W2", "48", "54", "5"], ["V1", "24", "18", "7"]]))); B = by(R); ok(R.length === 3 && near(B.W1.w, 6) && near(B.W1.h, 4.5) && near(B.V1.w, 2) && B.V1.qty === 7, "headings in two lines (SIZE over WIDTH | HEIGHT), bare inches");
+  R = rd(grid([0, 90, 190, 290], steps(20, 12, 5), [["MARK", "D1", "D2", "D3"], ["WIDTH", "3'-6\"", "3'-0\"", "2'-6\""], ["HEIGHT", "7'-0\"", "7'-0\"", "7'-0\""], ["LOCATION", "ENTRANCE", "BED ROOMS", "TOILETS"], ["QTY", "1", "6", "5"]])); B = by(R); ok(R.length === 3 && R.every(r => r.turned) && near(B.D2.w, 3) && near(B.D3.w, 2.5) && B.D2.qty === 6 && B.D3.qty === 5, "headings down the left side, a column a mark");
+  R = rd(grid([0, 60, 110, 160, 210, 260], steps(20, 14, 3), [["MARK", "SIZE", "GF", "1ST", "2ND", "TOTAL"], ["D1", "3'-6\" X 7'-0\"", "2", "3", "3", "8"], ["D2", "3'-0\" X 7'-0\"", "4", "", "6", "10"]])); B = by(R); ok(R.length === 2 && B.D1.qty === 8 && B.D1.floors.GF === 2 && B.D2.floors["2ND"] === 6 && B.D2.qty === 10, "a column a floor, and the total");
+  R = rd(grid([0, 60, 110, 160], steps(20, 14, 3), [["MARK", "SIZE", "GF", "FF"], ["D1", "3'-6\" X 7'-0\"", "2", "3"], ["D2", "3'-0\" X 7'-0\"", "4", "6"]])); B = by(R); ok(B.D1.qty === 5 && B.D2.qty === 10, "no total column: the floors added");
+  R = rd(grid([0, 70, 130], steps(20, 14, 3), [["TYPE", "MARK", "QTY"], ["FLUSH", "D1", "3"], ["GLAZED", "D2", "4"]])); B = by(R); ok(R.length === 2 && B.D1.qty === 3 && B.D2.qty === 4, "TYPE and MARK both there: the column with the marks");
+  R = rd(grid([0, 70, 130], steps(20, 40, 3), [["DOOR TYPE", "SIZE", "QTY"], ["D1, D1A", "3'-6\" X 7'-0\"", "3"], ["D2", "3'-0\" X 7'-0\"", "4"]])); ok(R.map(r => r.k).join() === "D1,D1A,D2", "two marks in one row, rows far apart");
+  R = rd(grid([0, 60, 120], steps(20, 14, 3), [["MARK", "WIDTH", "QTY"], ["D1", "3'-6\"", "3"], ["D2", "3'-0\"", "4"]]).concat(grid([0, 60, 120], steps(100, 14, 3), [["MARK", "WIDTH", "QTY"], ["W1", "6'-0\"", "2"], ["W2", "4'-0\"", "9"]]))); B = by(R); ok(R.length === 4 && B.W1.qty === 2 && near(B.W2.w, 4) && B.D2.qty === 4, "two tables one over the other, each read by its own headings");
+  console.log("Not a schedule");
+  ok(!rd([cell("TYPE", 0, 20), cell("D1", 40, 60), cell("D2", 200, 90), cell("BED ROOM", 60, 80), cell("12'-0\" X 14'-0\"", 60, 90)]).length, "TYPE written on a plan with tags about it"); ok(!rd(grid([0, 100, 200], steps(20, 30, 3), [["D1", "D2", "D3"], ["BED ROOM", "KITCHEN", "BATH"], ["12'-0\" X 14'-0\"", "10'-0\" X 8'-0\"", "8'-0\" X 5'-0\""]])).length, "room names and sizes under door tags");
+  ok(!rd(grid([0, 60, 130], steps(20, 14, 3), [["MARK", "SIZE", "REINFORCEMENT"], ["C1", "9\" X 18\"", "6 # 6"], ["C2", "12\" X 18\"", "8 # 6"]])).length, "a column schedule holds no door marks");
+
+  console.log("Every mark both ways: planted errors, and only those");
+  const say = v => v.toFixed(2), fam = k => /^D/.test(k) ? "Doors" : /^W/.test(k) ? "Windows" : "Vents", row = (k, w, h, qty, x) => Object.assign({k, w, h, qty, miss: [], pg: "p1", at: k + "@p1"}, x);
+  const good = {plan: {D1: 4, D2: 12, D3: 9, W1: 3}, rows: [row("D1", 3.5, 7, 4), row("D2", 3, 7, 12), row("D3", 2.5, 7, 9), row("W1", 6, 4.5, 3)], opens: [{mark: "D1", w: 3.5, h: 7}], whole: true, fam, say};
+  ok(!compare(good).length, "all in agreement: nothing said");
+  const bad = {plan: {D1: 4, D2: 11, D3: 9, D7: 2, W1: 3, V1: 5}, rows: [row("D1", 3.5, 7, 4), row("D2", 3, 7, 12), row("D3", 2.5, 7, 9), row("D3", 2.75, 7, 1), row("D5", 4, 7, 2), row("D6", 0, 0, 0, {miss: ["size"]}), row("W1", 6, 4.5, 3), row("W1", 6, 4.5, 3)], opens: [{mark: "D1", w: 3.75, h: 7}], whole: true, fam, say}, F = compare(bad), key = F.map(f => f.k + ":" + f.code).sort().join(" ");
+  ok(key === "D1:size D2:nos D3:two sizes D5:not on plan D6:empty D6:not on plan D7:not in schedule W1:twice", "each planted error once, nothing else (" + key + ")"); ok(!F.some(f => f.k === "V1"), "V1 is on the plan and no ventilator is in the schedule: that schedule is not for ventilators"); ok(F.find(f => f.k === "D5").at[0] === "D5@p1", "each says where its row is");
+  const part = compare(Object.assign({}, bad, {whole: false})).map(f => f.k + ":" + f.code).sort().join(" "); ok(part === "D1:size D3:two sizes D6:empty D7:not in schedule W1:twice", "one page of several counted: Nos and marks not found are not held against it (" + part + ")");
+  ok(!compare({plan: {D1: 4}, rows: [row("D1", 3.5, 7, 4), row("D1", 3.5, 7, 4, {pg: "p9"})], whole: true, fam, say}).length, "the same schedule on two sheets is not a mark written twice"); ok(compare({plan: {D1: 4}, rows: [row("D1", 3.5, 7, 4), row("D1", 3.25, 7, 4, {pg: "p9"})], whole: true, fam, say})[0].code === "two sizes", "…but two sheets with two sizes are told");
+  console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
+})();
