@@ -62,3 +62,16 @@ never committed. The rules are tested on hand-written drawings in `tools/test_ta
 
 First-floor check (Recon block work, 4" / 8"×8"×12" / 8"×8"×16"): runs found 1,176 / 512 / 681 ft on the hand-measured
 1,285 / 668 / 990 ft; door deductions on the same walls as by hand. Review the external / internal split before billing.
+
+## The agents and a person's work (every agent, typed command and language model)
+
+| Case | What happens |
+|---|---|
+| An agent is run again on the same page | what it drew before is replaced, in the same condition; the total does not grow |
+| … and a person has checked, locked, moved, resized or re-numbered some of it | those stay exactly as they are, nothing is drawn on top of them, and the agent says how many it kept |
+| The same marks counted again, also on a page split by floors | each mark once; a mark missing from a count that is checked or locked goes into a count of its own |
+| "Count D1 and D2" | only the marks named, each with its number; a mark that is not on the page is reported as 0 |
+| "Every room except bath" | the rooms named are left out and listed; words that name no room ("except the blue ones") → nothing is measured, it asks |
+| Undo the last AI measurement, or Ctrl+Z | the whole request goes in one step (all its rooms, all its steps); what the run had replaced comes back; checked or corrected work stays |
+| A language model wants to accept, reject or delete checked work, or undo a person's change | a button or a question for the person; nothing changes until they click |
+| A command changes a condition that already has measurements | the old and new values and quantities are shown, and it waits for a yes |
