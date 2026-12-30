@@ -17123,17 +17123,19 @@ function cntHost(c, file, page, x){
 }
 /* a count condition of doors, windows or ventilators -> which: by its type's name, one mark's, or the door swings' */
 function countKind(nm){ const s = String(nm || "").trim(); if (/^doors?(\s*\(swings\))?$/i.test(s)) return "Doors"; if (/^windows?$/i.test(s)) return "Windows"; if (/^ventilators?$/i.test(s)) return "Ventilators"; const g = tagParse(s); return g && g.fam !== "Tags" ? g.fam : ""; }
-/* the same doors counted on this page another way already — by type, by mark, by their swings. L: [{p, kind, c: the condition they are
+const countMark = nm => (tagParse(nm) || {}).k || "";   // the one mark a count is of ("" by type or by swings)
+/* the same doors counted on this page another way already — by type, by mark, by their swings (two different marks are two doors, also
+   at one place: a tag changed on a revised drawing). L: [{p, kind, mk: its mark or "", c: the condition they are
    meant for (or null: a new one)}], sw: L are door swings -> Map(point -> {i: the measurement they are in, q: their mark in it}). The same tag stands at the same
    place; a swing is the door of the nearest tag within 7 ft, each once */
 function countTwins(L, file, page, sw){
   const out = new Map(), k = scaleAt(file, page, L.length ? L[0].p : null), isSw = c => /\(swings\)\s*$/i.test(c.name), pairs = [];
-  const T = P.proj.items.filter(i => i.file === file && i.page === page && i.kind === "shape").map(i => ({i, c: cond(i.cond)})).filter(x => x.c && x.c.type === "count").map(x => Object.assign(x, {kind: countKind(x.c.name)})).filter(x => x.kind);
+  const T = P.proj.items.filter(i => i.file === file && i.page === page && i.kind === "shape").map(i => ({i, c: cond(i.cond)})).filter(x => x.c && x.c.type === "count").map(x => Object.assign(x, {kind: countKind(x.c.name), mk: countMark(x.c.name)})).filter(x => x.kind);
   if (!T.length) return out;
   const fam = new Map(); L.forEach(l => { if (l.c && !fam.has(l.c)) fam.set(l.c, famIds(l.c)); });
   const C = Math.max(4, 7 * k), grid = new Map(), got = new Set(); T.forEach(t => t.i.pts.forEach((q, m) => { const g = Math.floor(q[0] / C) + "," + Math.floor(q[1] / C); let a = grid.get(g); if (!a) grid.set(g, a = []); a.push({t, q, m}); }));   // (a sheet with thousands of marks: only those near by)
   L.forEach((l, n) => { const gx = Math.floor(l.p[0] / C), gy = Math.floor(l.p[1] / C);
-    for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) (grid.get(x + "," + y) || []).forEach(({t, q, m}) => { if (t.kind !== l.kind || (l.c && fam.get(l.c).has(t.c.id))) return;
+    for (let x = gx - 1; x <= gx + 1; x++) for (let y = gy - 1; y <= gy + 1; y++) (grid.get(x + "," + y) || []).forEach(({t, q, m}) => { if (t.kind !== l.kind || (l.mk && t.mk && l.mk !== t.mk) || (l.c && fam.get(l.c).has(t.c.id))) return;
       const d = dist(q, l.p); if (d < 2) { if (!out.has(l.p)) { out.set(l.p, {i: t.i, q}); got.add(t.i.id + ":" + m); } } else if (!!sw !== isSw(t.c) && k > 0 && d < 7 * k) pairs.push([d, n, t, m]); }); });
   pairs.sort((a, b) => a[0] - b[0]).forEach(([, n, t, m]) => { const id = t.i.id + ":" + m; if (out.has(L[n].p) || got.has(id)) return; got.add(id); out.set(L[n].p, {i: t.i, q: t.i.pts[m]}); });
   return out;
@@ -17141,7 +17143,7 @@ function countTwins(L, file, page, sw){
 function countOverlaps(){   // for the checker: doors in two conditions of one page -> [{key, kind, a, b, n}]
   const by = new Map(), out = []; P.proj.items.forEach(i => { const c = i.kind === "shape" && cond(i.cond); if (!c || c.type !== "count" || !countKind(c.name) || !i.pts.length) return; const pk = keyOf(i.file, i.page); (by.get(pk) || by.set(pk, []).get(pk)).push({i, c}); });
   by.forEach((X, pk) => { if (X.length < 2) return; const seen = new Set(), cs = [...new Set(X.map(x => x.c))];
-    cs.forEach(c => { const L = X.filter(x => x.c === c).flatMap(x => x.i.pts.map(p => ({p, kind: countKind(c.name), c}))), M = countTwins(L, X[0].i.file, X[0].i.page, /\(swings\)\s*$/i.test(c.name)), to = new Map();
+    cs.forEach(c => { const L = X.filter(x => x.c === c).flatMap(x => x.i.pts.map(p => ({p, kind: countKind(c.name), mk: countMark(c.name), c}))), M = countTwins(L, X[0].i.file, X[0].i.page, /\(swings\)\s*$/i.test(c.name)), to = new Map();
       M.forEach(({i}) => to.set(cond(i.cond), (to.get(cond(i.cond)) || 0) + 1)); to.forEach((n, d) => { const id = [c.id, d.id].sort().join("|"); if (seen.has(id)) return; seen.add(id); out.push({key: pk, kind: countKind(c.name), a: c.name, b: d.name, n}); }); }); });
   return out;
 }
@@ -17161,7 +17163,7 @@ function twinWire(d, what, again){
 }
 function putCounts(res, pick, group){   // count markers from scanned tags; group: "mark" (one condition per tag) or "type" (Doors / Windows / Ventilators)
   const lines = {}, TW = new Map(); twinStart();
-  res.forEach(r => { const L = pick.flatMap(t2 => { const nm = (group === "type" ? tagKind(t2) : t2).toLowerCase(), c = P.proj.conds.find(x => x.type === "count" && x.name.toLowerCase() === nm) || null; return (r.T.plan[t2] || []).map(p => ({p, kind: tagKind(t2), c})); }).filter(l => l.kind !== "Tags"); if (L.length) countTwins(L, r.f.id, r.i).forEach((v, p) => TW.set(p, v)); });
+  res.forEach(r => { const L = pick.flatMap(t2 => { const nm = (group === "type" ? tagKind(t2) : t2).toLowerCase(), c = P.proj.conds.find(x => x.type === "count" && x.name.toLowerCase() === nm) || null; return (r.T.plan[t2] || []).map(p => ({p, kind: tagKind(t2), mk: group === "type" ? "" : countMark(t2), c})); }).filter(l => l.kind !== "Tags"); if (L.length) countTwins(L, r.f.id, r.i).forEach((v, p) => TW.set(p, v)); });
   res.forEach(r => pick.forEach(t2 => {
     const all = r.T.plan[t2]; if (!all || !all.length) return; const pts = all.filter(p => !TW.has(p)); all.forEach(p => { if (TW.has(p)) twinAdd(TW.get(p)); });
     if (!pts.length) { const L = lines[t2] = lines[t2] || {n: 0, added: 0, pages: []}; L.n += all.length; L.pages.push(pageName({file: r.f.id, page: r.i}) + " " + all.length); return; }   // (every one of them is in another count)
