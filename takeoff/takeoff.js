@@ -3459,7 +3459,8 @@ async function traceFloorTakeoff(o){
     "l-06 corridor wall linear length (wall face, gross)", "l-06d corridor wall openings — deduct only if your rule requires", "l-07 wall centreline / reference geometry (not billable)", "l-09 manual corrections / unverified geometry (reference lines)", "l-04t door thresholds (openings in walls)",
     "l-04 other rooms / spaces"]));
   const old = P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.det && i.det.how === "trace" && lay.has(String((cond(i.cond) || {}).name || "").toLowerCase()));
-  if (old.length && !o.replace) { const ok = await ask("Trace the whole floor", `<p>This page already has <b>${old.length}</b> measurements from an earlier trace. Replace them with this trace?</p><p class="small">Measurements you drew yourself (not traced) are kept. Ctrl+Z undoes.</p>`, "Replace"); if (!ok) return {err: "cancelled"}; }
+  const theirs = old.filter(isTheirs);
+  if (old.length && !o.replace) { const ok = await ask("Trace the whole floor", `<p>This page already has <b>${old.length}</b> measurements from an earlier trace. Replace them with this trace?</p>${theirs.length ? `<p><b>${theirs.length}</b> of them you checked, locked or corrected: ${theirs.length > 1 ? "they stay as they are" : "it stays as it is"}, with nothing drawn on top.</p>` : ""}<p class="small">Measurements you drew yourself (not traced) are kept. Ctrl+Z undoes.</p>`, "Replace"); if (!ok) return {err: "cancelled"}; }
   const at = new Date().toISOString(), batch = uid("B"), src = (S.geo[key] && S.geo[key].cad ? "AutoCAD layers" : "PDF wall layers") + " (vector trace)", sh = (P.proj.sheets || {})[key] || {}, conds = [], CID = {};
   TRACE_LAYERS.forEach(([code, name, type, unit, color, note]) => { let c = P.proj.conds.find(x => x.type === type && x.name.toLowerCase() === name.toLowerCase());
     if (!c) { c = {id: uid("C"), name, type, unit, color, group: "Vector trace", h: "", t: "", faces: 1, dedMin: 0, hidden: code === "L-07" || code === "L-09"}; conds.push(c); } CID[code] = c.id; });
@@ -3505,13 +3506,15 @@ async function traceFloorTakeoff(o){
   (T.splits || []).forEach(x => put("L-09", x.line, "Split line (no wall on the drawing): " + x.what, {zone: "Corrections", st: "manual", note: "a room open to the one it is named with, split on the written size where the walls fit it"}));
   (T.repairs || []).forEach(x => put("L-09", [[x[0], x[1]], [x[2], x[3]]], "Wall face carried across a duct box (" + f2(Math.hypot(x[2] - x[0], x[3] - x[1]) / k * 12) + "\")", {zone: "Corrections", st: "manual", note: "the drawing leaves the wall face out where a duct box meets the wall; the face was carried straight across so the room stays closed"}));
   const oldIds = new Set(old.map(i => i.id)), cur = new Set(TRACE_LAYERS.map(x => x[1].toLowerCase()));
-  mutate(() => { P.proj.items = P.proj.items.filter(i => !oldIds.has(i.id)); P.proj.conds.push(...conds); P.proj.items.push(...items);
+  mutate(() => { const kept = agentClear(i => oldIds.has(i.id)); P.proj.conds.push(...conds);
+    if (kept.length) { const on = items.filter(it => { const f = famIds(cond(it.cond)); return onTop(it, kept.filter(i => f.has(i.cond)), k); }); on.forEach(it => items.splice(items.indexOf(it), 1)); }
+    P.proj.items.push(...items);
     // a condition of an older trace (L-04 Other Rooms / Spaces) left with nothing in it goes: its measurements are in the new layers
     P.proj.conds = P.proj.conds.filter(c => !(lay.has(c.name.toLowerCase()) && !cur.has(c.name.toLowerCase()) && !P.proj.items.some(i => i.cond === c.id))); }, "Trace the whole floor");
   renderConds(); refresh();
   const cnt = {}; T.spaces.forEach(s => { cnt[s.status] = (cnt[s.status] || 0) + 1; });
-  const sum = code => items.filter(i => i.cond === CID[code]).reduce((a2, it) => a2 + rowsOf(it, qScale(it) || k).reduce((b2, r) => b2 + r.qty, 0), 0);
-  return {ok: {spaces: T.spaces.length, thresholds: T.thresholds.length, measurements: items.length, replaced: old.length, ms: T.ms,
+  const sum = code => items.concat(theirs).filter(i => i.cond === CID[code]).reduce((a2, it) => a2 + rowsOf(it, qScale(it) || k).reduce((b2, r) => b2 + r.qty, 0), 0);
+  return {ok: {spaces: T.spaces.length, thresholds: T.thresholds.length, measurements: items.length, replaced: old.length - theirs.length, kept: theirs.length, ms: T.ms,
     overall_sft: +sum("L-01").toFixed(2), washroom_sft: +sum("L-02").toFixed(2), corridor_sft: +sum("L-03").toFixed(2), rooms_sft: +sum("L-04").toFixed(2), kitchen_lounge_sft: +sum("L-04K").toFixed(2),
     passages_sft: +sum("L-04P").toFixed(2), balcony_sft: +sum("L-04B").toFixed(2), thresholds_sft: +sum("L-04T").toFixed(2), other_sft: +(sum("L-04") + sum("L-04K") + sum("L-04P") + sum("L-04B")).toFixed(2),
     floor_tile_sft: +(sum("L-04") + sum("L-04K") + sum("L-04P") + sum("L-03")).toFixed(2),   // (rooms, kitchen + lounge, passages, corridors — baths and balconies apart, thresholds apart)
@@ -7723,9 +7726,9 @@ function areaClip(snap, r, key){
 /* ask where, then run fn; with a box, everything fn adds on this page outside it is taken out again — all one undo step */
 async function areaThen(what, fn){
   const r = await askArea(what); if (r === false) return {error: "cancelled"};
-  if (!r) return fn();
+  if (!r) return agentRun(what, fn);
   const key = S.key, snap = areaSnap(); let res, left = 0;
-  await asOneStep(what, async () => { res = await fn(); if (keyOf(S.fileId, S.pageNo) === key) left = areaClip(snap, r, key); });
+  await agentRun(what, async () => { res = await fn(); if (keyOf(S.fileId, S.pageNo) === key) left = areaClip(snap, r, key); });
   refresh(); if (left) toast(left + " found outside the takeoff area — left out", 4000);
   return res;
 }
@@ -7779,8 +7782,8 @@ async function findSimilar(rect){
         ink = cur ? here : await renderInk(pg, sc, f.id);
       } catch (e) { skipped.push(f.name.replace(/\.pdf$/i, "") + " p." + pn + " (" + (e.message || e) + ")"); continue; }
       const keep = await findVariants(ink, vars, v.thr), Z = v.zone && keep.length ? await pageZones(keyOf(f.id, pn)) : [];
-      const it = P.proj.items.find(i => i.cond === c.id && i.file === f.id && i.page === pn && i.kind === "shape"), near = Math.max(4, longSym * 0.5);
-      keep.forEach(q => { const pt = [q.x / sc, q.y / sc]; if (it && it.pts.some(p2 => dist(p2, pt) < near)) return;   // already counted
+      const near = Math.max(4, longSym * 0.5);
+      keep.forEach(q => { const pt = [q.x / sc, q.y / sc]; if (cntHas(c, f.id, pn, pt, near)) return;   // already counted
         if (area && !inArea(area, pt)) return;   // outside the takeoff area
         const z = zoneAt(Z, pt);   // in the legend, a schedule, the notes or the title block: listed apart, unticked
         cands.push({f, pn, pt, F: q.F, v: q.v, zone: z ? z.kind : "", img: inkThumb(ink, q.x, q.y, q.r)}); });
@@ -7795,9 +7798,8 @@ async function findSimilar(rect){
   let total = 0; const pagesHit = new Set(), near = Math.max(4, longSym * 0.5);
   mutate(() => {
     ok.forEach(m => {
-      let it = P.proj.items.find(i => i.cond === c.id && i.file === m.f.id && i.page === m.pn && i.kind === "shape");
-      if (!it) { it = {id: uid("I"), cond: c.id, file: m.f.id, page: m.pn, kind: "shape", pts: [], nos: 1, label: ""}; P.proj.items.push(it); }
-      if (!it.pts.some(q => dist(q, m.pt) < near)) { it.pts.push(m.pt); total++; pagesHit.add(m.f.id + ":" + m.pn); }
+      if (cntHas(c, m.f.id, m.pn, m.pt, near)) return;
+      cntHost(c, m.f.id, m.pn).pts.push(m.pt); total++; pagesHit.add(m.f.id + ":" + m.pn);
     });
   }, "Find similar");
   refresh();
@@ -7912,16 +7914,14 @@ async function symCount(pick, o){   // pick: kept symbols; o: {where: page | pdf
   const counted = {};
   for (const [si, s] of pick.entries()) {
     let c = P.proj.conds.find(x => x.type === "count" && x.name.trim().toLowerCase() === s.name.trim().toLowerCase());
-    const cands = found[si].filter(m => { const it = c && P.proj.items.find(i => i.cond === c.id && i.file === m.f.id && i.page === m.pn && i.kind === "shape"); return !(it && it.pts.some(p2 => dist(p2, m.pt) < m.near)); });   // already counted
+    const cands = found[si].filter(m => !cntHas(c, m.f.id, m.pn, m.pt, m.near));   // already counted
     if (!cands.length) { counted[s.name] = 0; continue; }
     const ok = await reviewMatches(c || {name: s.name}, cands, o.thr, skipped);
     if (!ok || !ok.length) { counted[s.name] = 0; continue; }
     let total = 0;
     mutate(() => {
       if (!c) { c = qkMake({name: s.name, type: "count", unit: "Nos"}, {}, []); P.proj.conds.push(c); }
-      ok.forEach(m => { let it = P.proj.items.find(i => i.cond === c.id && i.file === m.f.id && i.page === m.pn && i.kind === "shape");
-        if (!it) { it = {id: uid("I"), cond: c.id, file: m.f.id, page: m.pn, kind: "shape", pts: [], nos: 1, label: ""}; P.proj.items.push(it); }
-        if (!it.pts.some(q => dist(q, m.pt) < m.near)) { it.pts.push(m.pt); total++; } });
+      ok.forEach(m => { if (!cntHas(c, m.f.id, m.pn, m.pt, m.near)) { cntHost(c, m.f.id, m.pn).pts.push(m.pt); total++; } });
     }, "My symbols: " + s.name);
     counted[s.name] = total;
   }
@@ -8245,9 +8245,7 @@ async function countTextHits(q, hits, o){   // text found on the drawings -> cou
   mutate(() => {
     let c = v.c ? cond(v.c) : P.proj.conds.find(x => x.type === "count" && x.name.trim().toUpperCase() === q.trim().toUpperCase()) || null;   // (a new "D2" count, never the last one used; an existing "D2" is added to)
     if (!c) { c = {id: uid("C"), name: q.toUpperCase(), type: "count", unit: "Nos", color: COLORS[P.proj.conds.length % COLORS.length], h: "", t: "", faces: 1, dedMin: 0, sym: v.sym, cap: v.cap}; P.proj.conds.push(c); }
-    hits.forEach(h => { let it = P.proj.items.find(i => i.cond === c.id && i.file === h.f.id && i.page === h.i && i.kind === "shape");
-      if (!it) { it = {id: uid("I"), cond: c.id, file: h.f.id, page: h.i, kind: "shape", pts: [], nos: 1, label: ""}; P.proj.items.push(it); }
-      const p = [h.t.x, h.t.y - 4]; if (!it.pts.some(o => dist(o, p) < 2)) { it.pts.push(p); added++; } });
+    hits.forEach(h => { const p = [h.t.x, h.t.y - 4]; if (!cntHas(c, h.f.id, h.i, p, 2)) { cntHost(c, h.f.id, h.i).pts.push(p); added++; } });
     S.cond = c.id;
   });
   $("findRes").classList.remove("on");
@@ -13048,6 +13046,9 @@ function floorSplitSafe(){ let n = 0; try { if (P.proj && !S.drag) n = floorSpli
    is empty and its floor is gone. Runs with floorSplitCounts on every change -> how many measurements changed condition */
 const flShared = pk => (P.proj.flShare || []).includes(pk);
 const flSplitPg = pk => !!floorList(pk).length && !flShared(pk);
+/* a condition and its floors' own copies: what is measured in one is measured in the other -> their ids */
+function famIds(c){ if (!c) return new Set(); const root = c.src || c.id, nm = condShort(c).toLowerCase(), out = new Set([c.id]);
+  P.proj.conds.forEach(x => { if (x.type === c.type && (x.id === root || x.src === root || ((x.flpk || c.flpk) && condShort(x).toLowerCase() === nm))) out.add(x.id); }); return out; }
 const condShort = c => { const s = " — " + (c.fl || ""); return c.fl && c.name.length > s.length && c.name.endsWith(s) ? c.name.slice(0, -s.length) : c.name; };   // "Kitchen — Ground floor" -> "Kitchen"
 function floorSplitConds(){
   const pr = P.proj, pgs = new Set(Object.keys(pr.floors || {}).filter(flSplitPg)); if (!pgs.size && !pr.conds.some(c => c.flpk)) return 0;
@@ -13063,8 +13064,9 @@ function floorSplitConds(){
     const src = c.flpk ? c.src : c.id, F0 = pgs.has(pk) ? locOf(it).floor : "", F = F0 ? (floorNamed(pk, F0) || {name: String(F0)}).name : "";
     const to = F ? own(src, c, pk, F) : c.flpk ? base(src, c) : c; if (to === c) return;
     if (c.type === "count" && it.kind === "shape") {   // a count keeps one measurement per condition and floor of a page: its markers join the one there
-      const h = pr.items.find(o => o !== it && !drop.has(o) && o.cond === to.id && o.file === it.file && o.page === it.page && o.kind === "shape" && (+o.nos || 1) === (+it.nos || 1) && (o.label || "") === (it.label || "") && flLow(o.floor) === flLow(it.floor) && flLow(locOf(o).floor) === flLow(F0));
-      if (h) { h.pts.push(...it.pts); drop.add(it); if (S.sel === it.id) S.sel = h.id; if (S.multi.has(it.id)) { S.multi.delete(it.id); S.multi.add(h.id); } n++; if (S.cond === c.id && pk === S.key) S.cond = to.id; return; } }
+      const h = pr.items.find(o => o !== it && !drop.has(o) && o.cond === to.id && o.file === it.file && o.page === it.page && o.kind === "shape" && (+o.nos || 1) === (+it.nos || 1) && (o.label || "") === (it.label || "") && flLow(o.floor) === flLow(it.floor) && flLow(locOf(o).floor) === flLow(F0)
+        && o.qa !== "checked" && it.qa !== "checked" && !o.locked && !it.locked && !!o.ai === !!it.ai);   // (never into one a person checked or locked, nor an agent's marks into a person's)
+      if (h) { h.pts.push(...it.pts.filter(p => !h.pts.some(q => dist(p, q) < 1e-6))); drop.add(it); if (S.sel === it.id) S.sel = h.id; if (S.multi.has(it.id)) { S.multi.delete(it.id); S.multi.add(h.id); } n++; if (S.cond === c.id && pk === S.key) S.cond = to.id; return; } }
     it.cond = to.id; n++; if (S.cond === c.id && pk === S.key) S.cond = to.id; });   // (the condition drawn with follows to the floor drawn in)
   if (drop.size) pr.items = pr.items.filter(it => !drop.has(it));
   const used = new Set(pr.items.map(it => it.cond)), gone = pr.conds.filter(c => c.flpk && !used.has(c.id) && !(pgs.has(c.flpk) && floorNamed(c.flpk, c.fl)));
@@ -13083,7 +13085,7 @@ function floorShareSet(pk, share){
 function countHost(cid, file, page, p){
   { const pk = keyOf(file, page), c = cond(cid); if (c && p && flSplitPg(pk)) { const f = floorAt(file, page, p), F = f ? f.name : ((P.proj.sheets || {})[pk] || {}).floor || "", src = c.flpk ? c.src : c.id;   // (the floor's own copy of it)
       const o = F ? P.proj.conds.find(x => x.flpk === pk && x.src === src && flLow(x.fl) === flLow(F)) : c.flpk ? cond(src) : c; if (o) cid = o.id; } }
-  const L = P.proj.items.filter(i => i.cond === cid && i.file === file && i.page === page && i.kind === "shape"); if (!L.length) return null;
+  const L = P.proj.items.filter(i => i.cond === cid && i.file === file && i.page === page && i.kind === "shape" && i.qa !== "checked" && !i.locked); if (!L.length) return null;   // (a checked or locked count keeps its marks: a new mark starts another)
   if (!p || !flHasBox(keyOf(file, page))) return L.find(i => !i.floor) || L[0];
   const f = floorAt(file, page, p), g = f ? f.name : "";
   return L.find(i => !i.floor && i.pts.length && flGrp(i, i.pts[0]) === g) || (f && L.find(i => i.floor && flLow(i.floor) === flLow(f.name))) || null;
@@ -15774,7 +15776,7 @@ const AI_TOOLS = [
      condition: {type: "string", description: "What is counted, e.g. \"Doors D2\" or \"Windows\""},
      points: {type: "array", items: {type: "object", additionalProperties: false, required: ["x", "y"], properties: {x: {type: "number"}, y: {type: "number"}}}}}}},
   {name: "measure_rooms", description: "Specialist: measure the floor area of rooms named on this PDF page — each is auto-traced from inside its walls at its name and checked against the size written under it. Returns each room's area in Sft, the written size and whether it needs checking. Leave names empty for every room.",
-   input_schema: {type: "object", properties: {names: {type: "array", items: {type: "string"}, description: "Room names to measure (e.g. [\"BEDROOM\", \"LOUNGE\"]); empty = all rooms"}}}},
+   input_schema: {type: "object", properties: {names: {type: "array", items: {type: "string"}, description: "Room names to measure (e.g. [\"BEDROOM\", \"LOUNGE\"]); empty = all rooms"}, exclude: {type: "array", items: {type: "string"}, description: "Room names or kinds the user wants left out (e.g. [\"BATH\"] for “every room except bath”)"}}}},
   {name: "measure_unit", description: "Specialist: measure every room of one apartment by its number written on the plan (e.g. \"107\"): rooms belong to the nearest apartment number; each room is traced and checked, and the apartment total is compared with its written area.",
    input_schema: {type: "object", required: ["number"], properties: {number: {type: "string"}}}},
   {name: "list_wall_thicknesses", description: "Specialist: the wall thicknesses drawn in the view (from pairs of parallel face lines), with about how many ft of wall each. Use before detect_walls when the thickness is not given.",
@@ -15877,13 +15879,13 @@ async function aiRunTool0(b){
     const nm = inp.name || roomNameAt(pts), id = add(nm, pts), kh = hereScale(pts[0]) || k;
     return {ok: {id, name: nm, area_sft: +(polyArea(pts) / kh / kh).toFixed(2), corners_snapped: snapped + " of " + pts.length}};
   }
-  if (b.name === "measure_rooms") { const r = await agentMeasure(Array.isArray(inp.names) ? inp.names.map(String) : []);
+  if (b.name === "measure_rooms") { const r = await agentMeasure(Array.isArray(inp.names) ? inp.names.map(String) : [], null, Array.isArray(inp.exclude) && inp.exclude.length ? {except: inp.exclude.map(String)} : undefined);
     if (!r || r.error) return {err: r ? r.error : "No rooms measured."};
     if (!r.measured && !(r.rooms || []).some(x => x.already)) return {err: "No room was measured: " + (r.rooms || []).map(x => x.name + " — " + (x.error || x.shared_with || "not measured")).join("; ")};
     return {ok: r}; }
   if (b.name === "measure_unit") { const r = await agentUnit(String(inp.number || "")); return r && r.error ? {err: r.error} : r ? {ok: r} : {err: "Nothing measured."}; }
   if (b.name === "list_wall_thicknesses") return {ok: {in_view: wallThicknesses(viewRect()).map(w => ({thickness_ft: +w.t.toFixed(3), inches: Math.round(w.t * 24) / 2, wall_length_ft: Math.round(w.len)}))}};
-  if (b.name === "detect_walls") { const r = wallsAgent({t: +inp.thickness_ft, cond: inp.condition || null, h: +inp.height_ft || 0, page: !!inp.whole_page, bridge: inp.bridge_ft == null ? 6 : +inp.bridge_ft}); refresh(); return r.error ? {err: r.error} : {ok: r}; }
+  if (b.name === "detect_walls") { const r = wallsAgent({t: +inp.thickness_ft, cond: inp.condition || null, h: +inp.height_ft || 0, tool: true, page: !!inp.whole_page, bridge: inp.bridge_ft == null ? 6 : +inp.bridge_ft}); refresh(); return r.error ? {err: r.error} : {ok: r}; }
   if (b.name === "count_tags") { const r = await agentCount(String(inp.what || "").toLowerCase().replace(/^all\s+/, ""), inp.scope === "pdf" || inp.scope === "all" ? inp.scope : "page"); return r && r.error ? {err: r.error} : r && r.counts ? {ok: r} : {err: "Nothing counted."}; }
   if (b.name === "find_text") { const q = String(inp.text || "").trim().toUpperCase(); if (!q) return {err: "No text given."};
     const hits = textLines(S.texts[S.key] || []).filter(l => l.s.toUpperCase().includes(q)), inV = p => p[0] >= 0 && p[1] >= 0 && p[0] <= V.W && p[1] <= V.H;
@@ -15893,7 +15895,8 @@ async function aiRunTool0(b){
     if (type === "linear" && unit !== "ft" && !(H > 0)) return {err: "A wall in " + unit + " needs height_ft — ask the user."};
     if (unit === "cft" && !(T > 0)) return {err: "cft needs thickness_ft — ask the user."};
     let c = P.proj.conds.find(x => x.name.toLowerCase() === String(inp.name).toLowerCase() && x.type === type);
-    mutate(() => { if (!c) { c = {id: uid("C"), name: String(inp.name).slice(0, 80), type, unit, color: COLORS[P.proj.conds.length % COLORS.length], h: "", t: "", faces: 1, dedMin: 0}; P.proj.conds.push(c); }
+    if (c && !(await condChange(c, {unit, h: H || c.h, t: T || c.t, faces: Math.max(1, Math.min(2, +inp.faces || c.faces || 1))}))) return {err: "The user kept the condition " + c.name + " as it is (" + [c.unit, +c.h ? "H " + c.h + " ft" : "", +c.t ? "T " + c.t + " ft" : ""].filter(Boolean).join(", ") + ") — nothing changed."};
+    if (!c) mutate(() => { if (!c) { c = {id: uid("C"), name: String(inp.name).slice(0, 80), type, unit, color: COLORS[P.proj.conds.length % COLORS.length], h: "", t: "", faces: 1, dedMin: 0}; P.proj.conds.push(c); }
       Object.assign(c, {unit, h: H || c.h, t: T || c.t, faces: Math.max(1, Math.min(2, +inp.faces || c.faces || 1))}); });
     if (type !== "count") { S.cond = c.id; renderConds(); }   // what is measured next goes into it
     return {ok: {id: c.id, name: c.name, type, unit, height_ft: +c.h || null, thickness_ft: +c.t || null, active: S.cond === c.id}}; }
@@ -15917,7 +15920,7 @@ async function aiRunTool0(b){
     const it = P.proj.items.find(i => i.id === inp.id && i.file === S.fileId && i.page === S.pageNo);
     if (!it) return {err: "No area with that id on this page."};
     if (it.locked) return {err: "That measurement is locked — not deleted."};
-    if (!it.ai && !(await ask("Delete a measurement you made?", `<p>The agent wants to delete <b>${esc(it.label || it.id)}</b> (${esc((cond(it.cond) || {}).name || "")}), which you measured yourself.</p>`, "Delete"))) return {err: "The user kept their own measurement " + it.id + " — not deleted."};
+    if (isTheirs(it) && !(await ask(it.ai ? "Delete a measurement you checked?" : "Delete a measurement you made?", `<p>The agent wants to delete <b>${esc(it.label || it.id)}</b> (${esc((cond(it.cond) || {}).name || "")}), which you ${!it.ai ? "measured yourself" : it.qa === "checked" ? "checked" : "corrected"}.</p>`, "Delete"))) return {err: "The user kept their own measurement " + it.id + " — not deleted."};
     mutate(() => { P.proj.items = P.proj.items.filter(i => i !== it); }); if (S.sel === it.id) S.sel = null;
     return {ok: {deleted: it.id}};
   }
@@ -15936,7 +15939,7 @@ function aiToolMsg(name, inp, out){   // one line in the panel for a tool step
 }
 function aiLog(kind, html){ const d = document.createElement("div"); d.className = "aimsg " + kind; d.innerHTML = html; $("aiLog").appendChild(d); $("aiLog").scrollTop = 1e9; return d; }
 const aiText = t => esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>");
-function aiSend(text, fresh){ return agentDo(() => aiSend0(text, fresh)); }
+function aiSend(text, fresh){ return agentDo(async () => { const was = AI_REQ; AI_REQ = was || {label: "Agent: “" + String(text || "").trim().slice(0, 60) + "”", rec: null}; try { return await aiSend0(text, fresh); } finally { AI_REQ = was; } }); }
 async function aiSend0(text, fresh){
   if (AI.busy || !P.proj) return;
   { const t = await ruleTeach(text); if (t === true) return; if (typeof t === "string") text = t.slice(5); }   // "remember: …" — a working rule, asked where to keep it
@@ -16121,7 +16124,9 @@ async function aiRunTool2(b){   // the tools that need no picture and no page sc
       made_by: d ? {how: "Auto area", from: d.src, door_gap_ft: d.gap, detected_sft: d.a0, edited_since: detEdited(it), warning: d.flag || null} : it.ai ? "AI / agent (needs checking)" : "drawn by hand",
       check: it.qa || "not checked", status: reviewStatus(it).t, status_why: reviewStatus(it).why}};
   }
-  if (b.name === "undo_last") { if (!S.undo.length) return {err: "Nothing to undo."}; const lab = undoEntry(S.undo[S.undo.length - 1]).label || "last change"; undo(); return {ok: {undone: lab}}; }
+  if (b.name === "undo_last") { if (!S.undo.length) return {err: "Nothing to undo."}; const lab = undoEntry(S.undo[S.undo.length - 1]).label || "last change";
+    if (!/^Agent: /.test(lab) && !(await ask("Undo your last change?", `<p>The agent wants to undo the last change to the takeoff, which is yours: <b>${esc(lab)}</b>.</p>`, "Undo it"))) return {err: "The user kept their last change (" + lab + ") — nothing undone."};
+    undo(); return {ok: {undone: lab}}; }
   if (b.name === "list_instructions") return {ok: {rules: ["project", "global", "session"].flatMap(sc => rulesOf(sc).map(r => ({text: r.text, scope: RULE_SCOPES[sc], on: r.on !== false})))}};
   if (b.name === "save_instruction") { const t = String(inp.text || "").trim(); if (!t) return {err: "No rule text."};
     const r = await ruleTeach("remember: " + t, true); return r === true && rulesActive().some(x => x.text === t || x.text.toLowerCase() === t.toLowerCase()) ? {ok: {asked_user: true, active_rules: rulesActive().map(x => x.text)}} : {err: "Not saved."}; }
@@ -16511,7 +16516,7 @@ async function kbDialog(){
 const AI_TOOLS3 = [
   {name: "qs_command", description: "Run one of the takeoff's checked QS commands (the deterministic engine — quantities come from the drawing, never from you). action: measure_rooms (names, scope, condition — e.g. condition \"Corridor area\" for a separate corridor area), room_wall_lengths (each wall face of the named measured rooms), internal_faces (wall-face runs round the selected rooms), count_openings (separate: doors / windows / ventilators each in their own condition), slab_area (thickness_ft only if the user gave it; deducts only openings the user has confirmed), incomplete_boundaries, duplicate_walls, compare_ai_manual, show_quantity_items (id or condition), recalc_room (id), undo_ai (the last agent run only — the user's later work kept), quality_check, accept (ids), reject (ids). Returns what changed, what was measured and what needs review, or an error saying why it could not be done.",
    input_schema: {type: "object", required: ["action"], properties: {action: {type: "string", enum: ["measure_rooms", "room_wall_lengths", "internal_faces", "count_openings", "slab_area", "incomplete_boundaries", "duplicate_walls", "compare_ai_manual", "show_quantity_items", "recalc_room", "undo_ai", "quality_check", "accept", "reject"]},
-     names: {type: "array", items: {type: "string"}, description: "Room names or kinds (e.g. [\"washroom\"], [\"BED ROOM 1\"])"}, scope: {type: "string", enum: ["page", "pdf", "all"]}, condition: {type: "string"}, ids: {type: "array", items: {type: "string"}}, id: {type: "string"},
+     names: {type: "array", items: {type: "string"}, description: "Room names or kinds (e.g. [\"washroom\"], [\"BED ROOM 1\"])"}, exclude: {type: "array", items: {type: "string"}, description: "measure_rooms, room_wall_lengths: rooms to leave out"}, scope: {type: "string", enum: ["page", "pdf", "all"]}, condition: {type: "string"}, ids: {type: "array", items: {type: "string"}}, id: {type: "string"},
      separate: {type: "boolean"}, thickness_ft: {type: "number"}, why: {type: "string"}}}},
   {name: "auto_area_page", description: "Run Auto area over every room named on this page (the deterministic engine, not a guess): checks the scale first, leaves out shafts / ducts / voids and the names in exclude, traces each room, validates it (closed, no self-crossing, no duplicate of an existing area, compared with its written size) and flags uncertain ones. review=true (default) only previews the outlines for the user to accept — use it when the user wants to review before saving. Returns each room's status and quantities.",
    input_schema: {type: "object", properties: {names: {type: "array", items: {type: "string"}, description: "Only these rooms (empty = all named rooms)"}, exclude: {type: "array", items: {type: "string"}, description: "Room names or words to leave out (e.g. SHAFT, BALCONY)"}, review: {type: "boolean", description: "true: preview only, the user accepts; false: add them now (marked AI, to check)"}, gap_ft: {type: "number", description: "Door gap to close, ft (default: the Auto area setting); smaller = tighter boundaries"}}}},
@@ -17086,12 +17091,20 @@ const tagWanted = (k, f) => !f || f === "ALL" || f === "TAGS" ? true : /^DOORS?$
    person's own count or one already checked, which keep their marks and their sign-off. has(p): a mark is already there (any
    count of the condition on the page, theirs or the agent's) — not added twice. done(): a new one left empty is dropped */
 function aiCountItem(c, file, page){
-  const all = P.proj.items.filter(i => i.cond === c.id && i.file === file && i.page === page && i.kind === "shape");
-  let it = all.find(i => i.ai && i.qa !== "checked" && !i.locked); const fresh = !it;
+  const fam = famIds(c), all = P.proj.items.filter(i => fam.has(i.cond) && i.file === file && i.page === page && i.kind === "shape");   // (its floors' own copies too: a tag counted on the ground floor is counted)
+  let it = all.find(i => i.cond === c.id && i.ai && i.qa !== "checked" && !i.locked); const fresh = !it;
   if (fresh) { it = {id: uid("I"), cond: c.id, file, page, kind: "shape", pts: [], nos: 1, label: "", ai: true}; P.proj.items.push(it); }
   it.ai = true; if (!fresh) it.qa = "";
   return {it, has: p => all.concat(fresh ? [it] : []).some(i => i.pts.some(o => dist(o, p) < 2)),
     done: () => { if (fresh && !it.pts.length) P.proj.items = P.proj.items.filter(i => i !== it); }};
+}
+/* a count's marks on a page, in the condition and in its floors' own copies -> is there one within r (pt) of p */
+const cntHas = (c, file, page, p, r) => { if (!c) return false; const fam = famIds(c); return P.proj.items.some(i => fam.has(i.cond) && i.file === file && i.page === page && i.kind === "shape" && i.pts.some(q => dist(q, p) < r)); };
+/* the measurement new marks go into: one of the condition there that is neither checked nor locked, else a new one */
+function cntHost(c, file, page, x){
+  let it = P.proj.items.find(i => i.cond === c.id && i.file === file && i.page === page && i.kind === "shape" && i.qa !== "checked" && !i.locked);
+  if (!it) { it = Object.assign({id: uid("I"), cond: c.id, file, page, kind: "shape", pts: [], nos: 1, label: ""}, x); P.proj.items.push(it); }
+  return it;
 }
 function putCounts(res, pick, group){   // count markers from scanned tags; group: "mark" (one condition per tag) or "type" (Doors / Windows / Ventilators)
   const lines = {};
@@ -17128,9 +17141,22 @@ function agzWire(dLog, lp, grp, live){
     mutate(() => { L2 = putCounts(L.map(o => ({f: o.r.f, i: o.r.i, T: {plan: {[o.k]: [o.p]}}})), [...new Set(L.map(o => o.k))], grp); }, "Count tags in the legend / schedules / notes");
     refresh(); aiLog("tool", "Counted too: " + Object.entries(L2).map(([k2, x]) => esc(k2) + " +" + x.added).join(" · ") + (L.length < lp.length ? ` <span class="small">(${lp.length - L.length} outside the takeoff area box — left out)</span>` : "")); };
 }
+/* what a count asks for: the marks written in it ("D1 and D2 doors on this floor" -> D1, D2), else its kinds (doors, windows, ventilators),
+   else its words as they are -> {fl, marks, odd: words not used, floor: a floor named} */
+const MARKS_RX = new RegExp("(?<![A-Za-z0-9])(?:" + TAG_ALL.join("|") + ")\\s*[-./]?\\s*\\d{1,3}[A-Z]?(?:['’′]{1,2}|[\"”″])?(?![A-Za-z0-9'’′])", "gi");
+function countWants(filter){
+  const s = String(filter || ""), marks = [...new Set((s.match(MARKS_RX) || []).map(m => (tagParse(m) || {}).k).filter(Boolean))], fam = [["Doors", /\bdoors?\b/i], ["Windows", /\bwindows?\b/i], ["Ventilators", /\bvent(?:s|ilators?)?\b/i]].filter(([, rx]) => rx.test(s)).map(x => x[0]);
+  if (!marks.length && !fam.length) return {fl: s.split(/\s*(?:,|;|&|\+|\band\b)\s*/i).map(x => x.replace(/\s+/g, "").toUpperCase()).filter(Boolean), marks, odd: [], floor: ""};
+  let floor = ""; const left = s.replace(MARKS_RX, " ").replace(/\b(?:doors?|windows?|vent(?:s|ilators?)?)\b/gi, " ")
+    .replace(/\b(?:(basement|lower\s+ground|ground|mezzanine|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|typical|roof|\d{1,2}(?:st|nd|rd|th)?)\s+)?(?:floor|level|storey|plan)\b\s*(?:no\.?\s*)?(\d{1,2}\b)?/gi, (m, a, b) => { if (a || b) floor = m.trim(); return " "; })
+    .replace(/\b(?:and|or|all|every|each|the|this|that|current|of|on|in|at|for|page|sheet|please|marks?|tags?|nos?|numbers?|only|with|type|types|also|both)\b/gi, " ").replace(/[^A-Za-z0-9'"-]+/g, " ").trim();
+  const more = fam.filter(f => !marks.some(m => tagKind(m) === f));   // ("D1 and windows": the mark and the other kind)
+  if (!marks.length && left) return {fl: s.split(/\s*(?:,|;|&|\+|\band\b)\s*/i).map(x => x.replace(/\s+/g, "").toUpperCase()).filter(Boolean), marks, odd: [], floor};
+  return {fl: marks.concat(more.map(f => f.toUpperCase())), marks, odd: left ? left.split(/\s+/) : [], floor};
+}
 async function agentCount(filter, scope, group, opt){   // group: "mark" (one condition per tag, the default) or "type" (Doors / Windows / Ventilators apart); opt.zones: false counts tags in legends / schedules / notes / title blocks too (default: the Skip setting, on)
   scope = scope || "page";
-  const fl = String(filter || "").split(/\s*(?:,|;|&|\+|\band\b)\s*/i).map(x => x.replace(/\s+/g, "").toUpperCase()).filter(Boolean), f = fl[0] || "", grp = group === "type" ? "type" : "mark";   // "D2, D2'" or "D2 and D2'": each mark
+  const Wn = countWants(filter), fl = Wn.fl, f = fl[0] || "", grp = group === "type" ? "type" : "mark";   // "D2, D2'" or "D2 and D2'": each mark
   const res = await scanTags(scope), all = new Set(), zon = opt && typeof opt.zones === "boolean" ? opt.zones : zoneSkipOn();
   const left = await tagZoneSplit(res, zon);   // a tag in the legend, a schedule, the notes or the title block: left out, and said
   res.forEach(r => Object.keys(r.T.plan).forEach(k2 => all.add(k2)));
@@ -17144,13 +17170,14 @@ async function agentCount(filter, scope, group, opt){   // group: "mark" (one co
       if (hits.length || zh.length) {
         if (hits.length) { const c = condByName(f, "count"); if (!c.sym) c.sym = "circle";
           mutate(() => { const A = aiCountItem(c, fid, pn); hits.forEach(p => { if (!A.has(p)) A.it.pts.push(p); }); A.done(); }, "Count " + f); refresh(); }
-        const live = () => { const c = P.proj.conds.find(x => x.type === "count" && x.name.toLowerCase() === f.toLowerCase()); return !!c && hits.some(p => P.proj.items.some(i => i.cond === c.id && i.file === fid && i.page === pn && i.pts.some(q => dist(q, p) < 2))); };
+        const live = () => { const c = P.proj.conds.find(x => x.type === "count" && x.name.toLowerCase() === f.toLowerCase()); return !!c && hits.some(p => cntHas(c, fid, pn, p, 2)); };
         agzWire(aiLog("tool", `${esc(f)}: <b>${hits.length} Nos</b> counted${hits.length ? "" : " — none on the plan"}` + agzLine(zh)), zh, "mark", hits.length ? live : null);
         const skip = {}; zh.forEach(o => { skip[o.kind] = (skip[o.kind] || 0) + 1; });
         return Object.assign({counts: {[f]: hits.length}}, zh.length ? {skipped: skip} : {}); } }
     aiLog("err", "No matching tags " + (scope === "page" ? "on this page" : "in these pages") + (all.size ? " — tags found: " + [...all].map(esc).join(", ") : "") + ".");
     return {error: "no matching tags; tags found: " + ([...all].join(", ") || "none")};
   }
+  const miss = Wn.marks.filter(m => !pick.includes(m) && !zero.includes(m));   // asked for and written nowhere here: said, never dropped
   let lines = {}; if (pick.length) { mutate(() => { lines = putCounts(res, pick, grp); }, "Count tags"); refresh(); }
   const sched = {}; res.forEach(r => Object.assign(sched, r.T.sched));
   /* the marks named and the other marks of the same number on the drawing (D2' and D2'' beside D2): each is its own type in the
@@ -17158,16 +17185,18 @@ async function agentCount(filter, scope, group, opt){   // group: "mark" (one co
   const base = k2 => k2.replace(/[A-Z]?'*$/, ""), named = fl.map(x => tagParse(x)).filter(Boolean).map(g => base(g.k));
   const sib = [...all].filter(k2 => !pick.includes(k2) && named.includes(base(k2))).sort(natSort), nOf = k2 => res.reduce((a, r) => a + (r.T.plan[k2] || []).length, 0);
   const nm = k2 => (grp === "type" ? tagKind(k2) : k2).toLowerCase(), nSch = res.reduce((a, r) => a + r.T.inSched, 0);
-  const live = () => res.some(r => pick.some(k2 => { const c = P.proj.conds.find(x => x.type === "count" && x.name.toLowerCase() === nm(k2)); return !!c && (r.T.plan[k2] || []).some(p => P.proj.items.some(i => i.cond === c.id && i.file === r.f.id && i.page === r.i && i.pts.some(q => dist(q, p) < 2))); }));
+  const live = () => res.some(r => pick.some(k2 => { const c = P.proj.conds.find(x => x.type === "count" && x.name.toLowerCase() === nm(k2)); return !!c && (r.T.plan[k2] || []).some(p => cntHas(c, r.f.id, r.i, p, 2)); }));
   const dLog = aiLog("tool", pick.map(t2 => { const L = lines[t2] || {n: 0, added: 0, pages: []}, sc = sched[t2];
     return `${esc(t2)} <span class="small">${esc(tagKind(t2).replace(/s$/, ""))}</span>: <b>${L.n} Nos</b>${L.added < L.n ? ` <span class="small">(${L.n - L.added} already marked)</span>` : ""}${scope !== "page" && L.pages.length > 1 ? ` <span class="small">— ${esc(L.pages.join(", "))}</span>` : ""}${sc ? ` <span class="small">· schedule ${uLen(sc.w)} × ${uLenT(sc.h)}${sc.qty ? ", qty " + sc.qty + (sc.qty !== L.n ? " <b style='color:#b3261e'>≠ " + L.n + " counted</b>" : " ✓") : ""}</span>` : ""}`; })
-      .concat(zero.map(k2 => `${esc(k2)} <span class="small">${esc(tagKind(k2).replace(/s$/, ""))}</span>: <b>0 on the plan</b> <span class="small">— ${esc(zoneSay(lp.filter(o => o.k === k2)))}</span>`)).join("<br>")
+      .concat(zero.map(k2 => `${esc(k2)} <span class="small">${esc(tagKind(k2).replace(/s$/, ""))}</span>: <b>0 on the plan</b> <span class="small">— ${esc(zoneSay(lp.filter(o => o.k === k2)))}</span>`),
+        miss.map(m => `${esc(m)} <span class="small">${esc(tagKind(m).replace(/s$/, ""))}</span>: <b>0</b> <span class="small">— that mark is not written ${scope === "page" ? "on this page" : "on these pages"} (look the drawing over before taking it as none)</span>`)).join("<br>")
+    + (Wn.floor && scope === "page" ? `<br><span class="small">Counted on the page that is open, <b>${esc(pageName({file: S.fileId, page: S.pageNo}))}</b> — for “${esc(Wn.floor)}” open its page.</span>` : "") + (Wn.odd.length ? `<br><span class="small">Not used in the count: “${esc(Wn.odd.join(" "))}”.</span>` : "")
     + (sib.length ? `<br><span class="small">Not in this count: ${sib.map(k2 => `<b>${esc(k2)}</b> ${nOf(k2)} Nos`).join(" · ")} — other marks, each with its own size in the schedule. Type <i>count ${esc(sib[0])}</i>, or <i>count ${esc(pick.concat(sib).join(", "))}</i> for all of them.</span>` : "")
     + (pick.length ? `<br><span class="small">One count condition per tag — markers sit on the tags. ${nSch ? nSch + " tags in schedule tables were left out. " : ""}A tag written once for several doors needs its Nos edited.</span>` : "")
     + agzLine(lp));
   agzWire(dLog, lp, grp, pick.length ? live : null);
   const skip = {}; lp.forEach(o => { skip[o.kind] = (skip[o.kind] || 0) + 1; });
-  return Object.assign({counts: Object.fromEntries(pick.map(t2 => [t2, (lines[t2] || {n: 0}).n]).concat(zero.map(k2 => [k2, 0])))}, sib.length ? {others: Object.fromEntries(sib.map(k2 => [k2, nOf(k2)]))} : {}, lp.length ? {skipped: skip} : {});
+  return Object.assign({counts: Object.fromEntries(pick.map(t2 => [t2, (lines[t2] || {n: 0}).n]).concat(zero.concat(miss).map(k2 => [k2, 0])))}, sib.length ? {others: Object.fromEntries(sib.map(k2 => [k2, nOf(k2)]))} : {}, lp.length ? {skipped: skip} : {});
 }
 /* 🚪 Doors / windows agent: scan, review (tick what to count), count — this page, this PDF or the whole project */
 async function doorWinDialog(){
@@ -17306,36 +17335,89 @@ function reviewStatus(it){
    mutate() records them; a command in progress (agentRun) gathers its changes in one run and one undo step. "Undo the last AI
    measurement" then takes back exactly those — a person's later work is left alone */
 let RUN_CTX = null;
+/* what an agent drew and what a person has made theirs of it: checked, locked, or corrected since (its outline, Nos, name or size —
+   s0: how it was when the agent drew it, p0: where). An agent run again takes its own earlier work away but never a person's
+   (agentClear), and puts nothing on top of what is kept (runClear, onTop) */
+const itSig = i => [ptsSig(i.pts), +i.nos || 1, i.label || "", i.shape || "", i.kind !== "open" || i.sch ? "" : (+i.ow || 0) + "x" + (+i.oh || 0), +i.rise || 0, +i.dep || 0].join("|");
+function isTheirs(i){
+  if (i.qa === "checked" || i.locked || !i.ai || /changed after it was checked/.test(i.qaNote || "")) return true;
+  if (i.s0) return i.s0 !== itSig(i);
+  const r = ((P.proj && P.proj.aiRuns) || []).find(x => x.sig && x.sig[i.id]);   // (one drawn before s0 was kept)
+  return r ? r.sig[i.id] !== ptsSig(i.pts) : detEdited(i);
+}
+let AG_GONE = [];   // what a run took away, for its record: “undo the last AI measurement” puts it back
+function agentClear(test){   // -> the ones kept
+  const kept = [], go = []; P.proj.items.forEach(i => { if (test(i)) (isTheirs(i) ? kept : go).push(i); });
+  if (go.length) { const g = new Set(go); P.proj.items = P.proj.items.filter(i => !g.has(i)); AG_GONE.push(...go); }
+  return kept;
+}
+const placesOf = L => L.flatMap(i => i.p0 && isTheirs(i) ? [i.pts, i.p0] : [i.pts]);   // (a corrected run covers where it was found, too)
+/* a run (polyline) less what lies along the runs already there (within tol ft of one, along it): a leg half or more on them is the same
+   wall and left out whole, else its clear stretches of 0.6 ft or more stay -> polylines */
+function runClear(pts, there, k, tol){
+  const segs = []; there.forEach(Q => { for (let i = 1; i < Q.length; i++) if (dist(Q[i - 1], Q[i]) > 0) segs.push([Q[i - 1], Q[i]]); }); if (!segs.length) return [pts];
+  const out = []; let cur = null;
+  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], L = dist(a, b); if (!(L > 0)) continue;
+    const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], at = p => (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1], off = p => (p[0] - a[0]) * u[1] - (p[1] - a[1]) * u[0], iv = [];
+    segs.forEach(([c, d]) => { const M = dist(c, d), sn = ((d[0] - c[0]) * u[1] - (d[1] - c[1]) * u[0]) / M; if (Math.abs(sn) > 0.09) return;
+      const tc = at(c), td = at(d), t0 = Math.max(0, Math.min(tc, td)), t1 = Math.min(L, Math.max(tc, td)); if (t1 - t0 < 0.05 * k) return;
+      const f = ((t0 + t1) / 2 - tc) / (td - tc), o = off(c) + (off(d) - off(c)) * f; if (Math.abs(o) <= tol * k) iv.push([t0, t1]); });
+    iv.sort((x, y) => x[0] - y[0]); const m = []; iv.forEach(v => { const q = m[m.length - 1]; if (q && v[0] <= q[1]) q[1] = Math.max(q[1], v[1]); else m.push(v.slice()); });
+    const on = m.reduce((s, v) => s + v[1] - v[0], 0);
+    if (!m.length) { if (cur) cur.push(b); else out.push(cur = [a, b]); continue; }
+    if (on >= 0.5 * L) { cur = null; continue; }
+    let t = 0; m.concat([[L, L]]).forEach(([p, q]) => { if (p - t >= Math.min(0.6 * k, 0.99 * L)) { const A = [a[0] + u[0] * t, a[1] + u[1] * t], B = [a[0] + u[0] * p, a[1] + u[1] * p]; if (t === 0 && cur) cur.push(B); else out.push(cur = [A, B]); if (p < L) cur = null; } else if (p > t || t > 0) cur = null; t = q; }); }
+  return out;
+}
+/* a measurement on top of one of L (same kind): an outline over half of the smaller one, a run along half its length, an opening at the same place */
+function onTop(it, L, k){
+  if (!L.length || !(k > 0)) return false; const c = cond(it.cond) || {}, same = L.filter(o => o !== it && o.kind === it.kind); if (!same.length) return false;
+  if (it.kind === "open") { const mid = p => [(p[0][0] + p[p.length - 1][0]) / 2, (p[0][1] + p[p.length - 1][1]) / 2], w = p => dist(p[0], p[p.length - 1]);
+    return same.some(o => dist(mid(o.pts), mid(it.pts)) <= Math.max(0.5 * k, 0.5 * Math.min(w(o.pts), w(it.pts)))); }
+  if (c.type === "count") return false;
+  if (c.type === "linear") { const len = polyLen(it.pts), left = runClear(it.pts, placesOf(same), k, 0.3).reduce((a, q) => a + polyLen(q), 0); return left <= 0.5 * len; }
+  const A = itemPoly(it), a = polyArea(A); return a > 0 && same.some(o => { const B = itemPoly(o), b = polyArea(B); return b > 0 && overlapSft(A, B, k) * k * k > 0.5 * Math.min(a, b); });
+}
+const keptSay = n => n ? `<b>${n}</b> you checked, locked or corrected ${n > 1 ? "were" : "was"} kept as ${n > 1 ? "they are" : "it is"}, with nothing drawn on top. ` : "";
 const ptsSig = pts => (pts || []).length + ":" + (pts || []).reduce((a, p) => a + p[0] * 1.37 + p[1] * 0.73, 0).toFixed(2);
 function aiRunRecord(ids0, label){
+  const gone = AG_GONE; AG_GONE = []; if (/^Undo agent run/.test(label || "")) return;
   if (!P.proj || (!RUN_CTX && /\b(paste|copy|copies|duplicate|move|array|place|split|join|explode|offset|rotate|flip|restore)\b/i.test(label || ""))) return;   // a person copying or editing an agent's measurement is not an agent run
   const isCnt = i => (cond(i.cond) || {}).type === "count";
   const added = P.proj.items.filter(i => i.ai && !ids0.has(i.id)), grown = P.proj.items.filter(i => i.ai && ids0.has(i.id) && isCnt(i) && i.pts.length > ids0.get(i.id));
-  if (!added.length && !grown.length) return;
+  if (!added.length && !grown.length && !gone.length) return;
   let r = RUN_CTX && RUN_CTX.rec;
   if (!r) { r = {id: uid("R"), label: (RUN_CTX && RUN_CTX.label) || label || "Agent", at: new Date().toISOString(), ids: [], sig: {}, grow: []}; P.proj.aiRuns = (P.proj.aiRuns || []).concat([r]).slice(-50); if (RUN_CTX) RUN_CTX.rec = r; }
-  added.forEach(i => { r.ids.push(i.id); r.sig[i.id] = ptsSig(i.pts); });
+  P.proj.aiRuns.forEach(x => { if (x !== r) delete x.was; });   // (what it took away is kept for the last run only)
+  if (gone.length) { const ids = new Set(r.ids); r.was = (r.was || []).concat(gone.filter(i => !ids.has(i.id)).map(i => JSON.parse(JSON.stringify(i)))); }
+  added.forEach(i => { r.ids.push(i.id); agSign(i, r); });
   grown.forEach(i => { const g = r.grow.find(x => x.id === i.id); if (g) g.to = i.pts.length; else r.grow.push({id: i.id, from: ids0.get(i.id), to: i.pts.length}); });
 }
-async function agentRun(label, fn){
-  const prev = RUN_CTX; RUN_CTX = {label, rec: null};
+function agSign(i, r){ i.s0 = itSig(i); r.sig[i.id] = ptsSig(i.pts); if (i.wallAuto || i.beamAuto || i.slabAuto) i.p0 = i.pts.map(q => [+q[0].toFixed(3), +q[1].toFixed(3)]); }
+let AI_REQ = null;
+async function agentRun(label, fn){   // one request, one run: a run started inside another (an agent sent from the panel, a dialog, the full takeoff) is part of it
+  if (RUN_CTX) return asOneStep(label, fn);
+  const q = AI_REQ, r0 = q && q.rec && P.proj && (P.proj.aiRuns || []).includes(q.rec) ? q.rec : null, n0 = r0 ? r0.ids.length : 0, ctx = RUN_CTX = {label: q ? q.label : label, rec: r0};   // (every tool of one request to a model: the same run)
   try { return await asOneStep(label, fn); }
-  finally { const r = RUN_CTX.rec; if (r) { r.ids.forEach(id => { const it = P.proj.items.find(i => i.id === id); if (it) r.sig[id] = ptsSig(it.pts); }); save(); } RUN_CTX = prev; }   // (the run as it ended)
+  finally { const r = ctx.rec; if (q) q.rec = r; if (r && P.proj) { r.ids.slice(r === r0 ? n0 : 0).forEach(id => { const it = P.proj.items.find(i => i.id === id); if (it) agSign(it, r); }); save(); } RUN_CTX = null; }   // (the run as it ended)
 }
 function undoAgentRun(){
   const runs = (P.proj && P.proj.aiRuns) || [];
   for (let n = runs.length - 1; n >= 0; n--) {
     const r = runs[n], live = r.ids.map(id => P.proj.items.find(i => i.id === id)).filter(Boolean);
-    const grow = (r.grow || []).filter(g => { const it = P.proj.items.find(i => i.id === g.id); return it && it.pts.length >= g.to; });
-    if (!live.length && !grow.length) continue;
-    const keep = live.filter(i => i.qa === "checked" || i.locked || ptsSig(i.pts) !== r.sig[i.id]), go = live.filter(i => !keep.includes(i));
-    if (!go.length && !grow.length) return {ok: false, error: `the last agent run (“${r.label}”, ${dmy(r.at)}) has been checked or edited by you since — nothing taken back; delete those measurements yourself if you mean to`, review: keep.map(i => i.id)};
+    const grow = (r.grow || []).filter(g => { const it = P.proj.items.find(i => i.id === g.id); return it && it.pts.length >= g.to && it.qa !== "checked" && !it.locked; });
+    const was = (r.was || []).filter(i => cond(i.cond) && !P.proj.items.some(x => x.id === i.id));   // (what the run had replaced)
+    if (!live.length && !grow.length && !was.length) continue;
+    const keep = live.filter(i => isTheirs(i) || ptsSig(i.pts) !== r.sig[i.id]), go = live.filter(i => !keep.includes(i));
+    if (!go.length && !grow.length && !(was.length && !live.length)) return {ok: false, error: `the last agent run (“${r.label}”, ${dmy(r.at)}) has been checked or edited by you since — nothing taken back; delete those measurements yourself if you mean to`, review: keep.map(i => i.id)};
+    let nBack = 0;
     mutate(() => { const ids = new Set(go.map(i => i.id)); P.proj.items = P.proj.items.filter(i => !ids.has(i.id));
       grow.forEach(g => { const it = P.proj.items.find(i => i.id === g.id); if (it) it.pts.splice(g.from, g.to - g.from); });
       P.proj.items = P.proj.items.filter(i => !(i.ai && (cond(i.cond) || {}).type === "count" && !i.pts.length && grow.some(g => g.id === i.id)));
+      const back = was.filter(i => !onTop(i, keep.filter(x => famIds(cond(x.cond)).has(i.cond)), itemScale(i))); P.proj.items.push(...back); nBack = back.length;
       P.proj.aiRuns = runs.filter(x => x !== r); }, "Undo agent run: " + r.label);
     if (S.sel && !P.proj.items.some(i => i.id === S.sel)) S.sel = null;
-    return {ok: true, changed: go.map(i => i.id), message: `took back “${esc(r.label)}” (${dmy(r.at)}): ${go.length} measurement${go.length === 1 ? "" : "s"} removed${grow.length ? " and the marks it added to " + grow.length + " count" + (grow.length > 1 ? "s" : "") : ""}${keep.length ? ` — <b>${keep.length} kept</b> (checked or edited by you since)` : ""}. Ctrl+Z puts them back.`, review: keep.map(i => i.id)};
+    return {ok: true, changed: go.map(i => i.id), message: `took back “${esc(r.label)}” (${dmy(r.at)}): ${go.length} measurement${go.length === 1 ? "" : "s"} removed${grow.length ? " and the marks it added to " + grow.length + " count" + (grow.length > 1 ? "s" : "") : ""}${nBack ? `; the ${nBack} it had replaced ${nBack > 1 ? "are" : "is"} back` : ""}${keep.length ? ` — <b>${keep.length} kept</b> (checked or edited by you since)` : ""}. Ctrl+Z puts them back.`, review: keep.map(i => i.id)};
   }
   return {ok: false, error: "no agent measurement to take back in this project"};
 }
@@ -17390,11 +17472,31 @@ async function qsChecks(key){
   }
   return out;
 }
+/* what a language model may only ask for: a change to a condition in use, and checking, rejecting or deleting a person's work. The old and the
+   new figures are shown, and nothing changes until the person clicks */
+async function condChange(c, to, who){   // -> true: changed (or nothing to change), false: kept as it is
+  const NM = {unit: "Unit", h: "Height H", t: "Thickness T", faces: "Faces"}, one = q => q === "unit" ? String(c.unit) : +c[q] || (q === "faces" ? 1 : 0), two = q => q === "unit" ? String(to.unit) : +to[q] || (q === "faces" ? 1 : 0), say = (q, v) => q === "h" || q === "t" ? (v ? uLenT(v) : "blank") : q === "unit" ? uL(v) : String(v);
+  const ch = Object.keys(to).filter(q => one(q) !== two(q)); if (!ch.length) return true;
+  const its = P.proj.items.filter(i => i.cond === c.id), set = {}; ch.forEach(q => { set[q] = to[q]; });
+  if (its.length) { const was = {}, q0 = condTotals(c).net, u0 = c.unit; ch.forEach(q => { was[q] = c[q]; }); Object.assign(c, set); const q1 = condTotals(c).net, u1 = c.unit; Object.assign(c, was);
+    const nc = its.filter(i => i.qa === "checked").length;
+    const yes = await ask("Change " + esc(c.name) + "?", `<p>${esc(who || "The agent")} wants to change a condition that is in use (${its.length} measurement${its.length > 1 ? "s" : ""}${nc ? `, <b>${nc} checked</b>` : ""}):</p>
+      <table style="border-collapse:collapse;font-size:13px"><tr><th align="left"></th><th align="right" style="padding:2px 12px">Now</th><th align="right" style="padding:2px 12px">New</th></tr>${ch.map(q => `<tr><td>${NM[q]}</td><td align="right" style="padding:2px 12px">${esc(say(q, one(q)))}</td><td align="right" style="padding:2px 12px"><b>${esc(say(q, two(q)))}</b></td></tr>`).join("")}
+      <tr><td>Quantity</td><td align="right" style="padding:2px 12px">${fq(q0, u0)} ${esc(uL(u0))}</td><td align="right" style="padding:2px 12px"><b>${fq(q1, u1)} ${esc(uL(u1))}</b></td></tr></table>`, "Change it");
+    if (!yes || !P.proj.conds.includes(c)) return false; }
+  mutate(() => Object.assign(c, set), "Change " + c.name); return true;
+}
+function askPerson(what, ids, run){   // the measurements shown, with a button: only the click does it
+  setSel(ids); zoomTo(new Set(ids)); refresh();
+  const d = aiLog("bot", `The agent asks you to <b>${esc(what)}</b> ${ids.length} measurement${ids.length > 1 ? "s" : ""} (selected on the drawing). <button class="btn sm pri" data-person="1">${esc(what.charAt(0).toUpperCase() + what.slice(1))} ${ids.length}</button>`), b = d.querySelector("[data-person]");
+  b.onclick = () => { b.disabled = true; run(ids.filter(id => P.proj.items.some(i => i.id === id))); };
+  return {ok: true, waiting: true, changed: [], review: ids, message: `shown to the user with a button to ${what} ${ids.length} measurement${ids.length > 1 ? "s" : ""}: nothing is done until they click it — do not ask again`};
+}
 /* the commands. inputs: {name: {type, enum?, items?}}; mutates: runs as one agent run (one undo step, recorded); mustChange: a
    result that added or changed nothing is not a success */
 const QS_SCOPES = ["page", "pdf", "all"];
 const QS_COMMANDS = {
-  measure_rooms: {title: "Measure rooms", target: "rooms", mutates: true, needScale: true, inputs: {names: {type: "array"}, scope: {type: "string", enum: QS_SCOPES}, condition: {type: "string"}},
+  measure_rooms: {title: "Measure rooms", target: "rooms", mutates: true, needScale: true, inputs: {names: {type: "array"}, exclude: {type: "array"}, scope: {type: "string", enum: QS_SCOPES}, condition: {type: "string"}},
     run: async a => {
       if (a.condition) { const c = condByName(a.condition, "area"); S.cond = c.id; renderConds(); }
       const names = (a.names || []).map(String).filter(Boolean);
@@ -17406,7 +17508,7 @@ const QS_COMMANDS = {
           if (!await agentGoto(pg.f.id, pg.i)) { R.skip = "could not be opened"; continue; }
           if (!curScale()) { R.skip = "no scale — set it (K)"; continue; }
           if (scaleDoubt()) { R.skip = "scale doubtful — the drawing measures " + scaleDoubt().label; continue; }
-          S.cond = c.id; const before = new Set(P.proj.items.map(i => i.id)), r = await agentMeasure(names, null, {whole: true, quiet: true});
+          S.cond = c.id; const before = new Set(P.proj.items.map(i => i.id)), r = await agentMeasure(names, null, {whole: true, quiet: true, except: a.exclude});
           const add = P.proj.items.filter(i => !before.has(i.id) && i.ai); added.push(...add); R.n = add.length;
           if (r && r.error) { if (/no room matches|no room names/.test(r.error) && !/scanned/.test(r.error)) R.none = true; else R.skip = r.error.replace(/;.*$/, ""); }
         }
@@ -17416,17 +17518,17 @@ const QS_COMMANDS = {
           error: added.length ? "" : (agStopped() ? "stopped by you — " : "") + "no room was measured on " + pages.length + " page" + (pages.length === 1 ? "" : "s") + (skipped.length ? " (" + skipped.length + " skipped: " + skipped.slice(0, 4).map(x => x.page + " — " + x.skip).join("; ") + ")" : ""),
           message: `${added.length} room${added.length === 1 ? "" : "s"} measured into <b>${esc(c.name)}</b> on ${pages.length - skipped.length} of ${pages.length} pages (${rep.map(x => esc(x.page) + " " + (x.skip ? "skipped" : x.none ? "none named" : x.n)).join(", ")})${skipped.length ? ` — <b>${skipped.length} skipped</b> (${skipped.slice(0, 4).map(x => esc(x.page + ": " + x.skip)).join("; ")}) — this is <b>not a complete project quantity</b> until they are measured` : ""}`};
       }
-      const before = new Set(P.proj.items.map(i => i.id)), r = await agentMeasure(names, null, {whole: true}), added = P.proj.items.filter(i => !before.has(i.id) && i.ai);
+      const before = new Set(P.proj.items.map(i => i.id)), r = await agentMeasure(names, null, {whole: true, except: a.exclude}), added = P.proj.items.filter(i => !before.has(i.id) && i.ai);
       if (!r || r.error) return {ok: false, error: r ? r.error : "nothing measured"};
       const already = (r.rooms || []).filter(x => x.already);
       return {ok: added.length > 0 || (already.length > 0 && !(r.rooms || []).some(x => x.error)), changed: added.map(i => i.id), measured: added.map(i => ({name: i.label, qty: +(qtyOf(i) || 0).toFixed(3), unit: (cond(i.cond) || {}).unit})),
         message: `${added.length} measured separately into <b>${esc(r.condition)}</b>${already.length ? `, ${already.length} already measured (left as ${already.length > 1 ? "they are" : "it is"})` : ""}${r.failed ? ` — <b>${r.failed} not measured</b>: ${esc((r.rooms || []).filter(x => x.error).map(x => x.name + " (" + x.error + ")").join(", "))}` : ""}`,
         error: added.length || already.length ? "" : "no room was measured", review: added.map(i => i.id).concat((r.rooms || []).filter(x => x.check).map(x => (added.find(i => i.label === x.name) || {}).id).filter(Boolean))};
     }},
-  room_wall_lengths: {title: "Wall lengths of rooms", target: "room boundaries", inputs: {names: {type: "array"}},
+  room_wall_lengths: {title: "Wall lengths of rooms", target: "room boundaries", inputs: {names: {type: "array"}, exclude: {type: "array"}},
     run: async a => {   // each wall face of the rooms' outlines as measured (their editable points): the internal face, room by room
       const ph = roomPhrases(a.names || []), key = n => String(n || "").toLowerCase().replace(/[\s.]+/g, "");
-      const rooms = P.proj.items.filter(i => onPage(i) && i.kind === "shape" && !i.shape && (cond(i.cond) || {}).type === "area" && (!ph.length || ph.some(alts => alts.some(w => key(i.label).includes(w)))));
+      const rooms = P.proj.items.filter(i => onPage(i) && i.kind === "shape" && !i.shape && (cond(i.cond) || {}).type === "area" && (!ph.length || ph.some(alts => alts.some(w => key(i.label).includes(w)))) && !roomOut(a.exclude)(i.label));
       if (!rooms.length) return {ok: false, error: (ph.length ? "no measured room on this page matches “" + (a.names || []).join(", ") + "”" : "no rooms are measured on this page") + " — measure them first (e.g. “measure every washroom separately”), then ask again"};
       const rows = rooms.map(it => { const k = itemScale(it), L = it.pts.map((q, i) => dist(q, it.pts[(i + 1) % it.pts.length]) / k); return {name: it.label || it.id, id: it.id, walls: L.map(v => +v.toFixed(3)), perimeter: +L.reduce((s, v) => s + v, 0).toFixed(3)}; });
       return {ok: true, changed: [], measured: rows, select: rooms.map(i => i.id),
@@ -17454,9 +17556,10 @@ const QS_COMMANDS = {
         message: `${Object.entries(kinds).map(([kd, n]) => `<b>${esc(kd)}: ${n} Nos</b>`).join(" · ")}${a.separate ? " — each kind in its own condition" : ""} (${Object.entries(r.counts || {}).map(([t2, n]) => esc(t2) + " " + n).join(", ")}). ${["Doors", "Windows"].filter(kd => !kinds[kd]).map(kd => kd + ": none found — not a verified zero").join("; ")}`};
     }},
   slab_area: {title: "Slab area", target: "slab outline", mutates: true, needScale: true, inputs: {condition: {type: "string"}, thickness_ft: {type: "number"}, ids: {type: "array"}},
-    run: async a => {
+    run: async (a, src) => {
       await measReady; const k = curScale(), c = a.condition ? condByName(a.condition, "area") : (P.proj.conds.find(x => x.type === "area" && /slab/i.test(x.name)) || condByName("RCC slab", "area"));
-      if (a.thickness_ft > 0) { c.t = +a.thickness_ft; if (c.unit !== "cft") c.unit = "cft"; }
+      if (a.thickness_ft > 0) { if ((src === "tool" || +c.t > 0) && !(await condChange(c, {unit: "cft", t: +a.thickness_ft}, src === "tool" ? "" : "Your command"))) return {ok: false, error: c.name + " kept as it is (T " + (+c.t > 0 ? uLenT(+c.t) : "blank") + ") — nothing measured"};
+        c.t = +a.thickness_ft; if (c.unit !== "cft") c.unit = "cft"; }
       // the slab's outline: the selected area(s), else one already measured in the slab condition, else proposed: the building's
       // outside face, from its thickest wall ring (centre line moved out by half the wall) — marked AI to check
       let outl = (a.ids && a.ids.length ? a.ids : [...selIds()]).map(id => P.proj.items.find(i => i.id === id)).filter(i => i && onPage(i) && i.kind === "shape" && (cond(i.cond) || {}).type === "area"), how = "the selected outline";
@@ -17569,7 +17672,11 @@ async function qsExec(action, args, src){   // src "tool": the result is returne
   if (!P.proj || !S.page) return R({ok: false, action, title: C.title, error: "open a PDF page first"});
   if (C.needScale && !curScale()) return R({ok: false, action, title: C.title, error: "this page has no scale — set it (K: two points and a known length) first; nothing was measured"});
   if (C.needScale && scaleDoubt()) return R({ok: false, action, title: C.title, error: "the page scale is doubtful (the drawing measures " + scaleDoubt().label + ", not the note) — verify it first; nothing was measured"});
-  let res; try { res = C.mutates ? await agentRun("Agent: " + C.title, () => C.run(a)) : await C.run(a); } catch (e) { busy(""); res = {ok: false, error: e.message || String(e)}; }
+  if (src === "tool" && (action === "accept" || action === "reject")) {   // a model never checks work, nor takes away a person's
+    const L = (a.ids && a.ids.length ? a.ids : [...selIds()]).map(id => P.proj.items.find(i => i.id === id)).filter(i => i && (action === "reject" || i.qa !== "checked"));
+    if (!L.length) return {ok: false, action, title: C.title, error: "no such measurement on this project — give the ids of those to " + action};
+    if (action === "accept" || L.some(isTheirs)) return Object.assign({action, title: C.title}, askPerson(action === "accept" ? "check" : "reject", L.map(i => i.id), ids => qsExec(action, action === "accept" ? {ids} : {ids, why: a.why}))); }
+  let res; try { res = C.mutates ? await agentRun("Agent: " + C.title, () => C.run(a, src)) : await C.run(a, src); } catch (e) { busy(""); res = {ok: false, error: e.message || String(e)}; }
   res = Object.assign({action, title: C.title, scope: a.scope || "page", target: C.target, inputs: a, changed: []}, res || {});
   if (res.ok && C.mustChange && !res.changed.length) Object.assign(res, {ok: false, error: res.error || "nothing was added or changed"});
   if (res.select && res.select.length && src !== "tool") { setSel(res.select); zoomTo(new Set(res.select)); }
@@ -17587,8 +17694,18 @@ function qsReport(r){   // the result in the panel: done or not, what changed, w
 }
 /* typed commands -> {action, args}: the QS requests the rule agent knows by name (the rest go on to its other branches) */
 const ROOM_KIND_RX = /\b(wash\s*rooms?|bath\s*rooms?|baths?|toilets?|w\.?\s?c\.?s?|powder\s*rooms?|bed\s*rooms?|kitchens?|corridors?|passages?|lobb(?:y|ies)|stores?|living|lounges?|dining|balcon(?:y|ies))\b/gi;
+/* "every room except bath and store on this page" -> {rest: "every room on this page", out: ["bath", "store"]} */
+const EXCEPT_RX = /[\s,;(–-]*\b(?:except(?:ing)?(?:\s+for)?|excluding|excludes?|without|but\s+not|other\s+than|apart\s+from|leav(?:e|ing)\s+out|skip(?:ping)?)\s+(.+?)[\s).!?]*$/i;
+function exceptOf(text){
+  const m = EXCEPT_RX.exec(String(text)); if (!m) return {rest: String(text), out: []};
+  const tail = /\b(?:on|in|of|for)\s+(?:this|the|every|each|all|current|whole)\b.*$/i.exec(m[1]), names = tail ? m[1].slice(0, tail.index) : m[1];
+  const out = names.replace(/\b(?:please|the|all|any|every|each)\b/gi, " ").split(/\s*(?:,|;|&|\+|\band\b|\bor\b)\s*/i).map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+  return out.length ? {rest: String(text).slice(0, m.index) + (tail ? " " + tail[0] : ""), out} : {rest: String(text), out: []};
+}
+const roomOut = names => { const ex = roomPhrases(names || []), key = n => String(n || "").toLowerCase().replace(/[\s.]+/g, ""); return n => ex.some(alts => alts.some(w => key(n).includes(w))); };   // -> is this room one of those left out
 function qsParse(text){
-  const t = String(text).toLowerCase().replace(/[’']/g, "'").trim(), kinds = [...new Set((t.match(ROOM_KIND_RX) || []).map(s => s.replace(/\s+/g, " ")))];
+  const E = exceptOf(text), exc = E.out.length ? {exclude: E.out} : {};
+  const t = String(text).toLowerCase().replace(/[’']/g, "'").trim(), tr = E.rest.toLowerCase(), kinds = [...new Set((tr.match(ROOM_KIND_RX) || []).map(s => s.replace(/\s+/g, " ")))];
   const scope = /\b(project|all\s+pdfs?|every\s+pdf|all\s+drawings)\b/.test(t) ? "all" : /\b(all|every|each)\s+(pages?|sheets?)\b|\bwhole\s+(pdf|set)\b/.test(t) ? "pdf" : "page";
   if (/\b(undo|take\s+back|revert|roll\s*back|remove)\b.*\b(ai|agent|auto(?:matic)?|automated)\b|\bundo\s+(?:the\s+)?last\s+(?:measurement|run|takeoff)\b/.test(t)) return {action: "undo_ai"};
   if (/\b(quality\s+check|qc|qa\s+check|pre-?\s*export\s+check)\b|\bcheck\b.*\bbefore\b.*\b(export|boq|bill|submit)\w*/.test(t)) return {action: "quality_check", args: {scope: /\bpage\b/.test(t) ? "page" : "all"}};
@@ -17598,12 +17715,12 @@ function qsParse(text){
   if (/\b(show|which|list|highlight|what)\b/.test(t) && /\b(walls?|items?|measurements?|objects?|runs?|geometry)\b/.test(t) && /\b(included|includes?|makes?\s+up|behind|this\s+quantity|that\s+quantity|in\s+this\s+(?:quantity|total))\b/.test(t)) return {action: "show_quantity_items"};
   if (/\b(recalculat\w*|re-?\s*calc\w*|re-?\s*measure|update|refresh)\b.*\b(rooms?|areas?|boundar\w*|outlines?|quantit\w*)\b|\bafter\s+i\s+(correct|edit|fix|change|move)\w*\b/.test(t)) return {action: "recalc_room"};
   if (/\b(internal|inner|inside)\s+(?:wall\s+)?faces?\b/.test(t)) return {action: "internal_faces", args: kinds.length ? {names: kinds} : {}};
-  if (/\blengths?\b/.test(t) && /\bwalls?\b/.test(t) && /\b(each|every|individual|per|all)\b/.test(t)) return {action: "room_wall_lengths", args: kinds.length ? {names: kinds} : {}};
+  if (/\blengths?\b/.test(t) && /\bwalls?\b/.test(t) && /\b(each|every|individual|per|all)\b/.test(t)) return {action: "room_wall_lengths", args: Object.assign(kinds.length ? {names: kinds} : {}, exc)};
   if (/\bcount\b/.test(t) && /\bdoors?\b/.test(t) && /\bwindows?\b/.test(t) && /\b(separate\w*|apart|each\s+kind|by\s+(?:type|kind))\b/.test(t)) return {action: "count_openings", args: {separate: true, scope}};
   if (/\bslabs?\b/.test(t) && /\b(area|measure|take\s*-?\s*off|quantit\w*)\b/.test(t)) { const th = /(\d+(?:\.\d+)?)\s*(?:"|in(?:ch(?:es)?)?\b)/.exec(t), tf = /(\d*\.\d+|\d+)\s*(?:ft|feet)\b/.exec(t); return {action: "slab_area", args: th ? {thickness_ft: +th[1] / 12} : tf ? {thickness_ft: +tf[1]} : {}}; }
-  if (/\b(create|make|add|new|separate)\b/.test(t) && /\bseparate\b/.test(t) && kinds.length && /\barea\b/.test(t)) { const kd = kinds[0].replace(/s$/, ""); return {action: "measure_rooms", args: {names: kinds, scope, condition: kd.charAt(0).toUpperCase() + kd.slice(1) + " area"}}; }
+  if (/\b(create|make|add|new|separate)\b/.test(t) && /\bseparate\b/.test(t) && kinds.length && /\barea\b/.test(t)) { const kd = kinds[0].replace(/s$/, ""); return {action: "measure_rooms", args: Object.assign({names: kinds, scope, condition: kd.charAt(0).toUpperCase() + kd.slice(1) + " area"}, exc)}; }
   if (/\b(measure|trace|take\s*-?\s*off|do)\b/.test(t) && (/\b(current|this)\s+(floor|plan|level)\b/.test(t) || /\b(separately|individually|one\s+by\s+one|each|every)\b/.test(t)) && (kinds.length || /\brooms?\b/.test(t)))
-    return {action: "measure_rooms", args: {names: kinds, scope}};
+    return {action: "measure_rooms", args: Object.assign({names: kinds, scope}, exc)};
   return null;
 }
 
@@ -17612,7 +17729,8 @@ async function agentCmd(text, echoed){   // echoed: the message is already in th
   if (!echoed) aiLog("user", esc(text));
   const steps = cmdSteps(text); let out;
   if (steps.length > 1) aiLog("bot", `${steps.length} steps, one after another: ${steps.map((s, i) => (i + 1) + ". <i>" + esc(s) + "</i>").join(" · ")}`);
-  for (const [n, s] of steps.entries()) { if (agStopped()) { aiLog("bot", esc(agStopErr().message) + (n ? ` — ${n} of ${steps.length} steps done.` : ".")); break; } out = await agentStep(s); }
+  const go = async () => { for (const [n, s] of steps.entries()) { if (agStopped()) { aiLog("bot", esc(agStopErr().message) + (n ? ` — ${n} of ${steps.length} steps done.` : ".")); break; } out = await agentStep(s); } };
+  if (steps.length > 1) await agentRun("Agent: “" + String(text).trim().slice(0, 60) + "”", go); else await go();   // (all the steps of one request: one run, one Ctrl+Z)
   return out;
 }
 const CMD_VERB = /(?:measure|count|find|walls?|check|audit|make|do|run|finish(?:es)?|plaster|skirting|paint|take\s*-?\s*off|details?|apartment|unit|flat|list|schedule|how|total|trace)\b/.source;
@@ -17641,13 +17759,14 @@ async function agentStep(text){
     if (/\b(check|audit|qa|verify|review|mistakes?|errors?|missing)\b/.test(t)) return agentCheck(/\bpage\b/.test(t) && scope === "page" ? "page" : "all");
     if (/\b(finish(?:es|ing)?|plaster(?:ing)?|paint(?:ing)?|skirting|ceiling)\b/.test(t)) return finishesDialog();
     if (/\b(measure|areas?|trace)\b/.test(t) && scope !== "page" && !/apartment|appartment|\bapt\b|\bunit\b|\bflat\b/.test(t)) {   // rooms on every page: the full takeoff with only its rooms
-      const w = t.replace(/\b(measure|auto|area|areas|trace|all|every|each|the|rooms?|of|floor|please|on|in|this|pages?|sheets?|pdfs?|project|drawings?|whole|set)\b/g, " ").replace(/\s+/g, " ").trim();
-      return fullTakeoff({scope, rooms: true, filter: w}); }
-    if (/\b(measure|areas?|trace)\b/.test(t)) { const w = t.replace(/\b(measure|auto|area|areas|trace|all|every|each|the|rooms?|of|floor|please|on|in|this|page|current|separately|separate|individually|one\s+by\s+one|for\s+me|now|an?|can\s+you|could\s+you|kindly|just|only)\b/g, " ").replace(/\s+/g, " ").trim(); return areaThen("auto area of the rooms", () => agentMeasure(w)); }
+      const E = exceptOf(t), w = E.rest.replace(/\b(measure|auto|area|areas|trace|all|every|each|the|rooms?|of|floor|please|on|in|this|pages?|sheets?|pdfs?|project|drawings?|whole|set)\b/g, " ").replace(/\s+/g, " ").trim();
+      if (E.out.length) aiLog("bot", "Left out on every page, as you asked: <b>" + esc(E.out.join(", ")) + "</b>.");
+      return fullTakeoff({scope, rooms: true, filter: w, except: E.out}); }
+    if (/\b(measure|areas?|trace)\b/.test(t)) { const E = exceptOf(t), w = E.rest.replace(/\b(measure|auto|area|areas|trace|all|every|each|the|rooms?|of|floor|please|on|in|this|page|current|separately|separate|individually|one\s+by\s+one|for\s+me|now|an?|can\s+you|could\s+you|kindly|just|only)\b/g, " ").replace(/\s+/g, " ").trim(); return areaThen("auto area of the rooms", () => agentMeasure(w, null, E.out.length ? {except: E.out} : undefined)); }
     if (/\b(count|tags?)\b/.test(t)) {
       if (/swing/.test(t)) return agentSwings();
       let w = t.replace(/\b(on|in|of|the|this|whole|every|each|all|pages?|sheets?|pdfs?|project|drawings?|set)\b/g, " ").replace(/\b(count|tags?|please|marks?)\b/g, " ").trim();
-      if (/\b(doors?|windows?|vent\w*)\b.*\b(and|&|\+)\b/.test(w)) w = "all";   // "count doors and windows": every tag
+      if (/\b(doors?|windows?|vent\w*)\b.*\b(and|&|\+)\b/.test(w) && !countWants(w).marks.length) w = "all";   // "count doors and windows": every tag
       return scope === "page" ? areaThen("count tags", () => agentCount(w, scope)) : agentCount(w, scope); }
     let um = /(?:apartment|appartment|apt|unit|flat)\s*(?:no\.?|#)?\s*([0-9]{1,4}[a-z]?)/.exec(t) || /^\s*(?:measure\s+)?([0-9]{2,4}[a-z]?)\s*$/.exec(t);
     if (um) return agentUnit(um[1]);
@@ -17782,7 +17901,8 @@ function roomPhrases(f){   // "bed room, washrooms" or ["BED ROOM", "washroom"] 
   const list = Array.isArray(f) ? f : String(f || "").split(/\s*(?:,|;|&|\+|\band\b|\bor\b)\s*/i);
   return list.map(x => String(x).toLowerCase().trim()).filter(Boolean).map(x => { const syn = ROOM_SYN.find(([rx]) => rx.test(x)); return syn ? syn[1] : [x.replace(/s$/, "").replace(/[\s.]+/g, "")]; }).filter(a => a[0]);
 }
-async function agentMeasure(filter, only, opt){   // only: these rooms (an apartment), whatever the view; opt.quiet: no lines in the panel (the full takeoff reports)
+function agentMeasure(filter, only, opt){ return agentRun("rooms", () => agentMeasure0(filter, only, opt)); }   // (all its rooms are one run, wherever it is started from)
+async function agentMeasure0(filter, only, opt){   // only: these rooms (an apartment), whatever the view; opt.quiet: no lines in the panel (the full takeoff reports)
   const say = opt && opt.quiet ? () => document.createElement("div") : aiLog;
   const k = curScale(); if (!k) { say("err", "Set the page scale first (K) — then I can measure."); return {error: "page scale not set"}; }
   if (scaleDoubt()) { say("err", "The page scale is doubtful: the drawing measures " + esc(scaleDoubt().label) + ", not the note. Settle it first (scale chip)."); return {error: "page scale doubtful — the drawing measures " + scaleDoubt().label + "; ask the user to settle the scale first"}; }
@@ -17794,6 +17914,13 @@ async function agentMeasure(filter, only, opt){   // only: these rooms (an apart
   if (!rooms.length && phrases.length) { const ws = (Array.isArray(filter) ? filter.join(" ") : String(filter)).toLowerCase().split(/[\s,;&+]+/).filter(w => w.length > 2 && !ROOM_STOP.test(w)).map(w => w.replace(/s$/, ""));
     rooms = F.rooms.filter(r => ws.some(w => key(r.name).includes(w))); }
   if (!rooms.length && words.length) rooms = F.rooms.filter(r => words.some(w => nameLike(r.name, w)));   // "bedrom", "kitchn": a slip of the keyboard is still the room
+  const exc = (opt && opt.except || []).filter(Boolean);
+  if (exc.length) {   // the rooms asked to be left out — never without saying which, and nothing measured when it is not clear what they are
+    const isOut = roomOut(exc), odd = exc.filter(x => !F.rooms.some(r => roomOut([x])(r.name)) && !ROOM_RX.test(x.replace(/s$/i, "")) && !ROOM_SYN.some(([rx]) => rx.test(x.toLowerCase())));
+    if (odd.length) { const L = [...new Set(F.rooms.map(r => r.name))].slice(0, 20).join(", "); say("err", `I do not know which rooms to leave out by “${esc(odd.join(", "))}” — nothing was measured. Rooms on this page: ${esc(L)}. Say it with their names.`); return {error: "not clear which rooms to leave out: " + odd.join(", ") + "; rooms on the page: " + L}; }
+    const out = rooms.filter(r => isOut(r.name)); rooms = rooms.filter(r => !isOut(r.name));
+    say("bot", out.length ? `Left out as you asked (${esc(exc.join(", "))}): ${[...new Set(out.map(r => r.name))].map(esc).join(", ")}.` : `No room on this page is called “${esc(exc.join(", "))}” — nothing to leave out.`);
+    if (!rooms.length && out.length) { say("err", "That leaves no room to measure."); return {error: "every room asked for is one to leave out"}; } }
   { const house = !words.length && !(opt && opt.house === false) ? houseRule(aiAreaCond()) : null;   // the QS house rule of the item being measured
     if (house) { const out = rooms.filter(r => !house.take(r.name.toUpperCase())); if (out.length && out.length < rooms.length) { rooms = rooms.filter(r => house.take(r.name.toUpperCase()));
       say("bot", `<span class="small">${out.length} space${out.length > 1 ? "s" : ""} ${esc(house.why)}: ${[...new Set(out.map(r => r.name))].slice(0, 8).map(esc).join(", ")}${out.length > 8 ? "…" : ""}. Name them to measure them anyway.</span>`); } } }
@@ -17876,7 +18003,8 @@ async function unitsOf(f, pg){
     const type = near.filter(l => /TYPE|BED|STUDIO|PENT|SHOP|OFFICE/i.test(l.s)).map(l => l.s).join(" · "), sm = near.map(l => /(\d{3,6})\s*S\.?\s*F\.?T/i.exec(l.s)).find(Boolean);
     return type || sm ? {no: n.s.trim().toUpperCase(), x: n.x + n.w / 2, y: n.y - n.h / 2, type, sft: sm ? +sm[1] : 0} : null; }).filter(Boolean);
 }
-async function agentUnit(no){
+function agentUnit(no){ return agentRun("apartment " + no, () => agentUnit0(no)); }
+async function agentUnit0(no){
   if (!P.proj || !S.page) return aiLog("err", "Open a PDF page first.");
   const U = await unitsOf(S.fileId, S.pageNo); if (!U.length) { aiLog("err", "No apartment numbers found on this page (a number with TYPE- / BED / SFT written under it). Zoom to the apartment and use 🏠 Rooms instead."); return {error: "no unit numbers on this page"}; }
   const u = U.find(x => x.no === String(no).trim().toUpperCase()); if (!u) { aiLog("err", `No apartment ${esc(no)} on this page. Apartments here: ${U.map(x => esc(x.no)).join(", ")}.`); return {error: "unit not found; units on the page: " + U.map(x => x.no).join(", ")}; }
@@ -18279,25 +18407,36 @@ function wallsAgent(o){
   if (!runs || !runs.length) return {error: `No walls ${uLenT(T)} thick found ${o.page ? "on this page" : "in this view"}. Found thicknesses: ` + (wallThicknesses(rect).map(w => uLenT(w.t) + " (" + Math.round(uV(w.len, "ft")) + " " + uL("ft") + ")").join(", ") || "none") + (S.geo[S.key].images && !S.geo[S.key].vec ? " — the page is a picture" + " — read its lines first: Auto takeoff › Read the drawing (OCR), free, in this browser." : "")};
   let c = o.cond ? (cond(o.cond) || P.proj.conds.find(x => x.type === "linear" && x.name.toLowerCase() === String(o.cond).toLowerCase())) : null;
   const Tm = +o.tm > 0 ? +o.tm : T, inch = Math.round(Tm * 12 * 2) / 2;   // (found at T as drawn; its condition the masonry Tm — a wall drawn with its plaster)
-  if (!c) { const H = +o.h > 0 ? +o.h : 0;
-    c = {id: uid("C"), name: o.name || (Tm >= 0.6 ? "Brick masonry " + inch + "\" wall" : "Partition wall " + inch + "\" (thickness " + uLenT(Tm) + ")"), type: "linear", unit: H ? (Tm >= 0.6 ? "cft" : "Sft") : "ft", color: COLORS[P.proj.conds.length % COLORS.length], h: H || "", t: Tm, faces: 1, dedMin: 1.0}; }
+  const H = +o.h > 0 ? +o.h : 0, nmT = o.name || (Tm >= 0.6 ? "Brick masonry " + inch + "\" wall" : "Partition wall " + inch + "\" (thickness " + uLenT(Tm) + ")");
+  const again = !c && (c = wallCondOwn(Tm, nmT)); let hNote = "", setH = false;
+  if (again && H && Math.abs(+c.h - H) > 1e-6) {   // (its earlier runs are in it: a height typed now fills a blank one, and never changes one in use)
+    setH = !(+c.h > 0) && !o.tool && !P.proj.items.some(i => i.cond === c.id && (i.qa === "checked" || i.locked));
+    if (!setH) hNote = `${c.name} keeps its height ${+c.h > 0 ? uLenT(+c.h) : "blank"} — change it in the condition (✎) if ${uLenT(H)} is right`; }
+  if (!c) {
+    c = {id: uid("C"), name: nmT, type: "linear", unit: H ? (Tm >= 0.6 ? "cft" : "Sft") : "ft", color: COLORS[P.proj.conds.length % COLORS.length], h: H || "", t: Tm, faces: 1, dedMin: 1.0}; }
   const polys = chainRuns(runs, 0.05 * k), opn = [];   // opn: the openings deducted (a wall with a height)
-  let total = 0;
+  let total = 0, nRuns = 0, nKept = 0;
   mutate(() => {
     if (!P.proj.conds.includes(c)) P.proj.conds.push(c);
-    P.proj.items = P.proj.items.filter(i => !(i.wallAuto && i.cond === c.id && i.file === S.fileId && i.page === S.pageNo && (!rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]))));
-    polys.forEach((pts, n) => { total += polyLen(pts) / k; P.proj.items.push({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, label: "Wall " + (n + 1)}); });
+    if (setH) { c.h = H; if (c.unit === "ft") c.unit = Tm >= 0.6 ? "cft" : "Sft"; }
+    const fam = famIds(c), inR = i => !rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]);
+    nKept = agentClear(i => i.wallAuto && fam.has(i.cond) && onPage(i) && inR(i)).length;
+    const on = P.proj.items.filter(i => fam.has(i.cond) && onPage(i) && i.kind === "shape" && !i.shape), onO = P.proj.items.filter(i => fam.has(i.cond) && onPage(i) && i.kind === "open"), th = placesOf(on);   // (the runs that stay: a person's, and the part of the page outside the view)
+    const n0 = on.reduce((a, i) => Math.max(a, +(/^Wall (\d+)$/.exec(i.label || "") || [0, 0])[1]), 0);
+    on.forEach(i => { const L = (rect ? clipRun(i.pts, rect) : [i.pts]).reduce((a, q) => a + polyLen(q), 0) / k; if (L > 0) { total += L; nRuns++; } });
+    polys.flatMap(p => th.length ? runClear(p, th, k, Math.max(0.25, T / 2)) : [p]).forEach((pts, n) => { n += n0; nRuns++; total += polyLen(pts) / k; P.proj.items.push({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, label: "Wall " + (n + 1)}); });
     if (c.unit !== "ft" && (runs.gaps || []).length) { const TG = tagsOf(S.texts[S.key] || []), DH = +P.proj.finDH || 0;
       const schM = m => (P.proj.openings || []).find(x => String(x.mark).toUpperCase() === m) || null;
       runs.gaps.forEach(gp => { const mid = [(gp.a[0] + gp.b[0]) / 2, (gp.a[1] + gp.b[1]) / 2], fams = gp.win ? ["Windows", "Ventilators"] : ["Doors"];
         let best = null; Object.entries(TG.plan).forEach(([m, pts]) => { if (!fams.includes(tagKind(m))) return; pts.forEach(q => { const e = dist(q, mid); if (e < 4 * k && (!best || e < best.e)) best = {m, e}; }); });
         const sc = best ? schM(best.m) : null, rd = best && !sc ? (TG.sched || {})[best.m] : null, w = dist(gp.a, gp.b) / k, h = sc ? +sc.h : rd ? +rd.h : gp.win ? 0 : DH;
         const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "open", pts: [gp.a.slice(), gp.b.slice()], nos: 1, ai: true, wallAuto: true, label: best ? best.m : gp.win ? "Window" : "Door", ow: r3(sc ? +sc.w : rd ? +rd.w : w), oh: h > 0 ? r3(h) : 0};
+        const have = onO.find(x => onTop(it, [x], k)); if (have) { opn.push(have); return; }   // (that opening is there: yours, with the size you gave it)
         if (sc) it.sch = sc.id; P.proj.items.push(it); opn.push(it); }); }
   });
   S.cond = c.id; refresh();
   const noH = opn.filter(o2 => !(+o2.oh > 0)).map(o2 => o2.label);
-  return {condition: c.name, unit: c.unit, thickness_ft: T, runs: polys.length, total_length_ft: +total.toFixed(3), needs_height: c.unit === "ft" && T >= 0.3, scope: rect ? "view" : "page",
+  return {condition: c.name, unit: c.unit, thickness_ft: T, runs: nRuns, kept: nKept, again: !!again, note: hNote, total_length_ft: +total.toFixed(3), needs_height: c.unit === "ft" && T >= 0.3, scope: rect ? "view" : "page",
     openings: opn.length, openings_no_height: noH};   // (no height: listed, not deducted — give it in the opening schedule)   // scope: what was searched — the part on screen is not the page's total
 }
 async function agentWallsCmd(t){
@@ -18307,7 +18446,7 @@ async function agentWallsCmd(t){
   const r = wallsAgent({t: T, page: /\b(whole|entire|all|page|sheet|floor)\b/.test(t)});
   if (r.error) return aiLog("err", esc(r.error));
   aiLog("tool", `<b>${esc(r.condition)}</b>: ${r.runs} run${r.runs > 1 ? "s" : ""}, <b>${uLenT(r.total_length_ft)}</b> centre line ${r.scope === "view" ? "<b>in the part on screen only</b> — say <i>walls " + f3(T * 12).replace(/\.?0+$/, "") + "\" whole page</i> for the page's total" : "on the whole page"}`);
-  aiLog("bot", "Wall runs are marked (AI — check them). " + (r.needs_height ? "No wall height yet — edit the condition (✎) to give H and the unit cft, then deduct openings with the <b>Opening</b> tool (O)." : r.openings ? `${r.openings} door / window opening${r.openings > 1 ? "s" : ""} it bridged ${r.openings > 1 ? "are" : "is"} deducted, sized from the opening schedule${r.openings_no_height.length ? ` — <b>${r.openings_no_height.length} with no height</b> (${esc(r.openings_no_height.slice(0, 8).join(", "))}): give it in Bill → Opening schedule, then they come off` : ""}. Check them; add any it missed with the <b>Opening</b> tool (O).` : "Deduct door and window openings with the <b>Opening</b> tool (O) — they were bridged."));
+  aiLog("bot", keptSay(r.kept) + (r.again ? "They are in the condition of the earlier run, which they replace. " : "") + "Wall runs are marked (AI — check them). " + (r.needs_height ? "No wall height yet — edit the condition (✎) to give H and the unit cft, then deduct openings with the <b>Opening</b> tool (O)." : r.openings ? `${r.openings} door / window opening${r.openings > 1 ? "s" : ""} it bridged ${r.openings > 1 ? "are" : "is"} deducted, sized from the opening schedule${r.openings_no_height.length ? ` — <b>${r.openings_no_height.length} with no height</b> (${esc(r.openings_no_height.slice(0, 8).join(", "))}): give it in Bill → Opening schedule, then they come off` : ""}. Check them; add any it missed with the <b>Opening</b> tool (O).` : "Deduct door and window openings with the <b>Opening</b> tool (O) — they were bridged."));
 }
 async function wallsDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a PDF page first.");
@@ -18330,7 +18469,7 @@ async function wallsDialog(){
   if (r.error === "cancelled") return;
   if (r.error) return aiLog("err", esc(r.error));
   aiLog("tool", `<b>${esc(r.condition)}</b>: ${r.runs} run${r.runs > 1 ? "s" : ""}, <b>${uLenT(r.total_length_ft)}</b> centre line${r.unit !== "ft" ? " → see the sheet for " + esc(r.unit) : ""}`);
-  aiLog("bot", "Check the runs on the drawing (they are marked AI). Deduct doors and windows with the <b>Opening</b> tool (O)." + (r.needs_height ? " Give the condition its height H (✎) to get cft." : ""));
+  aiLog("bot", keptSay(r.kept) + (r.again ? "They are in the condition of the earlier run, which they replace. " : "") + (r.note ? "<b>" + esc(r.note) + "</b>. " : "") + "Check the runs on the drawing (they are marked AI). Deduct doors and windows with the <b>Opening</b> tool (O)." + (r.needs_height ? " Give the condition its height H (✎) to get cft." : ""));
 }
 document.addEventListener("change", e => { if (e.target.id === "wlT") $("wlT2").style.display = e.target.value ? "none" : ""; });
 /* ------------------------------------------------------------------ 🏗 beams agent: beam centre lines from the beam layer's two edge lines.
@@ -18721,20 +18860,24 @@ async function beamsAgent(o){
   const name = r => { const w = beamWidthIn(r.w), pre = String(r.mark || "").replace(/[-\d].*$/, "");
     return (grp === "mark" ? (r.mark || "Unmarked beam") + " — " : grp === "prefix" ? (pre ? pre + " beams" : "Unmarked beams") + " — " : "") + "Beam " + w + "\" wide (centre line)"; };
   const byK = new Map(); F.runs.forEach(r => { const kk = key(r); if (!byK.has(kk)) byK.set(kk, []); byK.get(kk).push(r); });
-  const made = [], keep = new Set(); let total = 0;
+  const made = []; let total = 0, nKept = 0;
   mutate(() => {
-    P.proj.items = P.proj.items.filter(i => !(i.beamAuto && i.file === S.fileId && i.page === S.pageNo && (!rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]))));
+    nKept = agentClear(i => i.beamAuto && onPage(i) && (!rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]))).length;
+    const bc = new Set(P.proj.conds.filter(c => c.type === "linear" && c.group === "Beams").map(c => c.id)), on = P.proj.items.filter(i => onPage(i) && i.kind === "shape" && !i.shape && (i.beamAuto || bc.has(i.cond))), th = placesOf(on), now = new Map();   // on: the spans that stay — a person's, and those outside the view
+    const put = (id, len, mark) => { const n = now.get(id) || {len: 0, n: 0, marks: new Set()}; n.len += len; n.n++; if (mark) n.marks.add(mark); now.set(id, n); };
     [...byK.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([kk, L]) => { const r0 = L[0], nm = name(r0), dep = L.map(r => r.depth).find(Boolean) || (+o.h > 0 ? +o.h : 0);
+      const Pc = L.flatMap(r => (th.length ? runClear([r.a, r.b], th, k, Math.max(0.25, r.w / 2)) : [[r.a, r.b]]).map(pts => ({r, pts}))); if (!Pc.length) return;   // (every one of them already there)
       let c = P.proj.conds.find(x => x.type === "linear" && x.name === nm);
       if (!c) { c = {id: uid("C"), name: nm, type: "linear", unit: "ft", color: COLORS[(P.proj.conds.length + made.length) % COLORS.length], h: dep || "", t: +(beamWidthIn(r0.w) / 12).toFixed(4), faces: 1, dedMin: 0, group: "Beams"}; P.proj.conds.push(c); }
       else if (dep && !(+c.h > 0)) c.h = dep;
-      let len = 0; L.forEach(r => { const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: [r.a, r.b], nos: 1, ai: true, beamAuto: true, label: r.mark || "", bw: +r.w.toFixed(4)};
-        if (r.flag) it.note = r.flag; P.proj.items.push(it); len += dist(r.a, r.b) / k; });
-      total += len; keep.add(c.id); made.push({cond: c.name, id: c.id, spans: L.length, length_ft: +len.toFixed(3), width_in: beamWidthIn(r0.w), marks: [...new Set(L.map(r => r.mark).filter(Boolean))].length}); });
+      Pc.forEach(({r, pts}) => { const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, beamAuto: true, label: r.mark || "", bw: +r.w.toFixed(4)};
+        if (r.flag) it.note = r.flag; P.proj.items.push(it); put(c.id, polyLen(pts) / k, r.mark); }); });
+    on.forEach(i => { const len = (rect ? clipRun(i.pts, rect) : [i.pts]).reduce((a, q) => a + polyLen(q), 0) / k; if (len > 0) put(i.cond, len, i.label); });
+    [...now.entries()].sort((a, b) => b[1].n - a[1].n).forEach(([id, n]) => { const c = cond(id); if (!c) return; total += n.len; made.push({cond: c.name, id, spans: n.n, length_ft: +n.len.toFixed(3), width_in: beamWidthIn(+c.t || 0), marks: n.marks.size}); });
   }, "Beam centre lines");
   if (made[0]) S.cond = made[0].id; refresh();
   const runs = F.runs, unl = runs.filter(r => !r.mark).length, inh = runs.filter(r => r.inherited).length, flags = runs.filter(r => r.flag).map(r => r.flag), corners = runs.filter(r => r.endA === "corner" || r.endB === "corner").length;
-  return {spans: runs.length, total_length_ft: +total.toFixed(3), conditions: made, widths_in: [...new Set(runs.map(r => beamWidthIn(r.w)))].sort((a, b) => b - a), marked: runs.length - unl, inherited: inh, unmarked: unl, corners, flags, lonely_marks: F.lonely.map(m => m.t.s.trim()).slice(0, 40), lonely_n: F.lonely.length, layers: F.layers, how: F.how, tried: F.tried, scope: rect ? "view" : "page"};
+  return {spans: made.reduce((a, m) => a + m.spans, 0), kept: nKept, total_length_ft: +total.toFixed(3), conditions: made, widths_in: [...new Set(runs.map(r => beamWidthIn(r.w)))].sort((a, b) => b - a), marked: runs.length - unl, inherited: inh, unmarked: unl, corners, flags, lonely_marks: F.lonely.map(m => m.t.s.trim()).slice(0, 40), lonely_n: F.lonely.length, layers: F.layers, how: F.how, tried: F.tried, scope: rect ? "view" : "page"};
 }
 async function beamsDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a drawing page first.");
@@ -18765,6 +18908,7 @@ async function beamsDialog(){
 function beamReport(r){
   aiLog("tool", `🏗 <b>${r.spans} beam span${r.spans === 1 ? "" : "s"}</b>, <b>${uLenT(r.total_length_ft)}</b> of centre line ${r.scope === "view" ? "in the part on screen" : "on the page"} — widths ${r.widths_in.map(w => w + "\"").join(", ")}<table style="width:100%;border-collapse:collapse;font-size:11px;margin-top:6px"><tr><th align="left">Condition</th><th align="right">Spans</th><th align="right">Marks</th><th align="right">Length</th></tr>${r.conditions.map(c => `<tr><td>${esc(c.cond)}</td><td align="right">${c.spans}</td><td align="right">${c.marks}</td><td align="right">${uLenT(c.length_ft)}</td></tr>`).join("")}</table>`);
   const notes = [];
+  if (r.kept) notes.push(keptSay(r.kept).trim().replace(/\.$/, ""));
   if (r.inherited) notes.push(r.inherited + " span" + (r.inherited === 1 ? "" : "s") + " took the mark of the span they continue");
   if (r.unmarked) notes.push("<b>" + r.unmarked + " span" + (r.unmarked === 1 ? " has" : "s have") + " no mark</b> — named blank: check them");
   if (r.corners) notes.push(r.corners + " corner" + (r.corners === 1 ? "" : "s") + " with no column: run on to where the centre lines cross");
@@ -18913,20 +19057,23 @@ function slabsAgent(o){
   const segs = [], kind = []; ids.forEach(i => { const kd = Ly.kind(i); if (!kd) return; const q = g.segs[i]; if (kd <= 2 && (q[4] & 9)) return; segs.push([q[0], q[1], q[2], q[3], q[4]]); kind.push(kd); });
   const T = S.texts[S.key] || [], R = slabCore(segs, kind, T, k, o);
   if (!R.slabs.length) return {error: "No slab traced " + (rect ? "in this view" : "on this page") + " — the beams, columns and walls must close round it."};
-  const made = []; let gross = 0, ded = 0, nOpen = 0;
+  const made = []; let gross = 0, ded = 0, nOpen = 0, nKept = 0;
   mutate(() => {
-    P.proj.items = P.proj.items.filter(i => !(i.slabAuto && i.file === S.fileId && i.page === S.pageNo && (!rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]))));
+    nKept = agentClear(i => i.slabAuto && onPage(i) && (!rect || i.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]))).length;
+    const on = P.proj.items.filter(i => i.slabAuto && onPage(i) && i.kind === "shape"), onD = P.proj.items.filter(i => onPage(i) && i.kind === "ded" && (i.slabAuto || on.some(s => s.cond === i.cond)));   // (what stays: a slab or an opening you checked or corrected)
     R.slabs.sort((a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1]).forEach((s, n) => { const base = o.one ? "Slab" : slabName(s), tt = s.t || (+o.t > 0 ? +o.t : 0), nm = base + (tt ? " " + f3(tt * 12).replace(/\.?0+$/, "") + "\"" : "") + (o.one ? "" : R.slabs.filter(x => slabName(x) === base).length > 1 ? " (" + (n + 1) + ")" : "");
-      let c = P.proj.conds.find(x => x.type === "area" && x.name === nm);
+      const host = on.find(i => { const A = itemPoly(i), a1 = polyArea(A), a2 = polyArea(s.pts); return overlapSft(A, s.pts, k) * k * k > 0.5 * Math.min(a1, a2); });
+      let c = host ? cond(host.cond) : P.proj.conds.find(x => x.type === "area" && x.name === nm);
       if (!c) { c = {id: uid("C"), name: nm, type: "area", unit: "Sft", color: COLORS[(P.proj.conds.length + made.length) % COLORS.length], h: "", t: tt || "", faces: 1, dedMin: 0, group: "Slabs"}; P.proj.conds.push(c); }
-      P.proj.items.push({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: s.pts, nos: 1, ai: true, slabAuto: true, label: (s.title ? slabName(s) : "Slab") + " — outline"});
-      s.opens.forEach(op => { P.proj.items.push({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "ded", pts: op.pts, nos: 1, ai: true, slabAuto: true, label: op.what}); });
-      const d = s.opens.reduce((a, op) => a + op.sft, 0); gross += s.sft; ded += d; nOpen += s.opens.length;
-      const by = {}; s.opens.forEach(op => { by[op.what] = (by[op.what] || 0) + 1; });
-      made.push({cond: nm, id: c.id, gross_sft: +s.sft.toFixed(2), deducted_sft: +d.toFixed(2), net_sft: +(s.sft - d).toFixed(2), openings: s.opens.length, by, t_in: tt ? +(tt * 12).toFixed(2) : 0}); });
+      if (!host) P.proj.items.push({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: s.pts, nos: 1, ai: true, slabAuto: true, label: (s.title ? slabName(s) : "Slab") + " — outline"});
+      const sg = host ? polyArea(itemPoly(host)) / k / k : s.sft, rows = onD.filter(i => i.cond === c.id && pointInPoly(polyCentroid(itemPoly(i)), s.pts)).map(i => ({what: i.label || "opening", sft: polyArea(itemPoly(i)) / k / k}));
+      s.opens.forEach(op => { const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "ded", pts: op.pts, nos: 1, ai: true, slabAuto: true, label: op.what}; if (onTop(it, onD, k)) return; P.proj.items.push(it); rows.push(op); });
+      const d = rows.reduce((a, op) => a + op.sft, 0); gross += sg; ded += d; nOpen += rows.length;
+      const by = {}; rows.forEach(op => { by[op.what] = (by[op.what] || 0) + 1; });
+      made.push({cond: c.name, id: c.id, gross_sft: +sg.toFixed(2), deducted_sft: +d.toFixed(2), net_sft: +(sg - d).toFixed(2), openings: rows.length, by, t_in: tt ? +(tt * 12).toFixed(2) : 0}); });
   }, "Slab outlines and openings");
   if (made[0]) S.cond = made[0].id; refresh();
-  return {slabs: made.length, gross_sft: +gross.toFixed(2), deducted_sft: +ded.toFixed(2), net_sft: +(gross - ded).toFixed(2), openings: nOpen, conditions: made, skipped: R.skipped, scope: rect ? "view" : "page"};
+  return {slabs: made.length, gross_sft: +gross.toFixed(2), deducted_sft: +ded.toFixed(2), net_sft: +(gross - ded).toFixed(2), openings: nOpen, kept: nKept, conditions: made, skipped: R.skipped, scope: rect ? "view" : "page"};
 }
 async function slabsDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a drawing page first.");
@@ -18951,7 +19098,7 @@ async function slabsDialog(){
 function slabReport(r){
   aiLog("tool", `▦ <b>${r.slabs} slab${r.slabs === 1 ? "" : "s"}</b>: gross <b>${f2(uV(r.gross_sft, "Sft"))} ${uL("Sft")}</b> − ${r.openings} opening${r.openings === 1 ? "" : "s"} ${f2(uV(r.deducted_sft, "Sft"))} = net <b>${f2(uV(r.net_sft, "Sft"))} ${uL("Sft")}</b>${r.scope === "view" ? " (the part on screen)" : ""}<table style="width:100%;border-collapse:collapse;font-size:11px;margin-top:6px"><tr><th align="left">Slab</th><th align="right">Gross</th><th align="right">Openings</th><th align="right">Net</th></tr>${r.conditions.map(c => `<tr><td>${esc(c.cond)}<div class="small" style="color:var(--muted)">${esc(Object.entries(c.by).map(([w, n]) => n + " " + w.toLowerCase()).join(", "))}</div></td><td align="right">${f2(uV(c.gross_sft, "Sft"))}</td><td align="right">${c.openings} · ${f2(uV(c.deducted_sft, "Sft"))}</td><td align="right">${f2(uV(c.net_sft, "Sft"))}</td></tr>`).join("")}</table>`);
   if (r.skipped && r.skipped.length) aiLog("bot", "Left out: " + r.skipped.length + " " + esc(r.skipped[0]) + (r.skipped.length > 1 ? " (and " + (r.skipped.length - 1) + " more)" : "") + ".");
-  aiLog("bot", "Outlines and openings are marked AI — check them on the drawing. " + (r.conditions.some(c => !c.t_in) ? "Give a slab its thickness T (✎) to get its cft." : "The slab thickness came from the drawing's note: the cft is on the sheet."));
+  aiLog("bot", keptSay(r.kept) + "Outlines and openings are marked AI — check them on the drawing. " + (r.conditions.some(c => !c.t_in) ? "Give a slab its thickness T (✎) to get its cft." : "The slab thickness came from the drawing's note: the cft is on the sheet."));
   rccOfferLog(r.conditions.map(x => x.id), "rcc-slab");   // (offered: added only when the user clicks)
 }
 async function agentSlabsCmd(t){ const r = slabsAgent({page: !/\b(view|screen|here)\b/.test(t), one: /\bone\b|\bsingle\b/.test(t)}); if (r.error) return aiLog("err", esc(r.error)); slabReport(r); }
@@ -19065,11 +19212,14 @@ function blockMasonryAgent(o){
     if (!c) c = {id: uid("C"), name: b.name, type: "linear", unit: "cft", color: COLORS[(P.proj.conds.length + 3) % COLORS.length], faces: 1, dedMin: 0};
     Object.assign(c, {unit: "cft", t: b.t, h: H, agentWall: true, blockKey: b.key}); conds[b.key] = c; });
   const ids = Object.values(conds).map(c => c.id), inR = it => !rect || it.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]);
-  const sum = {};
+  const sum = {}; let nKept = 0;
   mutate(() => {
     Object.values(conds).forEach(c => { if (!P.proj.conds.includes(c)) P.proj.conds.push(c); });
-    P.proj.items = P.proj.items.filter(i => !(i.blockAuto && ids.includes(i.cond) && i.file === S.fileId && i.page === S.pageNo && inR(i)));
-    BLOCK_TYPES.forEach(b => chainRuns(pieces.filter(p => p.type === b.key), 0.05 * k).forEach((pts, n) => {
+    const fam = {}; BLOCK_TYPES.forEach(b => { fam[b.key] = famIds(conds[b.key]); }); const mine = i => BLOCK_TYPES.some(b => fam[b.key].has(i.cond));
+    const kept = agentClear(i => i.blockAuto && mine(i) && onPage(i) && inR(i)); nKept = kept.length;
+    const on = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "shape" && !i.shape), onO = P.proj.items.filter(i => mine(i) && onPage(i) && i.kind === "open"), th = placesOf(on);   // (a wall you checked or moved to another block stays in it: not drawn again in any of them)
+    on.forEach(i => { const b = BLOCK_TYPES.find(x => fam[x.key].has(i.cond)); sum[b.key] = (sum[b.key] || 0) + (rect ? clipRun(i.pts, rect) : [i.pts]).reduce((a, q) => a + polyLen(q), 0) / k; });
+    BLOCK_TYPES.forEach(b => chainRuns(pieces.filter(p => p.type === b.key), 0.05 * k).flatMap(p => th.length ? runClear(p, th, k, 0.33) : [p]).forEach((pts, n) => {
       P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, wallAuto: true, blockAuto: true, label: (b.key === "8e" ? "External wall " : b.key === "8i" ? "Internal wall " : "Partition ") + (n + 1)});
       sum[b.key] = (sum[b.key] || 0) + polyLen(pts) / k; }));
     // openings: each door / window / ventilator tag on its nearest wall run (within 6 ft), at the run, as wide as its size
@@ -19078,14 +19228,15 @@ function blockMasonryAgent(o){
       (sz.at || []).forEach(p => { let best = null;
         pieces.forEach(q => { const d = distSeg(p, q.a, q.b); if (d <= 6 * k && (!best || d < best.d)) best = {d, q}; });
         if (!best) return; const q = best.q, L = dist(q.a, q.b), u = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L], t = Math.max(0, Math.min(L, (p[0] - q.a[0]) * u[0] + (p[1] - q.a[1]) * u[1])), hw = sz.w * k / 2;
-        P.proj.items.push({id: uid("I"), cond: conds[q.type].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [[q.a[0] + u[0] * (t - hw), q.a[1] + u[1] * (t - hw)], [q.a[0] + u[0] * (t + hw), q.a[1] + u[1] * (t + hw)]], nos: 1, ai: true, blockAuto: true, label: "d/d of " + mark, ow: sz.w, oh: sz.h, sch: sch ? sch.id : undefined}); }); });
+        const put = it => { if (!onTop(it, onO, k)) P.proj.items.push(it); };   // (an opening you gave its size is there already)
+        put({id: uid("I"), cond: conds[q.type].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [[q.a[0] + u[0] * (t - hw), q.a[1] + u[1] * (t - hw)], [q.a[0] + u[0] * (t + hw), q.a[1] + u[1] * (t + hw)]], nos: 1, ai: true, blockAuto: true, label: "d/d of " + mark, ow: sz.w, oh: sz.h, sch: sch ? sch.id : undefined}); }); });
     // beams over the walls: a row each, length × depth below the slab (from the beam plan — given, not found)
-    BLOCK_TYPES.forEach(b => { const L = +((o.beam || {})[b.key]) || 0; if (!(L > 0) || !(o.beamD > o.slab)) return; const q = pieces.find(p => p.type === b.key); if (!q) return;
+    BLOCK_TYPES.forEach(b => { const L = +((o.beam || {})[b.key]) || 0; if (!(L > 0) || !(o.beamD > o.slab)) return; const q = pieces.find(p => p.type === b.key); if (!q || kept.some(i => i.label === "Beam D/d" && fam[b.key].has(i.cond))) return;
       P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [q.a.slice(), [q.a[0] + (q.b[0] - q.a[0]) * 0.01, q.a[1] + (q.b[1] - q.a[1]) * 0.01]], nos: 1, ai: true, blockAuto: true, label: "Beam D/d", ow: r3(L), oh: r3((o.beamD - o.slab) / 12)}); });
   });
   refresh();
   const rows = BLOCK_TYPES.map(b => { const c = conds[b.key], T = condTotals(c); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: Math.round(T.net * 0.9 / b.vol)}; });
-  return {height_ft: H, rows};
+  return {height_ft: H, rows, kept: nKept};
 }
 async function blockMasonryDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a PDF page first.");
@@ -19108,10 +19259,10 @@ async function blockMasonryDialog(){
       return {floor: F, slab: Sl, beamD: BD || 0, beam: {"4": parseFt($("bmB4").value || "0") || 0, "8i": parseFt($("bmB8i").value || "0") || 0, "8e": parseFt($("bmB8e").value || "0") || 0}, tags, page: $("bmP").checked}; });
   if (!v) return;
   busy("Finding block walls…"); await new Promise(r => setTimeout(r, 20));
-  let r; try { r = blockMasonryAgent(v); } finally { busy(""); }
+  let r; try { r = await agentRun("Block masonry", () => blockMasonryAgent(v)); } finally { busy(""); }
   if (r.error) return aiLog("err", esc(r.error));
   aiLog("tool", `<b>Block masonry</b> — wall height ${uLenT(r.height_ft)}<br>` + r.rows.map(x => `${esc(x.type)}: ${uLenT(x.run_ft)} run · ${f3(uV(x.gross_cft, "cft"))} − ${f3(uV(x.ded_cft, "cft"))} = <b>${uVol(x.net_cft)}</b> · <b>${x.blocks.toLocaleString()} blocks</b>`).join("<br>"));
-  aiLog("bot", "Runs and openings are marked AI. Check the external / internal split on the drawing (red-flag any run on the wrong block and move it with ✎), and the opening sizes on the sheet.");
+  aiLog("bot", keptSay(r.kept) + "Runs and openings are marked AI. Check the external / internal split on the drawing (red-flag any run on the wrong block and move it with ✎), and the opening sizes on the sheet.");
 }
 /* ------------------------------------------------------------------ free agents II: ⚡ full takeoff · 🎨 finishes · ✅ check.
    Still no API key, no cost, nothing sent anywhere. The full takeoff chains the agents above over this page, a PDF or
@@ -19128,6 +19279,13 @@ function plasterWall(t, found){ const k2 = Object.keys(PLASTER_DRAWN).find(x => 
 const inchOf = t => Math.round(t * 24) / 2 + "\"";
 const natSort = (a, b) => String(a).localeCompare(String(b), undefined, {numeric: true});
 const isRoomArea = i => i.kind === "shape" && !i.finAuto && !i.learnAuto && !i.hatchAuto && (cond(i.cond) || {}).type === "area" && !!String(i.label || "").trim() && i.pts.length >= 2;
+/* the condition an earlier run of the walls agent made for this thickness (by its name, or its runs on this page): run again, it goes into that
+   one, never into a second (its first one, not a floor's own copy of it) */
+function wallCondOwn(T, name){
+  const L = P.proj.conds.filter(c => c.type === "linear" && Math.abs(+c.t - T) < 0.005 && !c.finAgent && !c.blockKey), nm = name.toLowerCase();
+  const c = L.find(x => condShort(x).toLowerCase() === nm) || L.find(x => P.proj.items.some(i => i.wallAuto && !i.blockAuto && i.cond === x.id && onPage(i))) || null;
+  return c && c.flpk && cond(c.src) || c;
+}
 const wallCondFor = T => P.proj.conds.find(c => c.type === "linear" && Math.abs(+c.t - T) < 0.005 && !c.finAgent && (c.agentWall || /wall|masonry|partition|block/i.test(c.name)) && !/plaster|paint|finish|skirting/i.test(c.name));
 function lev(a, b){ if (Math.abs(a.length - b.length) > 2) return 9; let p = Array.from({length: b.length + 1}, (_, j) => j);
   for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[b.length]; }
@@ -19143,7 +19301,7 @@ const roomWanted = (r, words) => !words.length || words.some(w => r.name.toLower
 async function asOneStep(label, fn){   // everything fn changes is undone by one Ctrl+Z
   const before = snapshot(), top = S.undo[S.undo.length - 1];
   try { return await fn(); }
-  finally { if (snapshot() !== before) { S.undo.splice(top ? S.undo.lastIndexOf(top) + 1 : 0); S.undo.push({js: before, label}); S.redo = []; refresh(); } }
+  finally { if (snapshot() !== before) { const at = top ? S.undo.lastIndexOf(top) : -1; if (!top || at >= 0) { S.undo.splice(at + 1); S.undo.push({js: before, label}); S.redo = []; } refresh(); } }   // (the step before it gone — undone meanwhile, or past the 200 kept: the steps stay as they are)
 }
 async function agentGoto(f, i){   // open a page and wait for its lines and text -> true when it is the page shown
   const key = keyOf(f, i);
@@ -19184,7 +19342,7 @@ async function fullTakeoff(o){   // o: {scope, rooms, walls, doors, fin, H, DH, 
   const pages = o.scope === "page" || !o.scope ? [{f: P.proj.files.find(x => x.id === S.fileId), i: S.pageNo}] : allPages().filter(p => o.scope === "all" || p.f.id === S.fileId);
   const home = [S.fileId, S.pageNo], cond0 = S.cond, rep = [], t0 = Date.now(), words = roomWords(o.filter);
   let roomC = null; S.agentRun = true;
-  try { await asOneStep("Full takeoff", async () => {
+  try { await agentRun("Full takeoff", async () => {
     for (const [n, p] of pages.entries()) {
       const R = {page: pageName({file: p.f.id, page: p.i}), file: p.f.id, no: p.i}; rep.push(R);
       if (agStopped()) { R.skip = "not reached — stopped by you"; continue; }
@@ -19196,7 +19354,7 @@ async function fullTakeoff(o){   // o: {scope, rooms, walls, doors, fin, H, DH, 
       if (scaleDoubt()) { R.skip = "scale doubtful — the written room sizes measure " + scaleDoubt().label + "; settle it on the scale chip"; continue; }
       if (o.rooms) {
         const F = await drawingFacts(S.fileId, S.pageNo), have = P.proj.items.filter(i => onPage(i) && i.kind === "shape" && (cond(i.cond) || {}).type === "area");
-        const want = F.rooms.filter(r => roomWanted(r, words)), todo = want.filter(r => !have.some(i => pointInPoly(nameCentre(r), itemPoly(i))) && (!o.area || inArea(o.area, nameCentre(r))));
+        const isOut = roomOut(o.except), want = F.rooms.filter(r => roomWanted(r, words) && !isOut(r.name)), todo = want.filter(r => !have.some(i => pointInPoly(nameCentre(r), itemPoly(i))) && (!o.area || inArea(o.area, nameCentre(r))));
         R.rooms = {named: want.length, had: want.length - todo.length, ok: 0, chk: [], bad: [], sft: 0};
         if (todo.length) {
           if (roomC && cond(roomC)) S.cond = roomC;
@@ -19315,24 +19473,26 @@ function finishesRun(o){   // o: {H, DH, cond, ceiling} on this page -> {rooms: 
     return false; };
   const schM = m => (P.proj.openings || []).find(x => String(x.mark).toUpperCase() === m) || null;
   const addSch = Object.entries(T.sched).filter(([m]) => !schM(m)).map(([m, sc]) => ({id: uid("O"), mark: m, type: tagKind(m) === "Doors" ? "door" : tagKind(m) === "Windows" ? "window" : "other", w: sc.w, h: sc.h, src: "read from the drawing's schedule (" + sc.how + ")"}));
-  const out = []; let wc, skc;
+  const out = []; let wc, skc, nKept = 0;
   mutate(() => {
     addSch.forEach(x => P.proj.openings.push(x)); if (DH) P.proj.finDH = DH;
     wc = own ? o.wall || null : finCond("wall", H); skc = own ? o.skirt || null : finCond("skirt");
-    P.proj.items = P.proj.items.filter(i => !(i.finAuto && onPage(i) && ((wc && i.cond === wc.id) || (skc && i.cond === skc.id)) && (!o.rooms || rids.has(i.rid))));
+    const wF = famIds(wc), sF = famIds(skc), kept = agentClear(i => i.finAuto && onPage(i) && (wF.has(i.cond) || sF.has(i.cond)) && (!o.rooms || rids.has(i.rid))); nKept = kept.length;
+    const same = (i, x) => i.kind === x.kind && i.rid === x.rid && (wF.has(i.cond) ? wF : sF).has(x.cond);
+    const put = x => { const h = kept.find(i => same(i, x) && (x.kind === "shape" || onTop(x, [i], k))); if (h) return h; P.proj.items.push(x); return x; };   // (the one you checked or corrected stands in its place)
     if (o.ceiling) [...new Set(rooms.map(i => i.cond))].map(cond).forEach(c => { if (c && !(c.asm || []).some(a => /ceiling/i.test(a.name || ""))) c.asm = (c.asm || []).concat({id: uid("A"), name: "Ceiling finish (plaster / paint)", unit: "Sft", f: "A"}); });
     rooms.forEach((it, n) => {
       const pl = polys[n], name = it.label.trim(), circ = it.shape === "circle", R = {name, nos: +it.nos || 1, it: it.id, doors: [], wins: [], notes: [], w: [], s: []};
       if (!own && o.bathTile !== false && roomType(name) === "BATH") { R.bath = true; out.push(R); return; }   // (its walls tiled: listed apart in the report — not an opening left out)
       const base = Object.assign({file: S.fileId, page: S.pageNo, nos: R.nos, ai: true, finAuto: true, room: name, rid: it.id}, o.learn ? {learnAuto: true} : {});
-      const run = c2 => { const pts = pl.map(p => p.slice()).concat([pl[0].slice()]), x = Object.assign({id: uid("I"), cond: c2, kind: "shape", pts, label: name}, base); if (circ) x.arcs = [[0, pts.length - 1]]; P.proj.items.push(x); return x.id; };
+      const run = c2 => { const pts = pl.map(p => p.slice()).concat([pl[0].slice()]), x = Object.assign({id: uid("I"), cond: c2, kind: "shape", pts, label: name}, base); if (circ) x.arcs = [[0, pts.length - 1]]; return put(x).id; };
       if (wc) R.w.push(run(wc.id)); if (skc) R.s.push(run(skc.id));
       const mine = doors.filter(d => onRoom(pl, d));
       mine.forEach(d => {
         const s = d.mk ? schM(d.mk) : null, w = s ? +s.w : dist(d.a, d.b) / k, h0 = s ? +s.h : DH, h = h0 > 0 && o.learn && wc && +wc.h > 0 ? Math.min(h0, +wc.h) : h0;   // (a learned dado or wall tile: the door only as high as the finish)
         const op = Object.assign({kind: "open", pts: [d.a.slice(), d.b.slice()], label: d.mk || "Door", ow: r3(w), oh: h ? r3(h) : 0}, s ? {sch: s.id} : {}, base);
-        if (skc) { const sk = Object.assign({id: uid("I"), cond: skc.id}, op); P.proj.items.push(sk); R.s.push(sk.id); }   // the door's width off the skirting
-        if (wc && h > 0) { const wo = Object.assign({id: uid("I"), cond: wc.id}, op); P.proj.items.push(wo); R.w.push(wo.id); }
+        if (skc) R.s.push(put(Object.assign({id: uid("I"), cond: skc.id}, op)).id);   // the door's width off the skirting
+        if (wc && h > 0) R.w.push(put(Object.assign({id: uid("I"), cond: wc.id}, op)).id);
         else if (wc) R.notes.push(`${d.mk || "a door"} ${uLenT(w)} wide: no height (not in the opening schedule, no door height given) — not deducted from the wall finish`);
         R.doors.push(d.mk || "door"); });
       wins[n].forEach(wn => {
@@ -19342,15 +19502,16 @@ function finishesRun(o){   // o: {H, DH, cond, ceiling} on this page -> {rooms: 
         const p = pl[wn.ei], q = pl[(wn.ei + 1) % pl.length], L = dist(p, q), u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], hw = Math.min(L, +s.w * k) / 2;
         const t = Math.max(hw, Math.min(L - hw, (wn.p[0] - p[0]) * u[0] + (wn.p[1] - p[1]) * u[1]));
         const wo = Object.assign({id: uid("I"), kind: "open", pts: [[p[0] + u[0] * (t - hw), p[1] + u[1] * (t - hw)], [p[0] + u[0] * (t + hw), p[1] + u[1] * (t + hw)]], label: wn.m, sch: s.id, ow: +s.w, oh: o.learn && wc && +wc.h > 0 ? Math.min(+s.h, +wc.h) : +s.h}, base);
-        if (wc && !(o.learn && +wc.h > 0 && +wc.h <= 4 && !wn.door)) { wo.cond = wc.id; P.proj.items.push(wo); R.w.push(wo.id); }   // (a learned dado band of 4 ft or less: a window stands above it)
+        if (wc && !(o.learn && +wc.h > 0 && +wc.h <= 4 && !wn.door)) { wo.cond = wc.id; R.w.push(put(wo).id); }   // (a learned dado band of 4 ft or less: a window stands above it)
         lst.push(wn.m);
-        if (wn.door && skc) { const sk = Object.assign({}, wo, {id: uid("I"), cond: skc.id, pts: wo.pts.map(p => p.slice())}); P.proj.items.push(sk); R.s.push(sk.id); } });
+        if (wn.door && skc) R.s.push(put(Object.assign({}, wo, {id: uid("I"), cond: skc.id, pts: wo.pts.map(p => p.slice())})).id); });
+      kept.forEach(i => { if (i.rid !== it.id) return; const L = wF.has(i.cond) ? R.w : R.s; if (!L.includes(i.id)) L.push(i.id); });   // (one you added to or moved)
       out.push(R);
     });
   }, o.label || "Finishes");
   const q = id => { const it = P.proj.items.find(i => i.id === id), kk = it && qScale(it); return kk ? rowsOf(it, kk).reduce((a, r) => a + r.qty, 0) : 0; };
   out.forEach(R => { R.floor = q(R.it); R.ceil = R.floor; R.per = q(R.s[0]); R.skirt = R.s.reduce((a, id) => a + q(id), 0); R.wallGross = q(R.w[0]); R.wallNet = R.w.reduce((a, id) => a + q(id), 0); R.wallDed = R.wallGross - R.wallNet; });
-  return {rooms: out, wall: wc ? wc.name : "", skirt: skc ? skc.name : "", H, loose, schAdded: addSch.map(x => x.mark), ceiling: !!o.ceiling};
+  return {rooms: out, wall: wc ? wc.name : "", skirt: skc ? skc.name : "", H, loose, schAdded: addSch.map(x => x.mark), ceiling: !!o.ceiling, kept: nKept};
 }
 async function finishesDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a PDF page first.");
@@ -19370,7 +19531,7 @@ async function finishesDialog(){
       if (!(H > 0)) return "Give the room height H (ft) — floor to ceiling"; if (isNaN(DH)) return "The door height is in feet, e.g. 7 or 7'-0\"";
       return {H, DH, cond: $("fnC").value || null, ceiling: $("fnCl").checked, bathTile: $("fnBt").checked}; }, "fnH");
   if (!v) return;
-  const r = await asOneStep("Finishes", () => finishesRun(v));
+  const r = await agentRun("Finishes", () => finishesRun(v));
   if (r.error) return aiLog("err", esc(r.error));
   finReport(r); return r;
 }
@@ -19440,12 +19601,12 @@ async function hatchSplitDialog(cid, mode){
   const v = await pr; if (!v) return null;
   const made = [], res = [];
   mutate(() => {
-    P.proj.items = P.proj.items.filter(i => !(i.hatchAuto && onPage(i)));
+    const kept = agentClear(i => i.hatchAuto && onPage(i));
     v.forEach(({x, to, nm}) => {
       let c = to ? cond(to) : P.proj.conds.find(q => q.type === "area" && q.name.trim().toLowerCase() === nm.toLowerCase());
       if (!c) { c = qkMake({name: nm, type: "area", unit: "Sft", dedMin: 1.0}, {}, made.map(q => q.color.toLowerCase())); P.proj.conds.push(c); made.push(c); }
-      let n = 0; x.L.forEach(it => { if (it.cond === c.id) return; const y = JSON.parse(JSON.stringify(it)); ["qa", "ver", "finAuto"].forEach(f => delete y[f]);
-        P.proj.items.push(Object.assign(y, {id: uid("I"), cond: c.id, ai: true, hatchAuto: true})); n++; });
+      let n = 0; x.L.forEach(it => { if (it.cond === c.id) return; const y = JSON.parse(JSON.stringify(it)); ["qa", "qaBy", "qaAt", "qaNote", "ver", "finAuto", "locked", "s0", "p0"].forEach(f => delete y[f]);
+        Object.assign(y, {id: uid("I"), cond: c.id, ai: true, hatchAuto: true}); if (onTop(y, kept.filter(i => famIds(c).has(i.cond)), itemScale(y))) return; P.proj.items.push(y); n++; });
       res.push({pattern: x.sg.name, cond: c.name, areas: n}); });
   }, "Areas by hatch pattern");
   toast("Copied by pattern: " + res.map(r => r.areas + " into " + r.cond).join(" · ") + " — the areas themselves are as they were", 6000);
@@ -20419,8 +20580,8 @@ async function cadRelayout(fid){
     const X = p => [M1.ox + (M0.x0 + (p[0] - M0.ox) / k0 - M1.x0) * k1, M1.oy + (M1.y1 - (M0.y1 - (p[1] - M0.oy) / k0)) * k1];
     const XP = Q => Q.map(p => Array.isArray(p) && p.length >= 2 ? X(p) : p), XR = q => { const a = X([q[0], q[1]]), b = X([q[2], q[3]]); return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; };
     let nI = 0, nM = 0;
-    P.proj.items.forEach(it => { if (it.file !== fid) return; nI++; it.pts = XP(it.pts);
-      if (it.det && Array.isArray(it.det.pts0)) it.det.pts0 = XP(it.det.pts0); if (Array.isArray(it.lo) && it.lo.length === 2) it.lo = it.lo.map(v => v * s); });
+    P.proj.items.forEach(it => { if (it.file !== fid) return; nI++; const own = it.s0 && it.s0 === itSig(it); it.pts = XP(it.pts);
+      if (it.det && Array.isArray(it.det.pts0)) it.det.pts0 = XP(it.det.pts0); if (Array.isArray(it.p0)) it.p0 = XP(it.p0); if (own) it.s0 = itSig(it); if (Array.isArray(it.lo) && it.lo.length === 2) it.lo = it.lo.map(v => v * s); });
     (P.proj.marks || []).forEach(mk => { if (mk.file !== fid || !Array.isArray(mk.pts)) return; nM++; mk.pts = XP(mk.pts); });
     (P.proj.levels || []).forEach(l => { if (l.file === fid && Array.isArray(l.p)) l.p = X(l.p); });
     Object.keys(P.proj.floors || {}).forEach(k => { if (fileOfKey(k) === fid) (P.proj.floors[k] || []).forEach(f => { if (Array.isArray(f.r) && f.r.length === 4) f.r = XR(f.r); }); });
@@ -20593,9 +20754,9 @@ function cadAddGeom(sc, pg, ei, how, cnd, counts){   // one object -> measuremen
   const lname = (sc.layers[r.L] || {}).name || "0", fid = S.fileId; let n = 0;
   if (how === "count" || how === "countAny") { const at = r.at || (how === "countAny" ? cadMid(pg, ei) : null); if (!at) return 0;
     const c = cnd && cnd.type === "count" ? cnd : condByName(r.n || lname, "count");
-    let it = counts && counts.get(c.id) || P.proj.items.find(i => i.cond === c.id && i.file === fid && i.page === 1 && i.kind === "shape");
-    if (!it) { it = {id: uid("I"), cond: c.id, file: fid, page: 1, kind: "shape", pts: [], nos: 1, label: "", ai: true}; P.proj.items.push(it); }
-    if (counts) counts.set(c.id, it); if (!it.pts.some(q => dist(q, at) < 0.5)) { it.pts.push(at.slice()); n++; } return n; }
+    if (cntHas(c, fid, 1, at, 0.5)) return n;
+    const it = counts && counts.get(c.id) || cntHost(c, fid, 1, {ai: true}); if (counts) counts.set(c.id, it);
+    it.pts.push(at.slice()); return n + 1; }
   if (how === "area") { if (g.kind !== "area") return 0; const c = cnd && cnd.type === "area" ? cnd : condByName(lname, "area");
     const L = g.loops.map(cadPts).filter(l => l.length >= 3 && polyArea(l) > 1e-6);
     L.forEach((l, i) => { const hole = L.some((o, j) => j !== i && polyArea(o) > polyArea(l) && pointInPoly(l[0], o));

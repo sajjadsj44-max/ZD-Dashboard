@@ -2,6 +2,9 @@
 /* Browser tests for wrong results found on 30-Dec-2026, each with its hand figure (every one failed before its fix):
      calc    a typical floor × N in the house BOQ; cut-outs that overlap or stick out of their area; an opening taller than its wall or
              with no height; the Excel Summary's Bill qty
+     agents  counting again on a page split by floors; "count all D1 and D2 doors"; walls typed twice; "every room except bath"; undoing a whole agent run
+     again   walls, beams, slabs, block masonry and finishes run again: what a person checked, locked or corrected stays, with nothing drawn on top
+     person  what a language model may not do by itself: check, delete checked work, change a condition in use, undo a person's change
      old     two made-up projects saved by the version of that day (tools/takeoff_old_projects.json): the same totals when opened now
    python -m http.server 8765 --bind 127.0.0.1        (from the repo root)
    TK_LIBS=<dir with pdfjs-dist/, exceljs/, pdf-lib/> node tools/test_takeoff_rightnumbers.js [part …]      (TK_URL for another port) */
@@ -170,6 +173,126 @@ PARTS.calc = async browser => {
     const f = await A.dl(() => T(async () => { (await zdTakeoff.boqMod()).exportExcel(zdTakeoff.boqApi()); })), w2 = new ExcelJS.Workbook(); await w2.xlsx.readFile(f); const v2 = recalc(w2), ws = w2.getWorksheet("Measurement"), tot = {};
     ws.eachRow((r, i) => { const m = /^TOTAL ITEM (\w+)/.exec(String(r.getCell(4).value || "")); if (m) tot[m[1]] = v2("Measurement", "K" + i); });
     ok(near(tot.area, 768) && near(tot.typed, 864) && near(tot.steel, B.saved1.steel.tot), "its Excel worked out again (typical floor: " + typ + "): " + JSON.stringify(tot)); }
+  await A.close();
+};
+
+/* the agents on the apartment plan (tools/takeoff_apartment_fixture.js): D1 5, D2 2; 9" walls 140.75 ft; six rooms and two baths */
+const APT = () => ({name: "apartment.pdf", mimeType: "application/pdf", buffer: require("./takeoff_apartment_fixture.js").pdf()});
+const AH = () => { const Z = zdTakeoff, P = Z.P.proj;   // more helpers for the plan's page
+  Object.assign(window.H, {wipe: () => { P.items = []; P.conds = []; P.floors = {}; P.flShare = []; P.aiRuns = []; Z.S.cond = null; Z.S.undo.length = 0; Z.refresh(); },
+    nos: rx => P.items.reduce((a, i) => { const c = P.conds.find(x => x.id === i.cond); return a + (c && c.type === "count" && rx.test(c.name) ? i.pts.length : 0); }, 0),
+    len: f => { const k = P.scales[Z.S.key].ptPerFt; return P.items.filter(i => i.kind === "shape" && f(i, P.conds.find(c => c.id === i.cond))).reduce((a, i) => a + i.pts.reduce((s, p, n) => n ? s + Math.hypot(p[0] - i.pts[n - 1][0], p[1] - i.pts[n - 1][1]) : 0, 0) / k, 0); },
+    log: () => document.getElementById("aiLog").innerText,
+    key: k => { document.activeElement && document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent("keydown", {key: k, ctrlKey: true, bubbles: true, cancelable: true})); },   // Ctrl+Z / Ctrl+Y
+    cmd: async t => {   // a command typed in the panel; its question "where?" answered with the whole page
+      const n = setInterval(() => { const b = document.getElementById("dlgBack"); if (b.classList.contains("on") && /^Where/.test(document.getElementById("dlgT").innerText)) { const a = document.querySelector('input[name="arW"][value="all"]'); if (a) { a.checked = true; document.getElementById("dlgOk").click(); } } }, 30);
+      try { return await Promise.race([Z.agentCmd(t), new Promise((_, no) => setTimeout(() => no(new Error("“" + t + "” is waiting on: " + document.getElementById("dlgT").innerText)), 25000))]); } finally { clearInterval(n); } }}); };
+PARTS.agents = async browser => {
+  const A = await open(browser, "Agents", APT()), {T, wait} = A; await T(AH);
+  console.log("counting again on a page split into two floors");
+  const D1 = await T(async () => { H.wipe(); await zdTakeoff.agentCount("D1", "page"); const P = zdTakeoff.P.proj; return {n: H.nos(/^D1/), pts: P.items[0].pts}; });
+  ok(D1.n === 5, "D1 on the whole page: 5 (" + D1.n + ")");
+  const fl = await T(async pts => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj, xs = pts.map(p => p[0]).sort((a, b) => a - b), x = (xs[1] + xs[2]) / 2, out = [];
+    P.floors[Z.S.key] = [{id: "FLa", name: "Ground floor", r: [0, 0, x, 1728]}, {id: "FLb", name: "First floor", r: [x, 0, 2592, 1728]}];
+    for (let n = 0; n < 3; n++) { const r = await Z.agentCount("D1", "page"); out.push([H.nos(/^D1/), r.counts.D1]); }
+    const conds = P.conds.filter(c => /^D1 — /.test(c.name)).map(c => c.name + " " + P.items.filter(i => i.cond === c.id).reduce((a, i) => a + i.pts.length, 0)).sort();
+    const it = P.items.find(i => /^D1 — First/.test((P.conds.find(c => c.id === i.cond) || {}).name)); it.qa = "checked"; const n1 = it.pts.length; it.pts.pop(); await Z.agentCount("D1", "page"); return {out, conds, chk: [n1, it.pts.length, it.qa, H.nos(/^D1/)]}; }, D1.pts);
+  ok(fl.out.every(x => x[0] === 5 && x[1] === 5), "counted three times on two floors: 5 every time, not 5, 10, 15 (" + fl.out.map(x => x[0]).join(", ") + ") — " + fl.conds.join(", "));
+  ok(fl.chk[1] === fl.chk[0] - 1 && fl.chk[2] === "checked" && fl.chk[3] === 5, "a mark missing from a count you checked goes into one of its own, and the checked count stays as you left it (" + fl.chk.join(", ") + ")");
+  console.log("the marks asked for");
+  const two = await T(async () => { const Z = zdTakeoff, say = async t => { H.wipe(); await H.cmd(t); return [H.nos(/^D1$/), H.nos(/^D2$/), H.nos(/^D3$/), H.nos(/^W/)]; };
+    return {a: await say("Count all D1 and D2 doors on this floor"), b: await say("count doors D1 and D3"), c: await say("count D1 and windows"), d: await say("count doors and windows"), e: await say("count D1 and D9 doors"), log: H.log()}; });
+  ok(two.a.join() === "5,2,0,0", "“Count all D1 and D2 doors on this floor”: D1 5, D2 2, nothing else (" + two.a + ")");
+  ok(two.b.join() === "5,0,1,0", "“count doors D1 and D3”: only those two (" + two.b + ")");
+  ok(two.c.join() === "5,0,0,5", "“count D1 and windows”: D1 and the five W tags (" + two.c + ")");
+  ok(two.d.join() === "5,2,1,5", "“count doors and windows”: every one, as before (" + two.d + ")");
+  ok(two.e.join() === "5,0,0,0" && /D9[^\n]*0/.test(two.log) && /not written on this page/.test(two.log), "“count D1 and D9 doors”: D1 5, and it says D9 is not written on this page");
+  console.log("walls typed twice");
+  const w = await T(async () => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj, out = []; for (let n = 0; n < 2; n++) { await H.cmd('walls 9" whole page'); out.push([P.conds.filter(c => c.type === "linear").length, +H.len((i, c) => c.type === "linear").toFixed(3)]); } return out; });
+  ok(w.every(x => x[0] === 1 && near(x[1], 140.75, 0.05)), "walls 9\" whole page, twice: one condition of 140.75 ft (" + w.map(x => x.join(" × ")).join(" → ") + ")");
+  console.log("every room except bath");
+  const ex = await T(async () => { const Z = zdTakeoff, P = Z.P.proj, names = () => P.items.filter(i => i.kind === "shape").map(i => i.label).sort().join(", "), run = async t => { H.wipe(); await H.cmd(t); return names(); }, o = {};
+    o.a = await run("measure every room except bath"); o.log = H.log(); o.b = await run("measure all rooms except bath"); o.c = await run("measure all rooms except bath, kitchen and store"); o.d = await run("measure every bedroom except bed room 2"); o.e = await run("measure all rooms except the blue ones"); o.log2 = H.log(); return o; });
+  const six = "BED ROOM 1, BED ROOM 2, CORRIDOR, KITCHEN, LIVING, STORE";
+  ok(ex.a === six && /Left out as you asked/.test(ex.log), "“measure every room except bath”: the six other rooms, and it says which it left out (" + ex.a + ")");
+  ok(ex.b === six, "“measure all rooms except bath”: the same six (" + ex.b + ")");
+  ok(ex.c === "BED ROOM 1, BED ROOM 2, CORRIDOR, LIVING", "“… except bath, kitchen and store”: four (" + ex.c + ")");
+  ok(ex.d === "BED ROOM 1", "“every bedroom except bed room 2”: bed room 1 (" + ex.d + ")");
+  ok(ex.e === "" && /do not know which rooms to leave out/.test(ex.log2), "“except the blue ones”: it asks, and measures nothing (" + ex.e + ")");
+  console.log("undo the last AI measurement: the whole run");
+  const un = await T(async () => { const Z = zdTakeoff, P = Z.P.proj, n = () => P.items.length, o = {};
+    H.wipe(); await Z.agentMeasure(""); o.rooms = [n(), P.aiRuns.length]; await H.cmd("undo the last AI measurement"); o.rooms.push(n()); H.key("z"); o.rooms.push(Z.P.proj.items.length);
+    H.wipe(); await H.cmd("measure all rooms, then count doors"); o.steps = [n()]; H.key("z"); o.steps.push(Z.P.proj.items.length); H.key("y"); Z.undoAgentRun(); o.steps.push(Z.P.proj.items.length); return o; });
+  ok(un.rooms.join() === "8,1,0,8", "8 rooms are one run: undone 0 are left, Ctrl+Z brings the 8 back (" + un.rooms + ")");
+  ok(un.steps[0] === 11 && un.steps[1] === 0 && un.steps[2] === 0, "“measure all rooms, then count doors”: one request, one Ctrl+Z, one run (" + un.steps + ")");
+  const fu = await T(async () => { const Z = zdTakeoff, o = [], n = () => Z.P.proj.items.length; H.wipe(); await Z.fullTakeoff({scope: "page", rooms: true, walls: true, doors: true}); o.push(n()); Z.undoAgentRun(); o.push(n());
+    H.wipe(); Z.wallsAgent({t: 0.375, page: true}); const a = n(); await H.cmd('walls 4.5" whole page'); const b = n(); Z.undoAgentRun(); o.push(a, b, n(), +H.len(() => true).toFixed(2)); Z.undoAgentRun(); o.push(n()); return o; });
+  ok(fu[0] > 15 && fu[1] === 0, "a full takeoff is one run too (" + fu.slice(0, 2).join(" → ") + ")");
+  ok(fu[2] === fu[3] && fu[4] === fu[2] && near(fu[5], 136.25, 0.05) && fu[6] === 0, "undoing a run that replaced an earlier one puts the earlier one back, and then that one goes (" + fu.slice(2).join(", ") + ")");
+  await A.close();
+};
+/* DXF drawings written here, in inches */
+const DL = (lay, x0, y0, x1, y1) => ["0", "LINE", "8", lay, "10", String(x0), "20", String(y0), "30", "0", "11", String(x1), "21", String(y1), "31", "0"];
+const DT = (lay, x, y, h, s, rot) => ["0", "TEXT", "8", lay, "10", String(x), "20", String(y), "30", "0", "40", String(h), "1", s, "50", String(rot || 0)];
+const DB = (lay, x0, y0, x1, y1) => [...DL(lay, x0, y0, x1, y0), ...DL(lay, x1, y0, x1, y1), ...DL(lay, x1, y1, x0, y1), ...DL(lay, x0, y1, x0, y0)];
+const DXF = (name, ents) => ({name, mimeType: "application/dxf", buffer: Buffer.from(["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9", "$INSUNITS", "70", "1", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES", ...ents, "0", "ENDSEC", "0", "EOF"].join("\n"), "utf8")});
+/* a 40 × 30 ft slab on 12" perimeter beams with a cross beam and a void in one bay: gross 1,200, void 18.5 × 13.5 ft = 249.75, net 950.25 Sft */
+const SLAB = extra => [...DB("S-Beam", 0, 0, 480, 360), ...DB("S-Beam", 12, 12, 468, 348), ...DL("S-Beam", 234, 12, 234, 348), ...DL("S-Beam", 246, 12, 246, 348), ...DL("S-Beam", 246, 174, 468, 174), ...DL("S-Beam", 246, 186, 468, 186),
+  ...DT("Text", 330, 260, 9, "VOID"), ...DT("Text", 120, -40, 12, "BEAMS FRAMING LAYOUT PLAN (FIRST FLOOR SLAB)"), ...(extra || DT("Text", 120, -70, 9, 'SLAB THICKNESS = 6"'))];
+PARTS.again = async browser => {
+  const A = await open(browser, "Again", APT()), {T} = A; await T(AH);
+  /* what a person does to three of an agent's measurements, and how they are after the agent runs again */
+  await T(() => { const Z = zdTakeoff, P = Z.P.proj;
+    H.mine = (its, k) => { const [a, b, c] = its; a.qa = "checked"; a.qaBy = "Tester"; b.locked = true; const n = c.pts.length - 1, p = c.pts[n], q = c.pts[n - 1], L = Math.hypot(p[0] - q[0], p[1] - q[1]); c.pts[n] = [q[0] + (p[0] - q[0]) * (L - 2 * k) / L, q[1] + (p[1] - q[1]) * (L - 2 * k) / L]; H.was = [a, b, c].map(i => [i.id, JSON.stringify(i.pts), i.qa || ""]); };   // checked, locked, 2 ft shorter
+    H.kept = () => H.was.every(([id, pts, qa]) => { const i = P.items.find(x => x.id === id); return i && JSON.stringify(i.pts) === pts && (i.qa || "") === qa; });
+    H.k = P.scales[Z.S.key].ptPerFt; });
+  console.log("walls");
+  const w = await T(async () => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj, L = () => +H.len(() => true).toFixed(3), S = () => P.items.filter(i => i.kind === "shape"); Z.wallsAgent({t: 0.375, page: true}); const n = S().length, l0 = L(); H.mine(S().filter(i => i.pts.length === 2), H.k); const r = Z.wallsAgent({t: 0.375, page: true}); await H.cmd('walls 4.5" whole page');
+    return {n, l0, n2: S().length, l2: L(), kept: H.kept(), r, log: H.log(), dup: (await Z.qsChecks(Z.S.key)).filter(x => x.type === "duplicate").length}; });
+  ok(w.kept && w.n2 === w.n, "a checked, a locked and a shortened run keep their id, points and status; " + w.n + " runs before and after (" + w.n2 + ")");
+  ok(near(w.l2, w.l0 - 2, 0.02) && near(w.r.total_length_ft, w.l2, 0.01) && w.r.kept === 3, "no new run on top: " + w.l0 + " ft less the 2 ft taken off by hand = " + w.l2 + " ft, and the agent says so");
+  ok(/kept as they are/.test(w.log), "it tells you 3 were kept");
+  const wo = await T(() => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj; Z.wallsAgent({t: 0.75, h: 10, page: true}); const O = () => P.items.filter(i => i.kind === "open"), n = O().length, o = O().find(i => !(+i.oh > 0)) || O()[0]; o.oh = 6.5; const v0 = Z.condTotals(P.conds[0]).net; Z.wallsAgent({t: 0.75, h: 10, page: true}); return {n, n2: O().length, oh: (P.items.find(i => i.id === o.id) || {}).oh, v0, v: Z.condTotals(P.conds[0]).net, conds: P.conds.length}; });
+  ok(wo.n > 0 && wo.n2 === wo.n && wo.oh === 6.5 && near(wo.v, wo.v0) && wo.conds === 1, "an opening you gave its height keeps it, and is deducted once (" + JSON.stringify(wo) + ")");
+  console.log("block masonry");
+  const bl = await T(async () => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj, o = {floor: 10, slab: 6, tags: {D1: {w: 3, h: 7, at: [Z.S.texts[Z.S.key].find(t => /^D1$/.test(String(t.s).trim()))].map(t => [t.x + (t.w || 0) / 2, t.y])}}, page: true}; Z.blockMasonryAgent(o);
+    const S = () => P.items.filter(i => i.kind === "shape"), O = () => P.items.filter(i => i.kind === "open"), L = () => +H.len(() => true).toFixed(3), n = P.items.length, l0 = L(); H.mine(S().filter(i => i.pts.length === 2), H.k); const d = O()[0]; if (d) d.ow = 4; const ded = P.conds.reduce((a, c) => a + Z.condTotals(c).ded, 0); const r = Z.blockMasonryAgent(o);
+    return {n, n2: P.items.length, l0, l2: L(), kept: H.kept(), k: r.kept, door: O().length === 1 && O()[0].id === d.id && O()[0].ow === 4, ded: +(P.conds.reduce((a, c) => a + Z.condTotals(c).ded, 0) - ded).toFixed(4)}; });
+  ok(bl.kept && bl.n2 === bl.n && near(bl.l2, bl.l0 - 2, 0.02) && bl.door && bl.ded === 0 && bl.k === 4, "a checked, a locked and a shortened wall and a door you resized stay, nothing on top (" + JSON.stringify(bl) + ")");
+  console.log("finishes");
+  const f = await T(async () => { H.wipe(); const Z = zdTakeoff, P = Z.P.proj; await Z.agentMeasure("BED ROOM"); const o = {H: 10, DH: 7}; Z.finishesRun(o); const F = () => P.items.filter(i => i.finAuto), n = F().length, tot = () => +P.conds.filter(c => c.type === "linear").reduce((a, c) => a + Z.condTotals(c).net, 0).toFixed(3), q0 = tot(), s = F().find(i => i.kind === "shape"), d = F().find(i => i.kind === "open"); s.qa = "checked"; d.ow = +d.ow + 1; const q1 = tot(), r = Z.finishesRun(o);
+    return {n, n2: F().length, q0, q1, q2: tot(), s: !!P.items.find(i => i.id === s.id && i.qa === "checked"), d: !!P.items.find(i => i.id === d.id), kept: r.kept}; });
+  ok(f.n === f.n2 && f.s && f.d && f.q1 !== f.q0 && near(f.q2, f.q1) && f.kept === 2, "a checked wall finish and a door you widened stay; same rows, same total (" + JSON.stringify(f) + ")");
+  await A.close();
+  const B = await open(browser, "Again 2", DXF("slab.dxf", SLAB())); await B.T(AH);
+  console.log("slabs");
+  const s = await B.T(() => { const Z = zdTakeoff, P = Z.P.proj; H.wipe(); const a = Z.slabsAgent({page: true}); if (a.error) return a; const I = P.items, o = I.find(i => i.kind === "shape"), v = I.find(i => i.kind === "ded"); v.qa = "checked"; o.pts[0] = [o.pts[0][0] + 0.5, o.pts[0][1] + 0.5]; const n0 = Z.condTotals(P.conds[0]).net, b = Z.slabsAgent({page: true}); return {a: a.net_sft, n0, b: b.net_sft, net: Z.condTotals(P.conds[0]).net, n: P.items.length, kept: b.kept, conds: P.conds.length, ids: P.items.includes(o) || P.items.some(i => i.id === o.id), v: P.items.some(i => i.id === v.id && i.qa === "checked")}; });
+  ok(!s.error && near(s.a, 950.25, 0.3), "a 40 × 30 ft slab less its 18.5 × 13.5 void: 950.25 Sft (" + (s.error || s.a) + ")");
+  ok(s.n === 2 && s.conds === 1 && s.kept === 2 && s.ids && s.v && near(s.net, s.n0, 1e-6) && near(s.b, s.net, 0.05), "run again: the corrected outline and the checked void stay, nothing on top (" + JSON.stringify(s) + ")");
+  console.log("beams");
+  const b = await B.T(async () => { const Z = zdTakeoff, P = Z.P.proj; H.wipe(); const L = () => +H.len(() => true).toFixed(3); const a = await Z.beamsAgent({page: true}); if (a.error) return a; const n = P.items.length, l0 = L(), k = P.scales[Z.S.key].ptPerFt, it = P.items[1], p = it.pts[1], q = it.pts[0], D = Math.hypot(p[0] - q[0], p[1] - q[1]); P.items[0].qa = "checked"; it.pts[1] = [q[0] + (p[0] - q[0]) * (D - k) / D, q[1] + (p[1] - q[1]) * (D - k) / D]; const ids = [P.items[0].id, it.id], r = await Z.beamsAgent({page: true}); return {n, l0, n2: P.items.length, l2: L(), kept: r.kept, tot: r.total_length_ft, ids: ids.every(x => P.items.some(i => i.id === x))}; });
+  ok(!b.error && b.n > 2 && b.n2 === b.n && b.ids && b.kept === 2 && near(b.l2, b.l0 - 1, 0.02) && near(b.tot, b.l2, 0.01), "a checked span and one shortened by 1 ft stay, nothing on top (" + JSON.stringify(b) + ")");
+  await B.close();
+};
+PARTS.person = async browser => {
+  const A = await open(browser, "Person", APT()), {T, wait, page} = A; await T(AH);
+  const dlg = () => T(() => document.getElementById("dlgBack").classList.contains("on") ? document.querySelector("#dlgBack .dlg").innerText : ""), start = (name, input) => T(([n, i]) => { window.__r = null; zdTakeoff.aiRunTool({name: n, input: i}).then(r => { window.__r = r; }, e => { window.__r = {err: String(e)}; }); }, [name, input]), res = async () => { await page.waitForFunction(() => window.__r, null, {timeout: 20000}); return T(() => window.__r); };
+  await T(() => { H.wipe(); const Z = zdTakeoff, f = Z.S.fileId, k = Z.P.proj.scales[Z.S.key].ptPerFt; const c = H.C({name: "Wall 9", type: "linear", unit: "cft", h: 10, t: 0.75}), a = H.C({name: "Floor"});
+    H.I(c, "shape", [[100, 100], [100 + 100 * k, 100]], {id: "w1", qa: "checked", ai: true}); H.I(a, "shape", [[100, 200], [100 + 10 * k, 200], [100 + 10 * k, 200 + 10 * k], [100, 200 + 10 * k]], {id: "r1", ai: true, label: "ROOM A"}); H.I(a, "shape", [[600, 200], [600 + 10 * k, 200], [600 + 10 * k, 200 + 10 * k], [600, 200 + 10 * k]], {id: "r2", ai: true, label: "ROOM B", qa: "checked"}); Z.refresh(); });
+  const net = () => T(() => { const c = zdTakeoff.P.proj.conds.find(x => x.name === "Wall 9"); return [+c.h, +zdTakeoff.condTotals(c).net.toFixed(3)]; });
+  console.log("a condition in use: old and new are shown, and it waits");
+  await start("set_condition", {name: "Wall 9", type: "linear", unit: "cft", height_ft: 11, thickness_ft: 0.75}); await wait(400);
+  const d1 = await dlg(), n1 = await net(); ok(/750/.test(d1) && /825/.test(d1) && /1 checked/.test(d1) && n1[1] === 750, "H 10 → 11: the box shows 750 and 825 cft and 1 checked; still 750.000 while it waits (" + n1 + ")");
+  await page.click("#dlgCancel"); const r1 = await res(), n2 = await net(); ok(r1.err && /kept/.test(r1.err) && n2.join() === "10,750", "no: kept at 10 ft and 750 cft, and the model is told (" + n2 + ")");
+  await start("set_condition", {name: "Wall 9", type: "linear", unit: "cft", height_ft: 11, thickness_ft: 0.75}); await wait(400); await page.click("#dlgOk"); const r2 = await res(), n3 = await net(); ok(r2.ok && n3.join() === "11,825", "yes: 11 ft and 825 cft (" + n3 + ")");
+  await start("set_condition", {name: "New wall", type: "linear", unit: "cft", height_ft: 9, thickness_ft: 0.5}); const r3 = await res(); ok(r3.ok && !(await dlg()), "a new condition needs no question");
+  console.log("checking, rejecting, deleting");
+  await start("qs_command", {action: "accept", ids: ["r1"]}); const r4 = await res(), q4 = await T(() => zdTakeoff.P.proj.items.find(i => i.id === "r1").qa || ""); ok(q4 === "" && /click/.test(JSON.stringify(r4)), "a model asked to accept its own room: not checked — a button waits for you");
+  await T(() => document.querySelector('#aiLog [data-person]').click()); await wait(400); ok(await T(() => zdTakeoff.P.proj.items.find(i => i.id === "r1").qa) === "checked", "your click on it checks it");
+  await start("delete_area", {id: "r2"}); await wait(300); const d5 = await dlg(); await page.click("#dlgCancel"); const r5 = await res(); ok(/checked/.test(d5) && r5.err && await T(() => zdTakeoff.P.proj.items.some(i => i.id === "r2")), "deleting a checked room asks first, and it stays on no");
+  await start("qs_command", {action: "reject", ids: ["r2"]}); const r6 = await res(); ok(await T(() => zdTakeoff.P.proj.items.some(i => i.id === "r2")) && /click/.test(JSON.stringify(r6)), "rejecting a checked room: only your click does it");
+  await T(() => { const Z = zdTakeoff; Z.mutate(() => { Z.P.proj.items.find(i => i.id === "w1").nos = 2; }, "Nos"); });
+  await start("undo_last", {}); await wait(300); const d7 = await dlg(); await page.click("#dlgCancel"); const r7 = await res(); ok(/yours/.test(d7) && r7.err && await T(() => zdTakeoff.P.proj.items.find(i => i.id === "w1").nos) === 2, "undoing your own last change asks first");
   await A.close();
 };
 
