@@ -261,3 +261,49 @@ export function countObjects(pts, tol, reviewed){
   const dup = duplicatePoints(pts, tol), n = pts.length - dup.length;
   return {value: n, unit: "No", duplicates: dup, reviewed: reviewed ? Math.min(+reviewed, n) : 0, verifiedZero: false, status: n ? "counted" : "none found (not a verified zero)"};
 }
+
+/* ---- beam labels ----
+   beamLabel("B1 (9"x18")") -> {mark: "B1", names: ["B1"], size: [9, 18]} | {mark: "", size} for a size by itself | null.
+   size is in inches, as written (which figure is the width is for the drawing to say); mm: true when it was in millimetres.
+   Read: B1 12x24 · B1-12x18 · B1 [12x24] · B1 (1'-0"x2'-0") · B1 (300x600) · RB-1 · 2B1 · 1B-02 · B1/B2 · B3 9"x18") with a bracket
+   missing · words that say nothing of the mark after it (TYP, INVERTED, RCC …). A column's, a door's, a wall's or a lift's mark (C1, D1,
+   W1, V1, LIFT-1) is no beam's: the letters end in B, BM or BEAM, or are G — others only with a size, and never those. */
+const NOT_BEAM = /^(c|sc|rc|cc|d|dd|sd|fd|w|cw|sw|rw|lw|sh|v|vt|f|cf|p|pc|s|st|l|lift|t|el|e|r|a|m|n|u|x|k|h|i|j|q|y|z|o)$/i, IS_BEAM = /(^|[a-z])(b|bm|beam)$|^g$/i;
+const LN = "\\d+\\s*'\\s*-?\\s*(?:\\d+(?:\\.\\d+)?)?(?:\\s*-?\\s*\\d+/\\d+)?\\s*\"?|\\d+(?:\\.\\d+)?(?:\\s*-?\\s*\\d+/\\d+)?\\s*(?:\"|mm|in(?:ch)?\\b|ft\\b|')?", SZ = "(" + LN + ")\\s*[x×*]\\s*(" + LN + ")";
+const LABEL_RX = new RegExp("^(?:rcc\\s+)?((?:\\d{0,2}\\s*[a-z]{1,4}\\s*[-.]?\\s*\\d{1,4}\\s*[a-z]?'?)(?:\\s*[/&,+]\\s*(?:\\d{0,2}[a-z]{1,4}\\s*[-.]?\\s*)?\\d{1,4}\\s*[a-z]?'?){0,5})(?:\\s*[-:=@(\\[]*\\s*" + SZ + "\\s*[)\\]]*)?(?:\\s*[(\\[]?\\s*(?:typ(?:ical)?|inv(?:erted)?|upstand|up|hidden|concealed|flush|rcc|beam|deep)\\b\\.?\\s*[)\\]]?)*$", "i");
+const SIZE_RX = new RegExp("^(?:size\\s*[:=]?\\s*)?[(\\[]*\\s*" + SZ + "\\s*[)\\]]*$", "i"), MARK1 = /^(\d{0,2})\s*([a-z]{1,4})\s*[-.]?\s*(\d{1,4}\s*[a-z]?'?)$/i;
+function inchesOf(s){   // -> {v, u: "" when no unit is written}
+  s = s.trim(); const fr = t => { const m = /^(\d+(?:\.\d+)?)?(?:\s*-?\s*(\d+)\/(\d+))?$/.exec(t.trim()); return m ? (+m[1] || 0) + (m[2] ? m[2] / m[3] : 0) : 0; };
+  let m = /^(\d+(?:\.\d+)?)\s*(?:'|ft)\s*-?\s*(.*?)"?$/i.exec(s); if (m) return {v: m[1] * 12 + fr(m[2] || ""), u: "ft"};
+  m = /^(.*?)\s*mm$/i.exec(s); if (m) return {v: fr(m[1]) / 25.4, u: "mm"}; m = /^(.*?)\s*("|in(?:ch)?)$/i.exec(s); if (m) return {v: fr(m[1]), u: "in"}; return {v: fr(s), u: ""};
+}
+function sizeOf(a, b){   // no unit on either: 100 and over is mm, 4 and under feet, else inches; a unit on one is the other's too
+  let p = inchesOf(a), q = inchesOf(b), mm = p.u === "mm" || q.u === "mm";
+  if (!p.u && !q.u) { if (Math.max(p.v, q.v) >= 100) { mm = true; p.v /= 25.4; q.v /= 25.4; } else if (Math.max(p.v, q.v) <= 4) { p.v *= 12; q.v *= 12; } }
+  else [[p, q], [q, p]].forEach(([x, y]) => { if (!x.u) x.v = y.u === "mm" ? x.v / 25.4 : y.u === "ft" && x.v <= 4 ? x.v * 12 : x.v; });
+  const s = [p.v, q.v]; return Math.min(...s) >= 2 && Math.min(...s) <= 60 && Math.max(...s) <= 120 ? {size: s, mm} : null;
+}
+export function beamLabel(s0){
+  const s = String(s0 || "").replace(/%%[uo]/gi, "").replace(/[’′`‘]/g, "'").replace(/[”“″]|''/g, "\"").replace(/\s+/g, " ").trim(); if (!s || s.length > 60) return null;
+  let m = SIZE_RX.exec(s); if (m) { const z = sizeOf(m[1], m[2]); return z && Math.min(...z.size) <= 36 && Math.max(...z.size) <= 84 ? Object.assign({mark: "", names: []}, z) : null; }   // (3'-6"x8'-0" by itself is a door)
+  m = LABEL_RX.exec(s); if (!m) return null; let pre = ""; const names = [];
+  for (const q0 of m[1].split(/[/&,+]/)) { const q = q0.trim(), a = MARK1.exec(q); if (a) { pre = a[2]; names.push((a[1] + a[2]).toUpperCase() + (/-/.test(q) ? "-" : "") + a[3].replace(/\s+/g, "").toUpperCase()); } else if (pre && /^\d/.test(q)) names.push(pre.toUpperCase() + q.replace(/\s+/g, "").toUpperCase()); else return null; }
+  const lt = names.map(n => /^\d*([A-Z]+)/.exec(n)[1]), z = m[2] ? sizeOf(m[2], m[3]) : null; if (m[2] && !z) return null;
+  if (!lt.every(l => IS_BEAM.test(l) || (z && !NOT_BEAM.test(l)))) return null;
+  return Object.assign({mark: names.join("/"), names}, z || {size: null});
+}
+/* a beam schedule on the sheet: three or more marks one under the other, each with its size on the same line to the right — written as
+   one ("12x24"), or as two figures under WIDTH and DEPTH. texts: [{s, x, y, w, h}], x at the text's left, y its line.
+   -> {sizes: Map mark -> [w, d] inches (a mark given two sizes: left out), used: Set of the texts read} */
+export function beamSchedule(texts){
+  const L = texts.map(t => ({t, b: beamLabel(t.s)})), marks = L.filter(q => q.b && q.b.mark && !q.b.size), sizes = new Map(), used = new Set(), bad = new Set(), h0 = t => t.h || 6;
+  const head = rx => texts.filter(t => rx.test(String(t.s || "").trim())), WD = head(/^(width|b|w|breadth)\b\.?(\s*\(?.{0,8}\)?)?$/i), DP = head(/^(depth|d|h|height)\b\.?(\s*\(?.{0,8}\)?)?$/i), cx = t => t.x + (t.w || 0) / 2;
+  const col = []; marks.slice().sort((a, b) => a.t.x - b.t.x).forEach(q => { const c = col.find(c => Math.abs(c.x - q.t.x) <= 1.2 * h0(q.t) || Math.abs(c.cx - cx(q.t)) <= 0.8 * h0(q.t)); if (c) c.q.push(q); else col.push({x: q.t.x, cx: cx(q.t), q: [q]}); });
+  col.forEach(c => { if (c.q.length < 3) return; const rows = c.q.map(q => { const h = h0(q.t), right = L.filter(z => z.t !== q.t && z.t.x > q.t.x && z.t.x - q.t.x < 60 * h && Math.abs(z.t.y - q.t.y) <= 0.7 * h).sort((a, b) => a.t.x - b.t.x), one = right.find(z => z.b && z.b.size && !z.b.mark), stop = right.findIndex(z => z.b && z.b.mark), cells = stop < 0 ? right : right.slice(0, stop);
+      if (one && cells.includes(one)) return {q, size: one.b.size, by: [one.t], dx: one.t.x - q.t.x};
+      const under = H => cells.find(z => /^\d+(\.\d+)?\s*("|mm|')?$/.test(String(z.t.s).trim()) && H.some(t => Math.abs(cx(t) - cx(z.t)) <= Math.max(2.5 * h, (t.w || 0) / 2))), w = under(WD), d = under(DP); if (w && d && w !== d) { const z = sizeOf(String(w.t.s), String(d.t.s)); if (z) return {q, size: z.size, by: [w.t, d.t], dx: w.t.x - q.t.x}; }
+      return null; }).filter(Boolean);
+    const dx = rows.map(r => r.dx).sort((a, b) => a - b)[rows.length >> 1], ok = rows.filter(r => Math.abs(r.dx - dx) <= 4 * h0(r.q.t)); if (ok.length < 3 || ok.length < 0.6 * c.q.length) return;   // (labels on a plan are not a table: their sizes stand anywhere)
+    ok.forEach(r => { used.add(r.q.t); r.by.forEach(t => used.add(t)); r.q.b.names.forEach(n => { const was = sizes.get(n); if (was && (was[0] !== r.size[0] || was[1] !== r.size[1])) bad.add(n); else sizes.set(n, r.size); }); }); });
+  bad.forEach(n => sizes.delete(n)); return {sizes, used, twice: [...bad]};
+}

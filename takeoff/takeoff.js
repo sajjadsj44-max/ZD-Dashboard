@@ -7256,6 +7256,7 @@ function itemDetailHtml(it, c, k){
     <div class="psec">Details</div>
     ${dl([["Condition", c.name], ["Type", it.kind === "open" ? "Opening" : it.kind === "ded" ? "Deduction" : c.type === "area" ? "Area" : c.type === "linear" ? "Length" : "Count"], ["Page", pg], loc ? ["Location", loc] : null, ...geom, mergedParts(it) ? ["Merged from", mergedParts(it) + " areas (Unmerge splits it back)"] : null,
       pz > 0 ? ["Slope", pitchText(pz) + " × " + slopeF(pz).toFixed(4) + (it.pitch != null ? " (this one)" : "")] : null, +it.rise && c.type === "linear" ? [+it.rise > 0 ? "Rise" : "Drop", uLenT(Math.abs(+it.rise))] : null,
+      it.cc > 0 ? ["Centre to centre", uLenT(+it.cc) + " (billed clear: face to face)"] : null, it.bw > 0 && it.beamAuto ? ["Beam", uLenT(+it.bw) + " wide" + (it.bd > 0 ? " × " + uLenT(+it.bd) + " deep — " + ({label: "its own label", schedule: "the beam schedule", mark: "another beam of its mark", span: "the span it continues", usual: "the floor's usual depth, to check", given: "as you gave it"}[it.bds] || "") : ", no depth on the drawing")] : null,
       c.h ? ["Height H", uLenT(+c.h)] : null, c.t ? ["Thickness T", uLenT(+c.t)] : null, ["BOQ code", c.boq || "not set", c.boq ? "" : "warn"], rateLine(c),
       ["Scale", sc ? (sc.verified ? "verified" : sc.how === "inherited" ? "inherited — not checked" : "not verified") : "not set", sc && sc.verified ? "ok" : "warn"],
       verOf(it) ? ["Verification", VER_NAMES[verOf(it)], verOk(it) ? "ok" : "warn"] : null,
@@ -18844,8 +18845,7 @@ document.addEventListener("change", e => { if (e.target.id === "wlT") $("wlT2").
 const BEAM_LAYER_RX = /(^|[^a-z])(beams?|bm|girders?|fram(ing)?)(?![a-z])|^s-?b(ea)?m(?![a-z])/i, BEAM_CL_RX = /\bc\.?l\b|cent(re|er)\s*-?\s*lines?|(^|[-_ ])cl([-_ ]|$)/i;
 const BEAM_NOT_RX = /te?xt|dim|hatch|patt|tag|label|mark|elev|sect|detail|sched|note|steel|reinf|\bbars?\b|anno|call/i;   // a beam layer's text, hatch, elevations or steel ("Beam Text", "BEAM ELEV."): not its edges
 const BEAM_SKIP_RX = /te?xt|dim|hatch|patt|tag|label|elev|sect|detail|sched|note|title|tital|border|sheet|north|seal|logo|grid|gride|axis|vport|viewport|defpoints|furn|fixt|door|window|glass|steel|reinf|anno|call|\blev(el)?s?\b|arrow|symbol|cloud|\brev/i;   // layers never holding beam edges, when the agent has to find the beam layer itself
-const BEAM_MARK_RX = /^\s*([A-Z]{1,4}\s*-?\s*\d{1,3}[A-Za-z]?)\s*(?:[(\s]+(\d{1,3}(?:\.\d+)?)\s*["”]?\s*[xX×]\s*(\d{1,3}(?:\.\d+)?)\s*["”]?\s*\)?)?\s*$/;
-const BEAM_SIZE_RX = /^\s*\(?\s*(\d{1,3}(?:\.\d+)?)\s*["”]?\s*[xX×]\s*(\d{1,3}(?:\.\d+)?)\s*["”]?\s*\)?\s*$/;
+const beamLbl = s => MEAS ? MEAS.beamLabel(s) : null;   // (a beam's label read: its mark and size in inches — measure.js)
 function beamLayers(g){   // -> {edge(i), sup(i), names: the beam layers} from the page's layers, or null (no beam layer)
   const L = g && g.layerIds && g.file && layerInfo(g.file); if (!L || !g.layerIds.length) return null;
   const nm = g.layerIds.map(id => (L[id] && L[id].name) || ""), edge = nm.map(n => BEAM_LAYER_RX.test(n) && !BEAM_CL_RX.test(n) && !BEAM_NOT_RX.test(n)), sup = nm.map((n, i) => !edge[i] && !BEAM_CL_RX.test(n) && ["column", "wall"].includes(layerRole(n)));
@@ -18855,13 +18855,13 @@ function beamLayers(g){   // -> {edge(i), sup(i), names: the beam layers} from t
 const beamTexts = (rect, k) => (S.texts[S.key] || []).filter(x => !rect || (x.x >= rect[0] - 4 * k && x.x <= rect[2] + 4 * k && x.y >= rect[1] - 4 * k && x.y <= rect[3] + 4 * k));
 const beamScore = (F, k) => (F.runs || []).reduce((a, r) => a + Math.min(Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]) / k, 30), 0);   // the spans found, each counted up to 30 ft
 function findBeams(rect, o){   // the page's lines and text handed to beamCore (which works on its own: tested on the JADE drawing outside the browser)
-  o = o || {}; const k = curScale(), g = S.geo[S.key]; if (!k || !g || !g.segs.length) return {error: "no lines"};
+  o = Object.assign({allTexts: S.texts[S.key] || []}, o); const k = curScale(), g = S.geo[S.key]; if (!k || !g || !g.segs.length) return {error: "no lines"};
   const off = layerOffIx(g), DT = detailTest(k), ids = (rect ? segsIn(g, rect[0], rect[1], rect[2], rect[3]) : g.segs.map((_, i) => i)).filter(i => (!off || !off.has(g.segs[i][7])) && (!DT || !DT(g.segs[i])));
   if (!o.from && (g.vec || o.anyLines) && !beamLayers(g)) {   // a scan's lines read by OCR (g.vec), or every line asked for: any straight line may be an edge, small closed boxes are columns (beamLinesAny)
     const Ly = beamLinesAny(g, k, ids), T = beamTexts(rect, k), segs = [], kind = []; ids.forEach(i => { const e = Ly.edge(i), s = !e && Ly.sup(i); if (!e && !s) return; const q = g.segs[i]; segs.push([q[0], q[1], q[2], q[3], q[4]]); kind.push(e ? 1 : 2); });
     return Object.assign(beamCore(segs, kind, T, k, o), {layers: Ly.names, how: g.vec ? "scan" : "lines", tried: 0}); }
   const T = beamTexts(rect, k), src = beamSource(g, ids, k, T, o);
-  return Object.assign(beamCore(src.segs, src.kind, T, k, Object.assign({}, o, {loose: src.loose})), {layers: src.names, how: src.how, tried: src.tried || 0});
+  return Object.assign(beamCore(src.segs, src.kind, T, k, Object.assign({}, o, {loose: src.loose, specks: src.specks})), {layers: src.names, how: src.how, tried: src.tried || 0});
 }
 /* where the beams' edges are read from -> {segs, kind (1 edge | 2 column / wall), names, how, loose}:
    - "named": the layers named like a beam layer (S-Beam, BEAM, BM, S-FRAM — not "Beam Text"), columns and walls from their layers;
@@ -18884,6 +18884,10 @@ function beamSource(g, ids, k, T, o){
   // the page's straight lines (on a layer of text, dimensions or the title block: never), the columns and walls among them by their outlines
   const cand = ids.filter(i => { const s = g.segs[i]; if (s[4] & 9) return false; const x = li(i); return x < 0 || (want != null && edgeLy[x]) || !textLy[x] || supLy[x]; });
   const loc = cand.map(i => { const s = g.segs[i]; return [s[0], s[1], s[2], s[3], s[4], s[5]]; }), SH = beamShapes(loc, k, T, o.tv);
+  // the concrete's specks, as they are in the columns found (three or more speckled): the same marks elsewhere fill an RCC wall drawn as one ring round a lift or a stair
+  const sb = SH.boxes.filter(b => b.speck), specks = {pts: [], per: 0}; if (sb.length >= 3) { const st = new Map(), sz = [], per = []; sb.forEach(b => { let n = 0; b.inside.forEach(j => { const s = loc[j], L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L > b.mn / 12) return; n++; sz.push(L); const y = g.segs[cand[j]][6] || 0; st.set(y, (st.get(y) || 0) + 1); }); per.push(n / b.area); });
+    sz.sort((a, b) => a - b); per.sort((a, b) => a - b); const mx = 1.2 * sz[Math.floor(0.95 * (sz.length - 1))]; specks.per = per[per.length >> 1];
+    loc.forEach((s, j) => { if (SH.skip.has(j) || SH.sup.has(j) || !(st.get(g.segs[cand[j]][6] || 0) >= 0.1 * sz.length) || Math.hypot(s[2] - s[0], s[3] - s[1]) > mx) return; specks.pts.push([(s[0] + s[2]) / 2, (s[1] + s[3]) / 2]); }); }
   const supJ = [], byLy = nm.length > 0 && cand.some(i => li(i) >= 0), groups = new Map();
   cand.forEach((i, j) => { const x = li(i); if (SH.sup.has(j) || (x >= 0 && supLy[x])) { supJ.push(j); return; } if (SH.skip.has(j) || (g.segs[i][4] & 4)) return;
     const kk = x >= 0 && hatchLy[x] ? null : from === "lines" ? "all" : want != null ? (x >= 0 && edgeLy[x] ? "L" + x : null) : byLy ? (x < 0 ? "L-1" : edgeLy[x] ? "L" + x : null) : o.skipStyle && o.skipStyle(g.segs[i][6] || 0) ? null : "S" + (g.segs[i][6] || 0);   // (o.skipStyle: a picture's dash-dot lines)
@@ -18893,19 +18897,19 @@ function beamSource(g, ids, k, T, o){
   let pick = [...groups.entries()].map(([kk, js]) => ({kk, js}));
   if (from !== "lines" && want == null && pick.length > 1) {   // each layer (or line style) alone: the beam spans it gives, a span counted up to 30 ft (a sheet border is four long "beams")
     pick = pick.filter(t => t.js.reduce((a, j) => { const s = loc[j], L = Math.hypot(s[2] - s[0], s[3] - s[1]); return a + (L >= 1.25 * k ? L : 0); }, 0) >= 20 * k);
-    pick.forEach(t => { const b = build(t.js), R = beamCore(b.segs, b.kind, [], k, Object.assign({}, o, {loose: true})); t.sc = R.runs.reduce((a, r) => a + Math.min(Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]) / k, 30), 0); });
+    pick.forEach(t => { const b = build(t.js), R = beamCore(b.segs, b.kind, [], k, Object.assign({}, o, {loose: true, specks})); t.sc = R.runs.reduce((a, r) => a + Math.min(Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]) / k, 30), 0); });
     pick.sort((a, b) => b.sc - a.sc); const best = pick[0] && pick[0].sc >= 8 ? pick[0].sc : 0;
     pick = best ? pick.filter(t => t.sc >= (byLy ? 0.6 : 0.3) * best) : []; }
   // the lines of the layers / styles not taken may still be a beam's other edge, beside one of the lines taken (a slab's outline drawn
   // over a beam's edge, a black line over a grey one): kind 3
   const took = new Set(pick.map(t => t.kk)), help = from !== "lines" && want == null && pick.length ? [].concat(...[...groups.entries()].filter(([kk]) => !took.has(kk)).map(([, js]) => js)) : [];
   const b = build([].concat(...pick.map(t => t.js)), help);
-  return Object.assign(b, {names: pick.map(t => nameOf(t.kk)), how: from === "lines" ? "lines" : want != null ? "chosen" : byLy ? "guess" : "styles", loose: true, tried: groups.size});
+  return Object.assign(b, {names: pick.map(t => nameOf(t.kk)), how: from === "lines" ? "lines" : want != null ? "chosen" : byLy ? "guess" : "styles", loose: true, tried: groups.size, specks});
 }
 /* beamShapes(segs [[x0, y0, x1, y1, flags, subpath]], k, texts) -> {sup, skip}: the indexes of the lines that outline a column or a wall
    (what a beam stops at, on a page with no column or wall layer) and of the lines inside one (its hatch: never a beam's edge).
    An outline: four lines meeting at right angles, or one closed path of straight lines. A column: 8" to 8 ft a side, at most 6 times as
-   long as wide, filled, hatched or empty (a box with only text in it is a tag); a wall: 4" to 3 ft thick, up to 60 ft long, filled or
+   long as wide, filled, hatched (lines or concrete specks) or empty (a box with only text in it is a tag); a wall: 4" to 3 ft thick, up to 60 ft long, filled or
    hatched. The squarest first: a beam drawn flush between two columns closes a box with their sides, and is not a column. */
 function beamShapes(segs, k, texts, tv0){   // tv0: how far apart two line ends may be and still meet (a line read off a picture: a pixel and a half)
   const inch = k / 12, tv = Math.max(0.3 * inch, 0.01, tv0 || 0), sup = new Set(), skip = new Set(), boxes = [], shapes = [], seen = new Set(), len = s => Math.hypot(s[2] - s[0], s[3] - s[1]);
@@ -18932,15 +18936,18 @@ function beamShapes(segs, k, texts, tv0){   // tv0: how far apart two line ends 
   const tmid = (texts || []).map(x => { const a = +x.r || 0, hh = x.h || 6, ww = x.w || 0.55 * hh * String(x.s || "").length; return [x.x + Math.cos(a) * ww / 2 + Math.sin(a) * hh / 2, x.y + Math.sin(a) * ww / 2 - Math.cos(a) * hh / 2]; });
   shapes.forEach(sh => { const P = sh.P; let A2 = 0, per = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; A2 += p[0] * q[1] - q[0] * p[1]; per += Math.hypot(q[0] - p[0], q[1] - p[1]); });
     sh.t = per ? Math.abs(A2) / per : 0; sh.r = sh.mx / Math.max(sh.mn, 1e-9); });   // t = 2 × area ÷ perimeter: a thin shape's thickness
+  /* the concrete hatch: a dozen or more tiny marks (under a twelfth of the box's width) lying all over it — letters are larger strokes, along one line */
+  const speckled = (inside, x0, y0, x1, y1, mn) => { let n = 0; const at = new Set(), long = x1 - x0 > y1 - y0, m = Math.max(1, Math.min(8, Math.round(Math.max(x1 - x0, y1 - y0) / Math.max(1e-9, Math.min(x1 - x0, y1 - y0))))), nx = long ? 3 * m : 3, ny = long ? 3 : 3 * m;
+    inside.forEach(i => { const s = segs[i]; if (len(s) > mn / 12) return; n++; at.add(Math.floor((s[0] - x0) / (x1 - x0) * nx) + "," + Math.floor((s[1] - y0) / (y1 - y0) * ny)); }); return n >= 12 && at.size >= 0.6 * nx * ny; };
   shapes.filter(sh => sh.mn >= 4 * inch && sh.mx <= 60 * k && sh.t >= 2 * inch).sort((a, b) => a.r - b.r).forEach(sh => {
     if (sh.ids.some(i => sup.has(i))) return;   // (a side of a column already found: the box a flush beam closes between two columns)
     const P = sh.P, xs = P.map(p => p[0]), ys = P.map(p => p[1]), x0 = Math.min(...xs) - tv, x1 = Math.max(...xs) + tv, y0 = Math.min(...ys) - tv, y1 = Math.max(...ys) + tv, own = new Set(sh.ids), inside = new Set();
     cellsOf(x0, y0, x1, y1, c => (grid.get(c) || []).forEach(i => { if (own.has(i) || inside.has(i)) return; const s = segs[i];
       if (Math.min(s[0], s[2]) >= x0 && Math.max(s[0], s[2]) <= x1 && Math.min(s[1], s[3]) >= y0 && Math.max(s[1], s[3]) <= y1 && inP([(s[0] + s[2]) / 2, (s[1] + s[3]) / 2], P)) inside.add(i); }));
-    const filled = sh.ids.some(i => segs[i][4] & 4), hatched = [...inside].filter(i => len(segs[i]) >= 0.4 * sh.mn).length >= 3, txt = tmid.some(p => p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1 && inP(p, P));
+    const filled = sh.ids.some(i => segs[i][4] & 4), lines = [...inside].filter(i => len(segs[i]) >= 0.4 * sh.mn).length >= 3, speck = !lines && speckled(inside, x0, y0, x1, y1, sh.mn), hatched = lines || speck, txt = tmid.some(p => p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1 && inP(p, P));
     const col = sh.mn >= 8 * inch && sh.mx <= 8 * k && sh.r <= 6 && sh.t >= 4 * inch && (filled || hatched || (!inside.size && !txt));
     const wall = (filled || hatched) && sh.t >= 4 * inch && sh.t <= 3 * k;
-    if (col || wall) { sh.ids.forEach(i => sup.add(i)); inside.forEach(i => skip.add(i)); boxes.push({P, ids: sh.ids, inside: [...inside], mn: sh.mn, mx: sh.mx, how: filled ? "solid" : hatched ? "hatched" : "outline"}); } });
+    if (col || wall) { sh.ids.forEach(i => sup.add(i)); inside.forEach(i => skip.add(i)); boxes.push({P, ids: sh.ids, inside: [...inside], mn: sh.mn, mx: sh.mx, area: sh.t * P.reduce((a, p, i) => a + Math.hypot(P[(i + 1) % P.length][0] - p[0], P[(i + 1) % P.length][1] - p[1]), 0) / 2, speck, how: filled ? "solid" : hatched ? "hatched" : "outline"}); } });
   return {sup, skip, boxes};
 }
 /* beamPixLines(gray Uint8Array (W × H, 0 black … 255 white), W, H, ppt px per pt, kpx px per ft) -> {segs, boxes} in pixels: the straight
@@ -19056,19 +19063,42 @@ function smallBoxes(g, k, ids){   // the sides of closed axis-aligned boxes 4" t
    strokes) are not edges; a line midway between two others is a grid or centre line, not a third edge; a span under 1.5 ft, or lying
    inside a column or a wall, is none. */
 function beamCore(segs, kind, texts, k, o){
+  const polyLen2 = P => P.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - P[i][0], p[1] - P[i][1]), 0);
   o = o || {}; const inch = k / 12, wMin = (+o.wMin || 4) * inch, wMax = (+o.wMax || 48) * inch, tol = Math.max(0.25 * inch, 0.75 * (+o.res || 0)), D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);   // (o.res: a picture's pixel, pt — its lines' places are that rough)
   const lz = !!o.loose, otol = lz ? Math.max(0.05 * inch, 0.03, 0.5 * (+o.res || 0)) : 0.05 * inch;
   const C = Math.max(6 * k, 1), grid = new Map(), cellsOf = (x0, y0, x1, y1, fn) => { for (let x = Math.floor(Math.min(x0, x1) / C); x <= Math.floor(Math.max(x0, x1) / C); x++) for (let y = Math.floor(Math.min(y0, y1) / C); y <= Math.floor(Math.max(y0, y1) / C); y++) fn(x + "," + y); };
   segs.forEach((s, i) => cellsOf(s[0], s[1], s[2], s[3], c => { let L = grid.get(c); if (!L) grid.set(c, L = []); L.push(i); }));
   const near = (x0, y0, x1, y1) => { const out = new Set(); cellsOf(x0, y0, x1, y1, c => (grid.get(c) || []).forEach(i => out.add(i))); return [...out]; };
-  const supNear = (x0, y0, x1, y1) => near(x0, y0, x1, y1).filter(i => kind[i] === 2);
+  const supNear = (x0, y0, x1, y1) => near(x0, y0, x1, y1).filter(i => kind[i] === 2 || kind[i] === 5);   // (5: a side of a strip of concrete specks, an RCC wall)
+  const walls = [], inWall = p => walls.some(w => { const t = w.u[0] * p[0] + w.u[1] * p[1], q = w.n[0] * p[0] + w.n[1] * p[1]; return t > w.t0 && t < w.t1 && q > w.o0 && q < w.o1; });
   // a point inside a column or a wall: a ray from it crosses the support's outline an odd number of times (loose: an outline drawn twice,
-  // a fill and its stroke, counted once)
-  const inSup = p => { let c = 0; const xs = []; near(p[0], p[1] - 0.01, p[0] + 60 * k, p[1] + 0.01).forEach(i => { if (kind[i] !== 2) return; const s = segs[i];
-      if ((s[1] > p[1]) !== (s[3] > p[1])) { const x = (s[2] - s[0]) * (p[1] - s[1]) / (s[3] - s[1]) + s[0]; if (p[0] < x) { c++; xs.push(x); } } });
-    if (lz && xs.length > 1) { xs.sort((a, b) => a - b); c = xs.filter((x, i) => !i || x - xs[i - 1] > 0.1 * inch).length; } return c % 2 === 1; };
+  // a fill and its stroke, counted once). Looked at both ways, and up or down when the two differ: a ray whose far end falls inside another
+  // column counts one side of it only, and open floor passed for a column
+  const inSup = p => { const odd = (ax, dir) => { const ay = 1 - ax, e = [p[0] - 0.01, p[1] - 0.01, p[0] + 0.01, p[1] + 0.01]; e[dir > 0 ? ax + 2 : ax] += dir * 60 * k; const xs = [];
+        near(e[0], e[1], e[2], e[3]).forEach(i => { if (kind[i] !== 2) return; const s = segs[i]; if ((s[ay] > p[ay]) === (s[ay + 2] > p[ay])) return; const x = ((s[ax + 2] - s[ax]) * (p[ay] - s[ay]) / (s[ay + 2] - s[ay]) + s[ax] - p[ax]) * dir; if (x > 0) xs.push(x); });
+        if (lz && xs.length > 1) { xs.sort((a, b) => a - b); return xs.filter((x, i) => !i || x - xs[i - 1] > 0.1 * inch).length % 2 === 1; } return xs.length % 2 === 1; };
+    if (walls.length && inWall(p)) return true; const r = odd(0, 1), l = odd(0, -1); return r === l ? r : odd(1, 1); };
+  /* loose: the dashes of one line joined end to end first, whatever the angle of each — a PDF's places are rounded, so a short dash of a
+     slanted line can be half a degree off and 0.1 pt aside; the line's own direction gets surer as it grows. Not across a column or a wall */
+  if (lz) { segs = segs.slice(); kind = Array.from(kind); const G2 = Math.max(1.25 * k, 1), rd = Math.max(otol, 0.12), ends2 = new Map(), ds = [], used = new Set();
+    segs.forEach((s, i) => { if ((kind[i] !== 1 && kind[i] !== 3) || (s[4] & 13)) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < 0.1 * k) return; ds.push({i, L});
+      [[s[0], s[1], s[2], s[3]], [s[2], s[3], s[0], s[1]]].forEach(p => { const c = Math.floor(p[0] / G2) + "," + Math.floor(p[1] / G2); let q = ends2.get(c); if (!q) ends2.set(c, q = []); q.push({i, p, L}); }); });
+    ds.sort((a, b) => b.L - a.L).forEach(d => { if (used.has(d.i)) return; used.add(d.i); const s = segs[d.i], ids = [d.i], gaps = []; let A = [s[0], s[1]], B = [s[2], s[3]], mn = d.L;
+      // (the gap of this line's own dashes, once three are seen: a wider one is where it breaks at a beam crossing it)
+      const lim = L => { const m = Math.min(1.25 * k, 1.5 * Math.min(mn, L)); if (gaps.length < 2) return m; const q = gaps.slice().sort((x, y) => x - y)[gaps.length >> 1]; return Math.min(m, 1.4 * q + rd); };
+      for (const side of [0, 1]) for (;;) { const a = side ? B : A, b = side ? A : B, Lc = D(a, b), u = [(b[0] - a[0]) / Lc, (b[1] - a[1]) / Lc]; let best = null, bd = Infinity;
+        for (let cx = -1; cx <= 1; cx++) for (let cy = -1; cy <= 1; cy++) (ends2.get((Math.floor(b[0] / G2) + cx) + "," + (Math.floor(b[1] / G2) + cy)) || []).forEach(e => { if (used.has(e.i) || kind[e.i] !== kind[d.i]) return;
+          const x = e.p[0] - b[0], y = e.p[1] - b[1], g = x * u[0] + y * u[1]; if (g >= bd || g < -0.1 * inch || g > lim(e.L)) return; if (Math.abs(y * u[0] - x * u[1]) > rd * (1 + Math.max(0, g) / Lc)) return;
+          const x2 = e.p[2] - b[0], y2 = e.p[3] - b[1], g2 = x2 * u[0] + y2 * u[1]; if (g2 <= g || Math.abs(y2 * u[0] - x2 * u[1]) > rd * (1 + g2 / Lc)) return;
+          if (g > 0.1 * inch && inSup([b[0] + x / 2, b[1] + y / 2])) return; best = e; bd = g; });
+        if (!best) break; used.add(best.i); ids.push(best.i); if (bd > 0.1 * inch) gaps.push(bd); mn = Math.min(mn, best.L); const p = [best.p[2], best.p[3]]; if (side) A = p; else B = p; }
+      if (ids.length < 2) return; let sx = 0, sy = 0, n = 0; const u = [(B[0] - A[0]) / D(A, B), (B[1] - A[1]) / D(A, B)];   // (the line through the middle of its dashes' ends)
+      ids.forEach(i => { const q = segs[i]; sx += q[0] + q[2]; sy += q[1] + q[3]; n += 2; }); const m = [sx / n, sy / n]; let st = 0, so = 0;
+      ids.forEach(i => { const q = segs[i]; [[q[0], q[1]], [q[2], q[3]]].forEach(p => { const t = (p[0] - m[0]) * u[0] + (p[1] - m[1]) * u[1], w = (p[1] - m[1]) * u[0] - (p[0] - m[0]) * u[1]; st += t * t; so += t * w; }); });
+      const f = st ? so / st : 0, h = Math.hypot(1, f), v = [(u[0] - f * u[1]) / h, (u[1] + f * u[0]) / h], on = p => { const t = (p[0] - m[0]) * v[0] + (p[1] - m[1]) * v[1]; return [m[0] + v[0] * t, m[1] + v[1] * t]; }, a = on(A), b = on(B), kd = kind[d.i];
+      ids.forEach(i => { kind[i] = 0; }); const at = segs.length; segs.push([a[0], a[1], b[0], b[1], 0]); kind.push(kd); cellsOf(a[0], a[1], b[0], b[1], c => { let q = grid.get(c); if (!q) grid.set(c, q = []); q.push(at); }); }); }
   // the edges by direction (0.5° bins), as {o, t0, t1}; pieces of one edge in line (a dashed line broken) joined
-  const E = []; segs.forEach((s, i) => { if ((kind[i] !== 1 && kind[i] !== 3) || (s[4] & (lz ? 13 : 9))) return; const dx = s[2] - s[0], dy = s[3] - s[1], L = Math.hypot(dx, dy); if (L < 0.1 * k) return;
+  const E = []; segs.forEach((s, i) => { if ((kind[i] !== 1 && kind[i] !== 3) || (s[4] & (lz ? 13 : 9))) return; const dx = s[2] - s[0], dy = s[3] - s[1], L = Math.hypot(dx, dy); if (L < (lz ? 0.5 : 0.1) * k) return;
     let a = Math.atan2(dy, dx); if (a < 0) a += Math.PI; if (a >= Math.PI - 0.0044) a -= Math.PI; E.push({s, a, L, pri: kind[i] === 1}); });   // (kind 3: a line of another style, an edge only beside a kind-1 line)
   E.sort((x, y) => x.a - y.a); const groups = [];
   E.forEach(e => { const G = groups[groups.length - 1]; if (G && e.a - G.last <= 0.004) { G.es.push(e); G.last = e.a; } else groups.push({es: [e], last: e.a}); });
@@ -19076,6 +19106,19 @@ function beamCore(segs, kind, texts, k, o){
     G.u = [Math.cos(G.a), Math.sin(G.a)]; G.n = [-G.u[1], G.u[0]];
     G.L = G.es.map(({s, pri}) => { const t0 = G.u[0] * s[0] + G.u[1] * s[1], t1 = G.u[0] * s[2] + G.u[1] * s[3]; return {o: (G.n[0] * (s[0] + s[2]) + G.n[1] * (s[1] + s[3])) / 2, t0: Math.min(t0, t1), t1: Math.max(t0, t1), pri}; }); });
   const runs = [], hist = new Map(), wkey = d => Math.round(d / inch * 2);
+  /* a strip between two lines filled with concrete specks (o.specks: their places, and how many to a square point in the page's columns)
+     is an RCC wall — kept in `walls`, its sides stop a beam — and no beam; its two faces are no beam's edge either. It ends at the line
+     that closes it (an edge's end or a line crossing, within a foot of the last speck) */
+  const SPK = lz && o.specks && o.specks.pts.length >= 12 ? o.specks : null, SC = 2 * k, sg = new Map(); if (SPK) SPK.pts.forEach(p => { const c = Math.floor(p[0] / SC) + "," + Math.floor(p[1] / SC); let q = sg.get(c); if (!q) sg.set(c, q = []); q.push(p); });
+  const wallIn = (gr, A, B) => { const u = gr.u, n = gr.n, d = B.o - A.o, P = (t, oo) => [u[0] * t + n[0] * oo, u[1] * t + n[1] * oo], a = Math.min(A.t0, B.t0) - d, b = Math.max(A.t1, B.t1) + d, ts = [], by = [], seen = new Set();
+    for (let t = a; t <= b + SC / 2; t += SC / 2) for (const oo of [A.o, (A.o + B.o) / 2, B.o]) { const q = P(t, oo), cx = Math.floor(q[0] / SC), cy = Math.floor(q[1] / SC); for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) { const c = x + "," + y; if (seen.has(c)) continue; seen.add(c); (sg.get(c) || []).forEach(p => { const o2 = n[0] * p[0] + n[1] * p[1]; if (o2 <= A.o - d / 2 || o2 >= B.o + d / 2) return; const t = u[0] * p[0] + u[1] * p[1]; if (t >= a && t <= b) (o2 > A.o && o2 < B.o ? ts : by).push(t); }); } }
+    if (ts.length < 6) return; ts.sort((x, y) => x - y);
+    const st = []; let s0 = ts[0], pv = ts[0], c = 1; const end = () => { if (pv - s0 >= 0.8 * d && c >= 0.7 * SPK.per * d * (pv - s0) && by.filter(t => t >= s0 && t <= pv).length <= 0.25 * c) st.push([s0, pv]); }; for (let i = 1; i < ts.length; i++) { if (ts[i] - pv > 1.2 * k) { end(); s0 = ts[i]; c = 0; } pv = ts[i]; c++; } end();   // (as many beside the strip as in it: the specks of a wall crossing it, not its own)
+    if (!st.length) return; const snap = (t, dir) => { const at = []; const c0 = P(t - 0.2 * k, A.o), c1 = P(t + k, B.o), c2 = P(t - k, B.o), c3 = P(t + 0.2 * k, A.o), xs = [c0[0], c1[0], c2[0], c3[0]], ys = [c0[1], c1[1], c2[1], c3[1]];
+      near(Math.min(...xs) - inch, Math.min(...ys) - inch, Math.max(...xs) + inch, Math.max(...ys) + inch).forEach(i => { if (!kind[i]) return; const s = segs[i]; if (Math.hypot(s[2] - s[0], s[3] - s[1]) < 0.4 * k) return; [[s[0], s[1]], [s[2], s[3]]].forEach(p => { const o2 = n[0] * p[0] + n[1] * p[1], t2 = u[0] * p[0] + u[1] * p[1], g = (t2 - t) * dir; if (g >= -0.1 * k && g <= k && (Math.abs(o2 - A.o) <= inch || Math.abs(o2 - B.o) <= inch)) at.push([g, t2]); }); });
+      at.sort((x, y) => x[0] - y[0]); return at.length ? at[0][1] : t; };
+    const w = st.map(([x, y]) => [snap(x, -1), snap(y, 1)]); w.forEach(([x, y]) => { if (walls.some(q => q.u === u && Math.abs(q.o0 - A.o) < tol && Math.abs(q.o1 - B.o) < tol && Math.abs(q.t0 - x) < tol)) return; walls.push({u, n, o0: A.o, o1: B.o, t0: x, t1: y}); const c = [P(x, A.o), P(y, A.o), P(y, B.o), P(x, B.o)]; c.forEach((p, i) => { const q = c[(i + 1) % 4], at = segs.length; segs.push([p[0], p[1], q[0], q[1], 0]); kind.push(5); cellsOf(p[0], p[1], q[0], q[1], cc => { let L = grid.get(cc); if (!L) grid.set(cc, L = []); L.push(at); }); }); });
+    [A, B].forEach(l => { l.cut = (l.cut || []).concat(w); }); };
   groups.forEach(gr => {
     const L0 = gr.L.sort((a, b) => a.o - b.o || a.t0 - b.t0), L = [], P0 = (t, oo) => [gr.u[0] * t + gr.n[0] * oo, gr.u[1] * t + gr.n[1] * oo];
     // (pieces that touch end to end only: the same line on another floor of the sheet, in line with this one, is another edge; loose: the
@@ -19093,12 +19136,14 @@ function beamCore(segs, kind, texts, k, o){
         const cover = (t0, t1) => { let c = 0, at = t0; same.map(l => [Math.max(l.t0, t0), Math.min(l.t1, t1)]).filter(v => v[1] > v[0]).sort((p, q) => p[0] - q[0]).forEach(([p, q]) => { if (q > at) { c += q - Math.max(p, at); at = q; } }); return c; };
         for (let a = m - 1; a >= 0 && !hit && M.o - L[a].o <= wMax + tol; a--) { const A = L[a], h = M.o - A.o; if (h < tol) continue;
           for (let b = lb(M.o + h - tol); b < L.length && L[b].o <= M.o + h + tol; b++) { const B = L[b]; if (B === M) continue;
-            const t0 = Math.max(A.t0, B.t0, M.t0 - 2 * k), t1 = Math.min(A.t1, B.t1, M.t1 + 2 * k); if (t1 - t0 >= 1.25 * k && cover(t0, t1) >= 0.8 * (t1 - t0)) { hit = {A, B, h}; break; } } }
+            const t0 = Math.max(A.t0, B.t0, M.t0 - 2 * k), t1 = Math.min(A.t1, B.t1, M.t1 + 2 * k); if (t1 - t0 >= Math.max(1.25 * k, 0.5 * (M.t1 - M.t0)) && cover(t0, t1) >= 0.8 * (t1 - t0)) { hit = {A, B, h, t0, t1}; break; } } }   // (along half of it at least: a label's 2 ft stroke beside a beam made its two edges "hatch")
         if (hit) mid.set(M, hit); }
       mid.forEach((x, M) => { const same = Q => mid.has(Q) && Math.abs(mid.get(Q).h - x.h) <= tol;
-        if (same(x.A) || same(x.B)) [x.A, M, x.B].forEach(l => cl.add(l));   // (a run of evenly spaced lines: hatch)
+        if (same(x.A) || same(x.B)) [x.A, M, x.B].forEach(l => { if (Math.min(l.t1, x.t1) - Math.max(l.t0, x.t0) >= 0.5 * (l.t1 - l.t0)) cl.add(l); });   // (a run of evenly spaced lines: hatch)
         else if (x.h >= wMin / 2 - tol && x.h <= wMax / 2 + tol) cl.add(M); });   // (one line midway between two: a grid or centre line)
       if (cl.size) { const k2 = L.filter(l => !cl.has(l)); L.length = 0; k2.forEach(l => L.push(l)); } }
+    if (SPK) { for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length && L[j].o - L[i].o <= 3 * k; j++) { const A = L[i], B = L[j]; if (B.o - A.o >= wMin && Math.min(A.t1, B.t1) - Math.max(A.t0, B.t0) >= 0.5 * k) wallIn(gr, A, B); }
+      const k2 = []; L.forEach(l => { let v = [[l.t0, l.t1]]; (l.cut || []).forEach(([x, y]) => { v = [].concat(...v.map(([p, q]) => y <= p || x >= q ? [[p, q]] : [[p, x], [y, q]])); }); v.forEach(([p, q]) => { if (q - p >= (l.cut ? 0.5 * k : 0)) k2.push({o: l.o, t0: p, t1: q, pri: l.pri}); }); }); L.length = 0; k2.forEach(l => L.push(l)); }
     // (with lines of other styles about (kind 3): first the pairs of two lines taken, which those others do not block; then an other line
     // beside a line taken, where that line has no pair of its own on that side — a slab's outline drawn over a beam's edge)
     const pairs = [], help = lz && L.some(l => !l.pri);
@@ -19108,14 +19153,15 @@ function beamCore(segs, kind, texts, k, o){
       if (Math.abs(A.t0 - B.t0) <= 1.2 * d) t0 = (A.t0 + B.t0) / 2; if (Math.abs(A.t1 - B.t1) <= 1.2 * d) t1 = (A.t1 + B.t1) / 2;   // (a face at a slant: where it crosses the centre line)
       let blocked = false; for (let m = i + 1; m < j && !blocked; m++) { const Cm = L[m]; if (ph === 1 && !Cm.pri) continue; if (Cm.o - A.o < tol || B.o - Cm.o < tol) continue; if (Math.min(Cm.t1, t1) - Math.max(Cm.t0, t0) > 0.3 * (t1 - t0)) blocked = true; }
       if (!blocked && ph === 2 && ((A.pri ? A.up : B.dn) || []).some(q => Math.min(q.t1, t1) - Math.max(q.t0, t0) > 0.5 * (t1 - t0))) blocked = true;
-      if (!blocked) { const p = {o: (A.o + B.o) / 2, w: d, t0, t1, A, B}; pairs.push(p); (A.up = A.up || []).push(p); (B.dn = B.dn || []).push(p); hist.set(wkey(d), (hist.get(wkey(d)) || 0) + (t1 - t0)); } }
+      if (!blocked) { const p = {o: (A.o + B.o) / 2, w: d, t0, t1, A, B}; pairs.push(p); (A.up = A.up || []).push(p); (B.dn = B.dn || []).push(p); if (!lz || t1 - t0 >= 4 * k) hist.set(wkey(d), (hist.get(wkey(d)) || 0) + (t1 - t0)); } }
     gr.pairs = pairs; gr.L2 = L; });
   /* a line is one beam's edge, with the beam on one side: a line paired on both sides over the same stretch keeps the pair of the width
      drawn most on the sheet (the other is a slab edge or a parapet beside the beam) — the narrower when the two are drawn as much */
-  const pop = p => hist.get(wkey(p.w)) || 0, ov = (p, q) => Math.min(p.t1, q.t1) - Math.max(p.t0, q.t0) > 0.5 * Math.min(p.t1 - p.t0, q.t1 - q.t0);
+  const pop = p => [-1, 0, 1].reduce((a, d) => a + (hist.get(wkey(p.w) + d) || 0), 0), ov = (p, q) => Math.min(p.t1, q.t1) - Math.max(p.t0, q.t0) > 0.5 * Math.min(p.t1 - p.t0, q.t1 - q.t0);
   groups.forEach(gr => gr.L2.forEach(l => (l.up || []).forEach(p => (l.dn || []).forEach(q => { if (p.drop || q.drop || !ov(p, q)) return;
+    const lp = p.t1 - p.t0, lq = q.t1 - q.t0; if (lz && Math.min(lp, lq) < 4 * k && Math.max(lp, lq) >= 3 * Math.min(lp, lq)) { (lp > lq ? q : p).drop = true; return; }   // (loose: a letter's stroke beside a beam; nor do such short strips say which widths are drawn most)
     const a = pop(p), b = pop(q); (a > b || (a === b && p.w <= q.w) ? q : p).drop = true; }))));
-  groups.forEach(gr => { const u = gr.u, n = gr.n, P = (t, oo) => [u[0] * t + n[0] * oo, u[1] * t + n[1] * oo], L = gr.L2, pairs = gr.pairs.filter(p => !p.drop);
+  groups.forEach(gr => { const u = gr.u, n = gr.n, P = (t, oo) => [u[0] * t + n[0] * oo, u[1] * t + n[1] * oo], L = gr.L2, pairs = gr.pairs.filter(p => !p.drop), mine = [];
     // one band (the same centre and width) is one beam: its pieces join across a gap with no column or wall in it (a beam framing into
     // its side, or a beam crossing it — which of two crossing beams runs on is settled below); not where both edges stop at a support
     const bands = []; pairs.sort((a, b) => a.o - b.o || a.t0 - b.t0).forEach(p => { const bd = bands.find(b => Math.abs(b.o - p.o) <= tol && Math.abs(b.w - p.w) <= 2 * tol); if (bd) bd.ps.push(p); else bands.push({o: p.o, w: p.w, ps: [p]}); });
@@ -19124,14 +19170,21 @@ function beamCore(segs, kind, texts, k, o){
       return near(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)).some(i => { if (!test(i)) return false; const s = segs[i], t1 = u[0] * s[0] + u[1] * s[1], o1 = n[0] * s[0] + n[1] * s[1], t2 = u[0] * s[2] + u[1] * s[3], o2 = n[0] * s[2] + n[1] * s[3];
         if (kind[i] === 1 && !(Math.min(o1, o2) <= bd.o - bd.w / 2 + tol && Math.max(o1, o2) >= bd.o + bd.w / 2 - tol)) return false;   // (a beam edge must cross the band right through — one that stops at its face is a beam framing in)
         return Math.max(t1, t2) >= a - tol && Math.min(t1, t2) <= b + tol && Math.max(o1, o2) >= bd.o - bd.w / 2 - tol && Math.min(o1, o2) <= bd.o + bd.w / 2 + tol; }); };
-    const supIn = (bd, a, b) => inGap(bd, a, b, i => kind[i] === 2);
+    const supIn = (bd, a, b) => inGap(bd, a, b, i => kind[i] === 2 || kind[i] === 5);
     bands.forEach(bd => { const iv = bd.ps.map(p => [p.t0, p.t1]).sort((a, b) => a[0] - b[0]), M = [];
       iv.forEach(([a, b]) => { const q = M[M.length - 1];
         if (q && a <= q[1] + tol) q[1] = Math.max(q[1], b);
         else if (q && a - q[1] <= Math.max(4 * k, 3 * bd.w) && !supIn(bd, q[1], a)) { if (!edgeAcross(bd, q[1], a)) (q.br = q.br || []).push([q[1], a]); q[1] = Math.max(q[1], b); }
         else M.push([a, b]); });
-      M.forEach(m => { const [a, b] = m; if (b - a >= Math.max(lz ? 1.5 * k : 3 * inch, bd.w * 0.6)) runs.push({a: P(a, bd.o), b: P(b, bd.o), w: bd.w / k, u, o: bd.o, t0: a, t1: b, gr, br: m.br || []}); }); });
-  });
+      M.forEach(m => { const [a, b] = m; if (b - a >= Math.max(lz ? 1.5 * k : 3 * inch, bd.w * 0.6)) mine.push({w: bd.w / k, u, o: bd.o, t0: a, t1: b, gr, br: m.br || []}); }); });
+    // one beam drawn as two bands less than 1.5" apart (its edge shifts, or is a slab's line, beyond a beam framing in): joined where an
+    // edge runs on across the gap and no column or wall stands in it — as wide and where its longer part is
+    const j15 = 1.5 * inch; mine.sort((a, b) => a.t0 - b.t0); for (let i = 0; i < mine.length; i++) for (let j = i + 1; j < mine.length; j++) { const p = mine[i], q = mine[j]; if (Math.abs(p.o - q.o) > j15 || Math.abs(p.w - q.w) * k > j15) continue;
+      const gap = q.t0 - p.t1, w = Math.max(p.w, q.w) * k, long = p.t1 - p.t0 >= q.t1 - q.t0 ? p : q; if (gap > Math.max(4 * k, 3 * w) || gap < -0.5 * Math.min(p.t1 - p.t0, q.t1 - q.t0)) continue;
+      const bd = {o: long.o, w: long.w * k}, a = Math.min(p.t1, q.t0), b = Math.max(p.t1, q.t0);
+      if (!L.some(l => (Math.abs(l.o - (bd.o - bd.w / 2)) <= j15 || Math.abs(l.o - (bd.o + bd.w / 2)) <= j15) && l.t0 <= a + tol && l.t1 >= b - tol) || (gap > 0 && supIn(bd, a, b))) continue;
+      mine[i] = {w: long.w, u, o: long.o, t0: p.t0, t1: Math.max(p.t1, q.t1), gr, br: p.br.concat(q.br)}; mine.splice(j, 1); j = i; }
+    mine.forEach(r => runs.push(Object.assign(r, {a: P(r.t0, r.o), b: P(r.t1, r.o)}))); });
   /* beams crossing (the QS's rule, 10-Nov-2026): the wider runs on and the narrower stops at its faces; of two as wide, the one whose own
      edges carry on across the other in the drawing runs on — else the one resting on columns or walls at more of its ends (the main beam:
      the other is a secondary beam, carried by beams), else the shorter (the main beam spans its bay; a secondary run on through several
@@ -19148,7 +19201,11 @@ function beamCore(segs, kind, texts, k, o){
       if (on && tl > 0.5 * inch && tl < L0 - 0.5 * inch) ts.push(tl); });
     if (!ts.length) { if (!(lz && L0 <= 6 * k && inSup([(R.a[0] + R.b[0]) / 2, (R.a[1] + R.b[1]) / 2]))) sCut.push(R); return; }   // (loose: two hatch lines in a wall are no beam)
     const cuts = [0].concat([...new Set(ts.map(x => Math.round(x / (0.05 * inch)) * 0.05 * inch))].sort((a, b) => a - b), [L0]), at = s => [R.a[0] + v[0] * s, R.a[1] + v[1] * s];
-    for (let m = 0; m + 1 < cuts.length; m++) { const s0 = cuts[m], s1 = cuts[m + 1]; if (s1 - s0 < 3 * inch || (s1 - s0 <= 6 * k && inSup(at((s0 + s1) / 2)))) continue;   // (a column or a wall crossed: a few feet — a beam lying along a wall over the lift core is kept)
+    // (a column or a wall crossed: a few feet — a beam lying along a wall over the lift core is kept. One that comes in from the side and
+    // ends inside the beam, short of its far edge, with both edges drawn on past it, does not stop it; at the beam's own end every one does)
+    const hw = R.w * k / 2, side = (c, d) => inSup([c[0] - v[1] * d, c[1] + v[0] * d]), stops = (c, end) => { if (!inSup(c)) return false; return end || ![1, -1].some(q => side(c, q * (hw + 1.5 * inch)) && !side(c, -q * (hw - 1.5 * inch))); };
+    const keep = []; for (let m = 0; m + 1 < cuts.length; m++) { const s0 = cuts[m], s1 = cuts[m + 1], q = keep[keep.length - 1]; if (s1 - s0 <= 6 * k && stops(at((s0 + s1) / 2), !m || m + 2 === cuts.length)) continue; if (q && q[1] === s0) q[1] = s1; else keep.push([s0, s1]); }
+    for (const [s0, s1] of keep) { if (s1 - s0 < 3 * inch) continue;
       const a = at(s0), b = at(s1), t0 = R.u[0] * a[0] + R.u[1] * a[1], t1 = R.u[0] * b[0] + R.u[1] * b[1]; sCut.push(Object.assign({}, R, {a, b, t0: Math.min(t0, t1), t1: Math.max(t0, t1)})); } });
   runs.length = 0; sCut.forEach(r => runs.push(r));
   for (let pass = 0; pass < 4; pass++) { const cutAt = new Map();   // every crossing of this pass: the narrower run's cut points, then all cut at once
@@ -19163,14 +19220,32 @@ function beamCore(segs, kind, texts, k, o){
     cutAt.forEach((iv, lose) => { const L0 = D(lose.a, lose.b), v = [(lose.b[0] - lose.a[0]) / L0, (lose.b[1] - lose.a[1]) / L0], at = s => [lose.a[0] + v[0] * s, lose.a[1] + v[1] * s], parts = []; let s0 = 0;
       iv.sort((a, b) => a[0] - b[0]).forEach(([c0, c1]) => { if (c0 - s0 >= 3 * inch) parts.push([s0, c0]); s0 = Math.max(s0, c1); }); if (L0 - s0 >= 3 * inch) parts.push([s0, L0]);
       runs.splice(runs.indexOf(lose), 1, ...parts.map(([p0, p1]) => { const a = at(p0), b = at(p1), t0 = lose.u[0] * a[0] + lose.u[1] * a[1], t1 = lose.u[0] * b[0] + lose.u[1] * b[1]; return Object.assign({}, lose, {a, b, t0: Math.min(t0, t1), t1: Math.max(t0, t1), crossCut: true}); })); }); }
-  // a corner with no column: both runs on to where their centre lines cross (a T stays face to face)
   runs.forEach(R => { R.endA = atSup(R.a); R.endB = atSup(R.b); });
+  /* a beam whose centre line meets a column or wall just past its end (twice its width at most) runs on to it: at a corner beside a
+     column one beam goes to the column and the other stops at its face; and at a face much aslant the edges end far apart. Not across a
+     beam that itself runs on there (a T). The nearest first */
+  { const ahead = []; runs.forEach(R => ["a", "b"].forEach(e => { if (R["end" + e.toUpperCase()]) return; const E = R[e], F = R[e === "a" ? "b" : "a"], L0 = D(E, F); if (L0 < 0.5 * k) return; const v = [(E[0] - F[0]) / L0, (E[1] - F[1]) / L0], rc = 2.1 * R.w * k, Z = [E[0] + v[0] * rc, E[1] + v[1] * rc]; let best = Infinity;
+      supNear(Math.min(E[0], Z[0]), Math.min(E[1], Z[1]), Math.max(E[0], Z[0]), Math.max(E[1], Z[1])).forEach(i => { const s = segs[i], X = X2(E, Z, [s[0], s[1]], [s[2], s[3]]); if (!X) return; const t = (X[0] - E[0]) * v[0] + (X[1] - E[1]) * v[1];
+        if (t > 0 && t <= rc && t < best && D([s[0], s[1]], X) + D(X, [s[2], s[3]]) - D([s[0], s[1]], [s[2], s[3]]) < 0.05 * inch) best = t; });
+      if (best < Infinity) ahead.push({R, e, t: best, X: [E[0] + v[0] * best, E[1] + v[1] * best]}); }));
+    ahead.sort((p, q) => p.t - q.t).forEach(({R, e, X}) => { const E = R[e];
+      if (runs.some(Q => { if (Q === R || Math.abs(R.u[0] * Q.u[0] + R.u[1] * Q.u[1]) > 0.98) return false; const Y = X2(E, X, Q.a, Q.b); if (!Y) return false; const lq = D(Q.a, Q.b), t = ((Y[0] - Q.a[0]) * (Q.b[0] - Q.a[0]) + (Y[1] - Q.a[1]) * (Q.b[1] - Q.a[1])) / lq, m = R.w * k / 2 + inch, off = D(E, Y), on = (Y[0] - E[0]) * (X[0] - E[0]) + (Y[1] - E[1]) * (X[1] - E[1]) > 0;
+          return on && off <= D(E, X) + Q.w * k / 2 && t > m && t < lq - m; })) return;
+      R[e] = X; R["end" + e.toUpperCase()] = true; const t = R.u[0] * X[0] + R.u[1] * X[1]; R.t0 = Math.min(R.t0, t); R.t1 = Math.max(R.t1, t); }); }
+  // a corner with no column: both runs on to where their centre lines cross (a T stays face to face)
   for (const R of runs) for (const end of ["a", "b"]) { const EK = "end" + end.toUpperCase(); if (R[EK]) continue; const E = R[end];
     for (const Q of runs) { if (Q === R || Math.abs(R.u[0] * Q.u[0] + R.u[1] * Q.u[1]) > 0.3) continue;
       const X = X2(R.a, R.b, Q.a, Q.b); if (!X) continue; const reach = (Q.w * k) / 2 + 1.5 * inch;
       if (D(E, X) > reach + (R.w * k) / 2) continue;
       const qe = D(Q.a, X) < D(Q.b, X) ? "a" : "b", QK = "end" + qe.toUpperCase(); if (D(Q[qe], X) > reach + (Q.w * k) / 2 || Q[QK]) continue;   // the other run ends there too: a corner
       R[end] = X; Q[qe] = X; R[EK] = Q[QK] = "corner"; break; } }
+  /* loose: a beam rests on something. Runs that touch only each other, under 40 ft together, with no end at a column or a wall, are letters
+     (a title or a mark drawn as lines) and symbols: left out, and counted */
+  let loose = null; if (lz) { const id = runs.map((_, i) => i), root = i => { while (id[i] !== i) i = id[i] = id[id[i]]; return i; }, RC = Math.max(12 * k, 1), rg = new Map(), pd = (p, R) => { const vx = R.b[0] - R.a[0], vy = R.b[1] - R.a[1], L2 = vx * vx + vy * vy, t = L2 ? Math.max(0, Math.min(1, ((p[0] - R.a[0]) * vx + (p[1] - R.a[1]) * vy) / L2)) : 0; return Math.hypot(p[0] - R.a[0] - t * vx, p[1] - R.a[1] - t * vy); };
+    runs.forEach((R, i) => { for (let x = Math.floor((Math.min(R.a[0], R.b[0]) - 4 * k) / RC); x <= Math.floor((Math.max(R.a[0], R.b[0]) + 4 * k) / RC); x++) for (let y = Math.floor((Math.min(R.a[1], R.b[1]) - 4 * k) / RC); y <= Math.floor((Math.max(R.a[1], R.b[1]) + 4 * k) / RC); y++) { const c = x + "," + y; let q = rg.get(c); if (!q) rg.set(c, q = []); q.push(i); } });
+    runs.forEach((R, i) => [R.a, R.b].forEach(p => (rg.get(Math.floor(p[0] / RC) + "," + Math.floor(p[1] / RC)) || []).forEach(j => { if (j !== i && pd(p, runs[j]) <= runs[j].w * k / 2 + 3 * inch) id[root(i)] = root(j); })));
+    const c = new Map(); runs.forEach((R, i) => { const r = root(i), q = c.get(r) || {ft: 0, on: false}; q.ft += D(R.a, R.b) / k; q.on = q.on || atSup(R.a) || atSup(R.b); c.set(r, q); });
+    const bad = i => { const q = c.get(root(i)); return !q.on && q.ft < 40; }, out = runs.filter((_, i) => bad(i)); if (out.length && out.length < runs.length) { const kp = runs.filter((_, i) => !bad(i)); if (kp.length) { runs.length = 0; kp.forEach(R => runs.push(R)); loose = {n: out.length, ft: out.reduce((a, R) => a + D(R.a, R.b) / k, 0)}; } } }
   /* the beam layer's edges that belong to no beam found so far (a named or picked layer only: on any other most lines are no beam's):
      two straight ones slightly off parallel are a beam that tapers — its centre line midway, its width the mean of the two ends (length ×
      mean width × depth is its exact volume); two arcs about one centre a curved beam. What is still left is listed: a beam's edge
@@ -19215,36 +19290,46 @@ function beamCore(segs, kind, texts, k, o){
   }
   // marks: the label along a span nearest its centre line, within 4 ft of its edge; else the mark of the span it continues
   const mid = x => { const a = +x.r || 0, h = x.h || 6, w = x.w || 0.55 * h * String(x.s || "").length; return [x.x + Math.cos(a) * w / 2 + Math.sin(a) * h / 2, x.y + Math.sin(a) * w / 2 - Math.cos(a) * h / 2]; };
-  const marks = texts.filter(x => BEAM_MARK_RX.test(x.s || "")).map(x => ({t: x, p: mid(x)})), sizes = texts.filter(x => BEAM_SIZE_RX.test(x.s || "")).map(x => ({t: x, p: mid(x)}));
+  const lbl = texts.map(x => ({t: x, l: beamLbl(x.s)})).filter(q => q.l), sch = MEAS && texts.length ? MEAS.beamSchedule(o.allTexts || texts) : {sizes: new Map(), used: new Set()};
+  const marks = lbl.filter(q => q.l.mark && !(sch.used.has(q.t) && !q.l.size)).map(q => ({t: q.t, l: q.l, p: mid(q.t)})), sizes = lbl.filter(q => !q.l.mark && !sch.used.has(q.t)).map(q => ({t: q.t, l: q.l, p: mid(q.t)}));
   /* width × depth from a label: the figure that is the width as drawn, and the other the depth (B9 (36x12) on a 36" beam is 12" deep);
-     figures over 100 are millimetres; neither the drawn width: the larger is the depth, and the label is flagged */
-  const sized = (R, sz) => { const s = sz[0] > 100 || sz[1] > 100 ? sz.map(v => v / 25.4) : sz, w = R.w * 12, fit = v => Math.abs(v - w) <= 1 || (R.taper && v >= R.taper[0] * 12 - 1 && v <= R.taper[1] * 12 + 1);
-    R.size = sz; R.depth = (fit(s[0]) && !fit(s[1]) ? s[1] : fit(s[1]) && !fit(s[0]) ? s[0] : Math.max(s[0], s[1])) / 12;
-    if (!fit(s[0]) && !fit(s[1])) R.flag = "label " + R.mark + " says " + sz[0] + "x" + sz[1] + ", drawn " + (Math.round(w * 10) / 10) + "\" wide"; };
+     neither the drawn width: the larger is the depth, and the label is flagged */
+  const sized = (R, s, from) => { const w = R.w * 12, fit = v => Math.abs(v - w) <= 1 || (R.taper && v >= R.taper[0] * 12 - 1 && v <= R.taper[1] * 12 + 1);
+    R.size = s; R.from = from; R.depth = (fit(s[0]) && !fit(s[1]) ? s[1] : fit(s[1]) && !fit(s[0]) ? s[0] : Math.max(s[0], s[1])) / 12;
+    if (!fit(s[0]) && !fit(s[1])) R.flag = (from === "schedule" ? "the schedule gives " + R.mark + " " : "label " + R.mark + " says ") + s.map(v => Math.round(v * 10) / 10).join("x") + ", drawn " + (Math.round(w * 10) / 10) + "\" wide"; };
   const MC = Math.max(8 * k, 1), mg = new Map(); marks.forEach(m => { const c = Math.floor(m.p[0] / MC) + "," + Math.floor(m.p[1] / MC); let L = mg.get(c); if (!L) mg.set(c, L = []); L.push(m); });
-  runs.forEach(R => { const L = D(R.a, R.b), u = [(R.b[0] - R.a[0]) / L, (R.b[1] - R.a[1]) / L], nn = [-u[1], u[0]], reach = (R.w * k) / 2 + 4 * k; let best = null;
+  const pair = []; runs.forEach(R => { const L = D(R.a, R.b), u = [(R.b[0] - R.a[0]) / L, (R.b[1] - R.a[1]) / L], nn = [-u[1], u[0]], reach = (R.w * k) / 2 + 4 * k;
     const xs = (R.pts || [R.a, R.b]).map(p => p[0]), ys = (R.pts || [R.a, R.b]).map(p => p[1]), cand = new Set();
     for (let x = Math.floor((Math.min(...xs) - reach) / MC); x <= Math.floor((Math.max(...xs) + reach) / MC); x++) for (let y = Math.floor((Math.min(...ys) - reach) / MC); y <= Math.floor((Math.max(...ys) + reach) / MC); y++) (mg.get(x + "," + y) || []).forEach(m => cand.add(m));
     cand.forEach(m => { const s = (m.p[0] - R.a[0]) * u[0] + (m.p[1] - R.a[1]) * u[1], d = R.pts ? Math.min(...R.pts.slice(1).map((q, i) => distSeg(m.p, R.pts[i], q))) : Math.abs((m.p[0] - R.a[0]) * nn[0] + (m.p[1] - R.a[1]) * nn[1]);
       if (d > reach || (!R.pts && (s < -1 * k || s > L + 1 * k))) return; const par = R.pts || Math.abs(Math.sin((+m.t.r || 0) - Math.atan2(u[1], u[0]))) < 0.2, sc = d + (par ? 0 : 3 * k);
-      if (!best || sc < best.sc) best = {sc, m}; });
-    if (best) { const mm = BEAM_MARK_RX.exec(best.m.t.s); R.mark = mm[1].replace(/\s+/g, ""); R.mt = best.m;
-      let sz = mm[2] ? [+mm[2], +mm[3]] : null;
-      if (!sz) { const h = best.m.t.h || 6, near = sizes.filter(z => D(z.p, best.m.p) < 2.2 * h).sort((a, b) => D(a.p, best.m.p) - D(b.p, best.m.p))[0]; if (near) { const z = BEAM_SIZE_RX.exec(near.t.s); sz = [+z[1], +z[2]]; } }
-      if (sz) sized(R, sz); } });
+      pair.push({sc, m, R}); }); });
+  // one label names one beam: the nearest pairs first; a beam whose nearest label is another's takes the next one, or the mark of the span it continues
+  pair.sort((a, b) => a.sc - b.sc); const took = new Set(); pair.forEach(({m, R}) => { if (R.mt || took.has(m)) return; took.add(m); R.mt = m; R.mark = m.l.mark; let sz = m.l.size, from = "label";
+    if (!sz) { const h = m.t.h || 6, near = sizes.filter(z => D(z.p, m.p) < 2.2 * h).sort((a, b) => D(a.p, m.p) - D(b.p, m.p))[0]; if (near) sz = near.l.size; }
+    if (!sz) { const z = m.l.names.map(n => sch.sizes.get(n)).filter(Boolean); if (z.length && z.every(v => v[0] === z[0][0] && v[1] === z[0][1])) { sz = z[0]; from = "schedule"; } }
+    if (sz) sized(R, sz, from); });
   // a beam marked with no size takes the size its mark is given elsewhere on the sheet — one size only, and its width as drawn
   { const by = new Map(); runs.forEach(R => { if (R.size && !R.flag) { if (!by.has(R.mark)) by.set(R.mark, new Map()); by.get(R.mark).set(R.depth.toFixed(3), R); } });
-    runs.forEach(R => { const m = !R.depth && R.mark && by.get(R.mark); if (m && m.size === 1) { const Q = [...m.values()][0]; if (Math.abs(Q.w - R.w) * 12 <= 1) R.depth = Q.depth; } }); }
+    runs.forEach(R => { const m = !R.depth && R.mark && by.get(R.mark); if (m && m.size === 1) { const Q = [...m.values()][0]; if (Math.abs(Q.w - R.w) * 12 <= 1) { R.depth = Q.depth; R.from = "mark"; } } }); }
   for (let pass = 0; pass < 6; pass++) { let ch = false;
     runs.forEach(R => { if (R.mark) return; const c = runs.filter(Q => Q.mark && Q.gr === R.gr && Math.abs(Q.o - R.o) <= tol && Math.abs(Q.w - R.w) <= 2 * tol / k).map(Q => ({Q, gap: Math.max(Q.t0 - R.t1, R.t0 - Q.t1)})).filter(x => x.gap <= 6 * k).sort((a, b) => a.gap - b.gap)[0];
-      if (c) { R.mark = c.Q.mark; R.inherited = true; if (c.Q.depth) R.depth = c.Q.depth; ch = true; } });
+      if (c) { R.mark = c.Q.mark; R.inherited = true; if (c.Q.depth) { R.depth = c.Q.depth; R.from = "span"; } ch = true; } });
     if (!ch) break; }
   const used = new Set(runs.filter(r => r.mt).map(r => r.mt)), lonely = marks.filter(m => !used.has(m));
+  /* centre to centre beside the clear length: half of what each end rests on — the column or wall it runs into (up to 5 ft of it), or the
+     beam it frames into (half that beam's width) */
+  runs.forEach(R => { const P2 = R.pts || [R.a, R.b]; let add = 0; [[P2[0], P2[1]], [P2[P2.length - 1], P2[P2.length - 2]]].forEach(([E, F]) => { const L = D(E, F) || 1, v = [(E[0] - F[0]) / L, (E[1] - F[1]) / L], at = t => [E[0] + v[0] * t, E[1] + v[1] * t];
+      if (inSup(at(0.2 * k))) { let a = 0.2 * k, b = a; while (b < 5 * k && inSup(at(b))) { a = b; b += 0.4 * k; } if (b < 5 * k) { for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (inSup(at(m))) a = m; else b = m; } add += a / k / 2; } return; }
+      let best = null; runs.forEach(Q => { if (Q === R || Q.pts || Math.abs(Q.u[0] * v[0] + Q.u[1] * v[1]) > 0.95) return; const q = D(Q.a, Q.b), t = (E[0] - Q.a[0]) * Q.u[0] + (E[1] - Q.a[1]) * Q.u[1], o = Math.abs((E[1] - Q.a[1]) * Q.u[0] - (E[0] - Q.a[0]) * Q.u[1]), sgn = Q.u[0] * (Q.b[0] - Q.a[0]) + Q.u[1] * (Q.b[1] - Q.a[1]) < 0 ? -t : t;
+        if (o > Q.w * k / 2 + 0.35 * k || sgn < -k || sgn > q + k) return; if (best == null || Math.abs(o - Q.w * k / 2) < best.d) best = {d: Math.abs(o - Q.w * k / 2), w: Q.w}; }); if (best && best.d <= 0.35 * k) add += best.w / 2; });
+    R.cc = polyLen2(P2) / k + add; });
   runs.forEach(r => { delete r.gr; delete r.mt; });
-  return {runs, lonely, left};
+  return {runs, lonely, left, alone: loose, schedule: sch.sizes.size, twice: sch.twice || []};
 }
 function beamWidthIn(w){ return Math.round(w * 12 * 2) / 2; }
 async function beamsAgent(o){
+  await measReady;
   o = o || {}; const k = curScale(); if (!k) return {error: "Set the page scale first (K) — an AutoCAD drawing has it already."};
   if (scaleDoubt()) return {error: "The page scale is doubtful — the drawing measures " + scaleDoubt().label + ", not the note. Settle it first (scale chip)."};
   const g = S.geo[S.key]; if (!g) return {error: "Open a drawing page first."};
@@ -19265,6 +19350,10 @@ async function beamsAgent(o){
   /* a condition has one H: beams of one width and different depths are conditions of their own (B1 (12x18) and B2 (12x30) under one H are
      billed wrong, whichever depth it takes), and a beam with no depth on the drawing is not given another's. o.slab (ft): the slab the
      beams carry — H is then the depth below it, for a slab measured over its beams */
+  const sl0 = slabHere(); if (o.slab == null) o = Object.assign({}, o, {slab: sl0.t});   // (the slab runs over the beams: its thickness as measured or noted here, unless told; 0: full depth)
+  /* no depth on the drawing: the depth most of this floor's beams of that width have, else most of all of them — "to check"; none has one: the length alone */
+  const bare = F.runs.filter(r => !(r.depth > 0)); if (bare.length && !(+o.h > 0)) { const usual = L => { const m = new Map(); let all = 0; L.forEach(r => { if (!(r.depth > 0) || r.flag) return; const l = dist(r.a, r.b), q = r3(r.depth); all += l; m.set(q, (m.get(q) || 0) + l); }); const b = [...m.entries()].sort((x, y) => y[1] - x[1])[0]; return b && L.filter(r => r.depth > 0 && !r.flag).length >= 3 && b[1] >= 0.5 * all ? b[0] : 0; };
+    const wk = r => beamWidthIn(r.w), byW = new Map(); F.runs.forEach(r => { const w = wk(r); if (!byW.has(w)) byW.set(w, []); byW.get(w).push(r); }); const any = usual(F.runs), of = new Map([...byW].map(([w, L]) => [w, usual(L) || any])); bare.forEach(r => { const d = of.get(wk(r)); if (d) { r.depth = d; r.from = "usual"; } }); }
   const grp = o.group || "width", dep = r => r.depth > 0 ? r.depth : +o.h > 0 ? +o.h : 0, under = r => +o.slab > 0 && dep(r) > +o.slab, inn = v => String(+(v * 12).toFixed(2));
   const wide = r => r.taper ? r.taper.map(beamWidthIn).join("\" to ") + "\" wide, tapering" : beamWidthIn(r.w) + "\" wide", pre = r => String(r.mark || "").replace(/[-\d].*$/, "");
   const who = r => grp === "mark" ? (r.mark || "Unmarked beam") + " — " : grp === "prefix" ? (pre(r) ? pre(r) + " beams" : "Unmarked beams") + " — " : "";
@@ -19282,17 +19371,17 @@ async function beamsAgent(o){
       let c = P.proj.conds.find(x => x.type === "linear" && x.name === nm) || (H ? P.proj.conds.find(x => x.type === "linear" && x.name === name0(r0) && Math.abs(+x.h - H) < 0.005) : null);
       if (!c) { c = {id: uid("C"), name: nm, type: "linear", unit: "ft", color: COLORS[(P.proj.conds.length + made.length) % COLORS.length], h: H || "", t: +((r0.taper ? (beamWidthIn(r0.taper[0]) + beamWidthIn(r0.taper[1])) / 2 : beamWidthIn(r0.w)) / 12).toFixed(4), faces: 1, dedMin: 0, group: "Beams"}; P.proj.conds.push(c); }
       else if (H && !(+c.h > 0) && !P.proj.items.some(i => i.cond === c.id)) c.h = H;   // (an H you cleared on a condition in use stays blank)
-      Pc.forEach(({r, pts}) => { const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, beamAuto: true, label: r.mark || "", bw: +r.w.toFixed(4)};
-        const nt = [r.flag, r.taper ? "tapers " + wide(r).replace(" wide, tapering", "") + " — T is the mean width" : "", r.curve ? "curved, " + f3(r.curve) + " ft radius on its centre line" : ""].filter(Boolean).join("; "); if (nt) it.note = nt; P.proj.items.push(it); put(c.id, polyLen(pts) / k, r.mark); }); });
+      Pc.forEach(({r, pts}) => { const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts, nos: 1, ai: true, beamAuto: true, label: r.mark || "", bw: +r.w.toFixed(4)}; if (dep(r) > 0) { it.bd = +(+dep(r)).toFixed(4); it.bds = r.depth > 0 ? r.from || "label" : "given"; }   // (its width and depth, and where the depth is from)
+        if (r.cc > 0 && Math.abs(polyLen(pts) - polyLen(line(r))) < 0.01 * k) it.cc = +r.cc.toFixed(3); const nt = [r.flag, r.from === "usual" ? "no depth on the drawing: " + inn(r.depth) + "\" is this floor's usual one — check" : "", r.taper ? "tapers " + wide(r).replace(" wide, tapering", "") + " — T is the mean width" : "", r.curve ? "curved, " + f3(r.curve) + " ft radius on its centre line" : ""].filter(Boolean).join("; "); if (nt) it.note = nt; P.proj.items.push(it); put(c.id, polyLen(pts) / k, r.mark); }); });
     on.forEach(i => { const len = (lim ? clipRun(i.pts, lim) : [i.pts]).reduce((a, q) => a + polyLen(q), 0) / k; if (len > 0) put(i.cond, len, i.label); });
     [...now.entries()].sort((a, b) => b[1].n - a[1].n).forEach(([id, n]) => { const c = cond(id); if (!c) return; total += n.len; made.push({cond: c.name, id, spans: n.n, length_ft: +n.len.toFixed(3), width_in: beamWidthIn(+c.t || 0), marks: n.marks.size, h_ft: +c.h || 0, cft: +c.h > 0 && +c.t > 0 ? +(n.len * c.h * c.t).toFixed(3) : 0}); });
   }, "Beam centre lines");
   if (made[0]) S.cond = made[0].id; refresh();
   const runs = F.runs, unl = runs.filter(r => !r.mark).length, inh = runs.filter(r => r.inherited).length, flags = runs.filter(r => r.flag).map(r => r.flag), corners = runs.filter(r => r.endA === "corner" || r.endB === "corner").length;
-  const nm = runs.filter(r => r.taper || r.curve), sl = slabHere(), full = runs.filter(r => dep(r) > 0), vol = s => +full.reduce((a, r) => a + polyLen(r.pts || [r.a, r.b]) / k * r.w * Math.max(0, dep(r) - s), 0).toFixed(3);
-  return {full_cft: vol(0), slab_ft: +o.slab || 0, slab_here: sl.t, slab_from: sl.from, below_cft: +o.slab > 0 || sl.t > 0 ? vol(+o.slab || sl.t) : 0, no_depth: runs.length - full.length, tapered: nm.filter(r => r.taper).length, curved: nm.filter(r => r.curve).length,
+  const nm = runs.filter(r => r.taper || r.curve), sl = sl0, full = runs.filter(r => dep(r) > 0), vol = s => +full.reduce((a, r) => a + polyLen(r.pts || [r.a, r.b]) / k * r.w * Math.max(0, dep(r) - s), 0).toFixed(3);
+  return {full_cft: vol(0), slab_ft: +o.slab || 0, slab_here: sl.t, slab_from: sl.from, below_cft: +o.slab > 0 || sl.t > 0 ? vol(+o.slab || sl.t) : 0, no_depth: runs.length - full.length, no_depth_marks: [...new Set(runs.filter(r => !(dep(r) > 0)).map(r => r.mark || "unmarked"))].slice(0, 40), usual: runs.filter(r => r.from === "usual").length, cc_ft: +runs.reduce((a, r) => a + (r.cc || polyLen(r.pts || [r.a, r.b]) / k), 0).toFixed(3), clear_ft: +runs.reduce((a, r) => a + polyLen(r.pts || [r.a, r.b]) / k, 0).toFixed(3), tapered: nm.filter(r => r.taper).length, curved: nm.filter(r => r.curve).length,
     not_measured: (F.left || []).map(x => ({ft: +x.ft.toFixed(2), curve: !!x.curve, pts: x.pts})), loose: !["named", "chosen", "lines", "scan"].includes(F.how),
-    spans: made.reduce((a, m) => a + m.spans, 0), kept: nKept, total_length_ft: +total.toFixed(3), conditions: made, widths_in: [...new Set(runs.map(r => beamWidthIn(r.w)))].sort((a, b) => b - a), marked: runs.length - unl, inherited: inh, unmarked: unl, corners, flags, lonely_marks: F.lonely.map(m => m.t.s.trim()).slice(0, 40), lonely_n: F.lonely.length, layers: F.layers, how: F.how, tried: F.tried, scope: rect ? "view" : bx ? "box" : "page"};
+    spans: made.reduce((a, m) => a + m.spans, 0), kept: nKept, total_length_ft: +total.toFixed(3), conditions: made, widths_in: [...new Set(runs.map(r => beamWidthIn(r.w)))].sort((a, b) => b - a), marked: runs.length - unl, inherited: inh, unmarked: unl, corners, flags, lonely_marks: F.lonely.map(m => m.t.s.trim()).slice(0, 40), lonely_n: F.lonely.length, alone: F.alone || {n: 0, ft: 0}, schedule: F.schedule || 0, twice: F.twice || [], depth_from: ["label", "schedule", "mark", "span", "usual"].map(f => [f, runs.filter(r => r.depth > 0 && (r.from || "label") === f).length]).filter(q => q[1]), layers: F.layers, how: F.how, tried: F.tried, scope: rect ? "view" : bx ? "box" : "page"};
 }
 /* the slab over this page's beams -> {t (ft), from}: T of a slab measured here, else the thickness note on the page (one figure only) */
 function slabHere(){
@@ -19312,14 +19401,14 @@ async function beamsDialog(){
     <div class="grid" style="margin-top:8px">${fromSel}<div class="fg w2"><label>Conditions</label><select id="bmG"><option value="width">One per width and depth — Beam 15" × 24", Beam 12" × 18" …</option><option value="prefix">Per mark prefix and width — FB beams 15", RB beams 12" … (a floor each)</option><option value="mark">Per beam mark — FB-1, FB-2 … (every mark its own)</option></select></div>
       <div class="fg"><label>Narrowest beam (in)</label><input type="text" id="bmMin" value="4"></div><div class="fg"><label>Widest beam (in)</label><input type="text" id="bmMax" value="48"></div>
       <div class="fg"><label>Depth (ft) — when no label gives it</label><input type="text" id="bmH" placeholder="blank = length only (Rft)"></div>
-      <div class="fg"><label title="The slab agent measures a slab over its beams: the beams' concrete is then only what hangs below it">Slab over the beams (in)</label><input type="text" id="bmS" placeholder="blank = full depth${slabHere().t ? " · here " + esc(String(+(slabHere().t * 12).toFixed(2))) + '&quot;' : ""}"></div>
+      <div class="fg"><label title="The slab agent measures a slab over its beams: the beams' concrete is then only what hangs below it">Slab over the beams (in)</label><input type="text" id="bmS" placeholder="${slabHere().t ? "blank = " + esc(String(+(slabHere().t * 12).toFixed(2))) + '&quot; (' + esc(slabHere().from) + ") · 0 = full depth" : "blank = full depth"}"></div>
       <div class="fg w2"><label>Where</label>${whereSel("bmW", {view: true})}</div></div>
     <p class="small" style="margin-top:6px">${WHERE_SAY}</p>
     ${Ly || scan ? "" : `<p class="small" style="margin-top:6px;color:var(--amber)">${lys.length ? "No layer here is named like a beam layer (S-Beam, BEAM, BM)" : "This page has no layers (a PDF plotted flat, or from Revit)"}: the agent finds the beams by their shape — two parallel lines a beam's width apart, in the layer or line style drawn most so${pic ? ", or in the page's picture (Revit prints a whole sheet as a picture when a view on it is shaded)" : ""} — and the columns and walls by their outlines. Check what it draws closely${lys.length ? ", or pick the beams' layer above" : ""}.</p>`}
     ${scan ? '<p class="small" style="margin-top:6px">A scan: the beams are found from the lines read off its picture — dashed edges (a beam under the slab) included. Box the framing plan so dimensions and the title block stay out.</p>' : ""}
     <p class="small" style="margin-top:6px">Each span is marked AI with its beam mark as its name; a span with no mark of its own takes the mark of the span it continues. Run it again to replace what it drew.</p>`, "Draw centre lines",
-    () => { const a = +$("bmMin").value, b = +$("bmMax").value, h = $("bmH").value.trim() ? uParse($("bmH").value) : 0, sl = $("bmS").value.trim() ? +$("bmS").value.replace(/["”]/g, "") : 0; if (!(sl === 0 || (sl >= 3 && sl <= 36))) return "The slab over the beams is in inches (3 to 36), or blank"; if (!(a > 0) || !(b > a)) return "Give the narrowest and widest beam in inches"; if (isNaN(h)) return "The depth is decimal feet";
-      return {group: $("bmG").value, wMin: a, wMax: b, h, slab: sl / 12, page: $("bmW").value !== "view", where: $("bmW").value, from: $("bmF") ? $("bmF").value : ""}; });
+    () => { const a = +$("bmMin").value, b = +$("bmMax").value, h = $("bmH").value.trim() ? uParse($("bmH").value) : 0, sl = $("bmS").value.trim() ? +$("bmS").value.replace(/["”]/g, "") : null; if (!(sl === null || sl === 0 || (sl >= 3 && sl <= 36))) return "The slab over the beams is in inches (3 to 36), 0 for full depth, or blank"; if (!(a > 0) || !(b > a)) return "Give the narrowest and widest beam in inches"; if (isNaN(h)) return "The depth is decimal feet";
+      return {group: $("bmG").value, wMin: a, wMax: b, h, slab: sl === null ? null : sl / 12, page: $("bmW").value !== "view", where: $("bmW").value, from: $("bmF") ? $("bmF").value : ""}; });
   if (!v) return;
   S.beamFrom = S.beamFrom || {}; S.beamFrom[S.fileId] = v.from; const bx = await whereBox(v.where); if (bx === false) return;
   const r = await areaRun("beams", bx, async () => { busy("Finding beams…"); await new Promise(r2 => setTimeout(r2, 20)); try { return await beamsAgent(Object.assign(v, {busy})); } finally { busy(""); } });
@@ -19329,12 +19418,17 @@ async function beamsDialog(){
 function beamReport(r){
   aiLog("tool", `🏗 <b>${r.spans} beam span${r.spans === 1 ? "" : "s"}</b>, <b>${uLenT(r.total_length_ft)}</b> of centre line ${r.scope === "view" ? "in the part on screen" : r.scope === "box" ? "inside the boxed area" : "on the page"} — widths ${r.widths_in.map(w => w + "\"").join(", ")}<table style="width:100%;border-collapse:collapse;font-size:11px;margin-top:6px"><tr><th align="left">Condition</th><th align="right">Spans</th><th align="right">Marks</th><th align="right">Length</th><th align="right">Concrete</th></tr>${r.conditions.map(c => `<tr><td>${esc(c.cond)}</td><td align="right">${c.spans}</td><td align="right">${c.marks}</td><td align="right">${uLenT(c.length_ft)}</td><td align="right">${c.cft ? uVol(c.cft) : "—"}</td></tr>`).join("")}</table>`);
   const notes = [], inn = v => +(v * 12).toFixed(2) + "\"";
-  if (r.full_cft && r.slab_ft) notes.push(`H is the depth <b>below the ${inn(r.slab_ft)} slab</b>: ${uVol(r.below_cft)} (${uVol(r.full_cft)} at full depth)`);
-  else if (r.full_cft) notes.push(`H is the <b>full depth</b>: ${uVol(r.full_cft)}` + (r.slab_here ? `. The slab here is ${inn(r.slab_here)} (${esc(r.slab_from)}): below it the beams are ${uVol(r.below_cft)} — if the slab is measured over its beams, type <i>beams below slab</i>` : ". If the slab is measured over its beams, give its thickness in 🏗 Beams so it is not counted twice"));
-  if (r.no_depth) notes.push(`<b>${r.no_depth} span${r.no_depth === 1 ? " has" : "s have"} no depth</b> on the drawing: length only until you give H`);
+  if (r.cc_ft) notes.push(`Clear length, face to face: <b>${uLenT(r.clear_ft)}</b> (centre to centre of the supports ${uLenT(r.cc_ft)})`);
+  if (r.full_cft && r.slab_ft) notes.push(`H is the depth <b>below the ${inn(r.slab_ft)} slab</b>${r.slab_from && Math.abs(r.slab_here - r.slab_ft) < 0.002 ? " (" + esc(r.slab_from) + ")" : ""}, which runs over the beams: ${uVol(r.below_cft)} (${uVol(r.full_cft)} at full depth). Full depth instead: slab 0 in 🏗 Beams, and take the beams' widths off the slab`);
+  else if (r.full_cft) notes.push(`H is the <b>full depth</b>: ${uVol(r.full_cft)}` + (r.slab_here ? `. The slab here is ${inn(r.slab_here)} (${esc(r.slab_from)}): below it the beams are ${uVol(r.below_cft)}. At full depth take the beams' widths off the slab, or it is counted twice` : " — <b>to check</b>: no slab thickness is known here. If the slab runs over the beams, give it in 🏗 Beams so it is not counted twice"));
+  if (r.no_depth) notes.push(`<b>${r.no_depth} span${r.no_depth === 1 ? " has" : "s have"} no depth</b> on the drawing: length only until you give H — ${(r.no_depth_marks || []).slice(0, 12).map(esc).join(", ")}`);
+  if (r.usual) notes.push(`<b>${r.usual} span${r.usual === 1 ? " has" : "s have"} no depth</b> on the drawing: this floor's usual depth was taken — check ${r.usual === 1 ? "it" : "them"}`);
+  const DF = {label: "its own label", schedule: "the beam schedule on the sheet", mark: "another beam of the same mark", span: "the span it continues", usual: "this floor's usual depth"}; if (r.depth_from && r.depth_from.length) notes.push("Depth from " + r.depth_from.map(([f, n]) => DF[f] + ": " + n).join(", "));
+  if (r.twice && r.twice.length) notes.push("<b>The schedule gives " + r.twice.slice(0, 6).map(esc).join(", ") + " two sizes</b>: neither was taken");
   if (r.tapered) notes.push(r.tapered + " beam" + (r.tapered === 1 ? " tapers" : "s taper") + ": T is the mean of the two ends");
   if (r.curved) notes.push(r.curved + " curved beam" + (r.curved === 1 ? "" : "s") + ", measured along the curve");
   if (r.loose) notes.push("Only straight beams of one width are found on a page without a beam layer: look for curved or tapering ones yourself");
+  if (r.alone && r.alone.n) notes.push(r.alone.n + " short pair" + (r.alone.n === 1 ? "" : "s") + " of lines (" + uLenT(r.alone.ft) + ") that touch no column, wall or other beam " + (r.alone.n === 1 ? "was" : "were") + " left out — draw any that is a beam");
   if (r.kept) notes.push(keptSay(r.kept).trim().replace(/\.$/, ""));
   if (r.inherited) notes.push(r.inherited + " span" + (r.inherited === 1 ? "" : "s") + " took the mark of the span they continue");
   if (r.unmarked) notes.push("<b>" + r.unmarked + " span" + (r.unmarked === 1 ? " has" : "s have") + " no mark</b> — named blank: check them");
@@ -19352,7 +19446,7 @@ function beamReport(r){
   rccOfferLog(r.conditions.map(x => x.id), "rcc-beam");   // (offered: added only when the user clicks)
 }
 async function agentBeamsCmd(t){
-  let slab = 0; const bl = /\bbelow\s+(?:a\s+|the\s+)?(.*?)\s*(?:thick\s+)?slab\b/i.exec(t);   // "beams below 6" slab", "beams below slab" (its thickness as measured or noted here)
+  let slab = /\bfull\s+depth\b/i.test(t) ? 0 : null; const bl = /\bbelow\s+(?:a\s+|the\s+)?(.*?)\s*(?:thick\s+)?slab\b/i.exec(t);   // "beams below 6" slab", "beams below slab" (its thickness as measured or noted here)
   if (bl) { slab = bl[1] ? inchTyped(bl[1].replace(/([\d½¼¾])\s*$/, '$1"')) / 12 : slabHere().t; if (slab < 0.25 || slab > 3) slab = 0; if (!slab) return aiLog("err", bl[1] ? "The slab's thickness is not clear — type for example <i>beams below 6\" slab</i>." : "No slab thickness on this page yet — type it: <i>beams below 6\" slab</i>."); }
   const r = await beamsAgent({slab, page: !/\b(view|screen|here)\b/.test(t), group: /\bper\s+mark|\bby\s+mark|each\s+mark/.test(t) ? "mark" : /\bprefix|floor|level/.test(t) ? "prefix" : "width"});
   if (r.error) return aiLog("err", esc(r.error));

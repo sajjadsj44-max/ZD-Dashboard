@@ -69,6 +69,16 @@ const dxf = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9",
   await page.mouse.click(700, 450); await page.keyboard.press("Control+z"); await wait(300);
   const n3 = await T(() => zdTakeoff.P.proj.items.filter(i => i.beamAuto && /^B[12] —/.test((zdTakeoff.P.proj.conds.find(c => c.id === i.cond) || {}).name || "")).length);
   ok(n3 === 0, "Ctrl+Z takes the run back in one step (" + n3 + " left)");
+  console.log("the length billed, the depth and the slab");
+  const cc = await T(() => zdTakeoff.P.proj.items.filter(i => i.beamAuto).map(i => ({m: i.label, cc: i.cc, bd: i.bd, bds: i.bds, note: i.note || ""})).sort((a, b) => b.cc - a.cc));
+  ok(cc.filter(i => i.m === "B1" && near(i.cc, 25, 0.03)).length === 2 && cc.some(i => i.m === "B2" && near(i.cc, 16.625 + 0.625 + 0.75, 0.05)), "beside the clear length, centre to centre: B1 25 ft between 24\" columns, B2 half of B1's 15\" and half of the 18\" wall more (" + cc.map(i => i.m + " " + i.cc).join(", ") + ")");
+  const slabRun = async o => { await T(o => zdTakeoff.beamsAgent(Object.assign({page: true}, o)), o); return T(() => { const Z = zdTakeoff, k = Z.P.proj.scales[Z.S.key].ptPerFt; return Z.P.proj.items.filter(i => i.beamAuto).map(i => { const c = Z.P.proj.conds.find(x => x.id === i.cond); return {m: i.label, h: +c.h || 0, t: c.t, ft: Math.hypot(i.pts[1][0] - i.pts[0][0], i.pts[1][1] - i.pts[0][1]) / k, bd: i.bd, bds: i.bds}; }); }); };
+  const q1 = await slabRun({slab: 0.5}), b2 = q1.find(i => i.m === "B2"); ok(near(b2.h, 1, 1e-6) && near(b2.bd, 1.5, 1e-6), "a 6\" slab over the beams is taken off once: the 18\" beam is billed 12\" below it, its full depth kept (" + b2.h + ", " + b2.bd + ")");
+  await T(() => { const P = zdTakeoff.P.proj, S = zdTakeoff.S; P.conds.push({id: "CSL", name: "RCC slab", type: "area", unit: "Cft", t: 0.5, color: "#888"}); P.items.push({id: "ISL", cond: "CSL", file: S.fileId, page: S.pageNo, kind: "shape", pts: [[0, 0], [100, 0], [100, 100], [0, 100]], nos: 1}); });
+  const q2 = (await slabRun({})).find(i => i.m === "B2"), q3 = (await slabRun({slab: 0})).find(i => i.m === "B2"); ok(near(q2.h, 1, 1e-6) && near(q3.h, 1.5, 1e-6), "with a slab measured on the page it is taken off by itself; slab 0 asks for the full depth (" + q2.h + ", " + q3.h + ")");
+  // the hand sum: a 932 Sft slab 6" thick and one beam 18.5 ft long, 12" wide, 1.75 ft deep under it = 466 + 23.125 = 489.125 cft
+  ok(near(932 * 0.5 + 18.5 * b2.t * (1.75 - 0.5), 489.125, 1e-9) && near(b2.ft * b2.t * b2.h, 16.625, 0.02), "slab and beam together count no concrete twice: B2 is 16.625 × 1 × (1.5 − 0.5) = 16.625 cft (" + (b2.ft * b2.t * b2.h).toFixed(3) + ")");
+  await T(() => { const P = zdTakeoff.P.proj; P.items = P.items.filter(i => i.id !== "ISL"); P.conds = P.conds.filter(c => c.id !== "CSL"); });
   console.log("no layers at all (a PDF plotted flat, or from Revit)");
   const r4 = await T(async () => { const Z = zdTakeoff, g = Z.S.geo[Z.S.key], keep = g.layerIds; g.layerIds = []; try { const r = await Z.beamsAgent({page: true}); const k = Z.P.proj.scales[Z.S.key].ptPerFt;
     return Object.assign(r, {its: Z.P.proj.items.filter(i => i.beamAuto).map(i => ({mark: i.label, ft: Math.hypot(i.pts[1][0] - i.pts[0][0], i.pts[1][1] - i.pts[0][1]) / k, w: i.bw * 12})).sort((a, b) => b.ft - a.ft)}); } finally { g.layerIds = keep; } });
@@ -76,6 +86,32 @@ const dxf = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9",
   const f4 = (r4.its || []).map(i => i.mark + " " + i.ft.toFixed(2) + " ft " + i.w.toFixed(1) + "\"").join(", ");
   ok(r4.spans === 3 && r4.its.filter(i => i.mark === "B1" && near(i.ft, 23, 0.02) && near(i.w, 15, 0.01)).length === 2 && r4.its.some(i => i.mark === "B2" && near(i.ft, 16.625, 0.02) && near(i.w, 12, 0.01)),
     "…the same 3 spans: the columns found by their outlines, the hatched wall as a wall, the centre line between B1's edges not an edge (" + f4 + ")");
+  console.log("a framing plan plotted flat: every dash a line of its own, the concrete drawn as specks");
+  const flat = await T(() => { const Z = zdTakeoff, k = 9, segs = [], ln = (x0, y0, x1, y1, st) => segs.push([x0 * k, y0 * k, x1 * k, y1 * k, 0, 0, st || 0]); let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const box = (x0, y0, x1, y1) => { ln(x0, y0, x1, y0); ln(x1, y0, x1, y1); ln(x1, y1, x0, y1); ln(x0, y1, x0, y0); }, specks = (x0, y0, x1, y1) => { for (let i = 0; i < 9 * (x1 - x0) * (y1 - y0); i++) { const x = x0 + 0.1 + rnd() * (x1 - x0 - 0.2), y = y0 + 0.1 + rnd() * (y1 - y0 - 0.2); ln(x, y, x + 0.05, y + 0.03, 1); } };
+    const dash = (x0, y0, x1, y1) => { const L = Math.hypot(x1 - x0, y1 - y0), u = [(x1 - x0) / L, (y1 - y0) / L]; for (let t = 0; t < L; t += 1.5) { const e = Math.min(L, t + 1); if (e - t > 0.05) ln(x0 + u[0] * t, y0 + u[1] * t, x0 + u[0] * e, y0 + u[1] * e, 2); } };
+    for (const x of [0, 25, 50]) for (const y of [0, 20]) { box(x - 1, y - 1, x + 1, y + 1); specks(x - 1, y - 1, x + 1, y + 1); }   // six 24" columns
+    for (const y of [0, 20]) for (const x of [0, 25]) for (const o of [-0.5, 0.5]) dash(x + 1, y + o, x + 24, y + o);          // four 12" beams of 23 ft between them
+    for (const x of [0, 25, 50]) for (const o of [-0.5, 0.5]) dash(x + o, 1, x + o, 19);                                     // three of 18 ft
+    box(60, -8, 61, 28); specks(60, -8, 61, 28); for (const o of [-0.5, 0.5]) dash(51, o, 60, o);                            // an RCC wall 12" thick, 36 ft long, and a 9 ft beam up to it
+    ln(80, 40, 86, 40, 2); ln(80, 41, 86, 41, 2);                                                                            // two lines by themselves: no beam
+    const src = Z.beamSource({segs, styles: []}, segs.map((_, i) => i), k, [], {}), F = Z.beamCore(src.segs, src.kind, [], k, {loose: true, specks: src.specks}), L = r => Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]) / k;
+    return {n: F.runs.length, by: F.runs.map(r => +L(r).toFixed(1)).sort((a, b) => b - a), w: F.runs.map(r => +(r.w * 12).toFixed(1)), wall: F.runs.filter(r => r.a[0] > 59.9 * k && r.b[0] > 59.9 * k).length, alone: F.alone}; });
+  ok(flat.n === 8 && flat.by.join() === "23,23,23,23,18,18,18,9" && flat.w.every(w => near(w, 12, 0.3)), "8 spans, each from face to face though its edges are dashes: 4 × 23, 3 × 18 and 1 × 9 ft, 12\" wide (" + flat.by + ")");
+  ok(flat.wall === 0, "the RCC wall, two lines full of specks, is no beam, and the beam stops at its face");
+  ok(flat.alone && flat.alone.n === 1 && near(flat.alone.ft, 6, 0.1), "two lines that touch no column or wall are left out, and counted (" + JSON.stringify(flat.alone) + ")");
+  console.log("the labels: one names one beam, the size as it is written, or from the sheet's schedule");
+  const lab = await T(() => { const Z = zdTakeoff, k = 9, segs = [], kind = [], ln = (x0, y0, x1, y1, q) => { segs.push([x0 * k, y0 * k, x1 * k, y1 * k, 0]); kind.push(q); }, beam = (x0, x1, y, w) => { for (const o of [-w / 2, w / 2]) ln(x0, y + o, x1, y + o, 1); };
+    const col = (x, y0, y1) => { ln(x - 1, y0, x + 1, y0, 2); ln(x + 1, y0, x + 1, y1, 2); ln(x + 1, y1, x - 1, y1, 2); ln(x - 1, y1, x - 1, y0, 2); }; for (const x of [0, 25]) { col(x, -1, 5); col(x, 29, 31); col(x, 59, 61); }
+    beam(1, 24, 0, 1); beam(1, 24, 4, 1); beam(1, 24, 30, 1); beam(1, 24, 60, 0.75);                                           // two 12" beams 4 ft apart, one far off, one 9" wide
+    const tx = (s, x, y) => ({s, x: x * k, y: y * k, w: s.length * 4, h: 6, r: 0}), T = [tx("B5 [12x24]", 10, 1.6), tx("C1", 2, -0.8), tx("W1", 20, 5.4), tx("RB2", 10, 31.8), tx("FB3 (230x600)", 10, 61.6),
+      tx("MARK", 60, 0), tx("SIZE", 70, 0), tx("RB1", 60, 2), tx("9x18", 70, 2), tx("RB2", 60, 4), tx("12x30", 70, 4), tx("RB3", 60, 6), tx("12x36", 70, 6)];
+    const F = Z.beamCore(segs, kind, T, k, {}); return {runs: F.runs.map(r => ({y: Math.round(r.a[1] / k), mark: r.mark || "", d: r.depth ? +(r.depth * 12).toFixed(1) : 0, from: r.from || "", flag: r.flag || ""})).sort((a, b) => a.y - b.y), lonely: F.lonely.map(m => m.t.s), sch: F.schedule}; });
+  const at = y => lab.runs.find(r => r.y === y) || {};
+  ok(lab.runs.length === 4 && at(0).mark === "B5" && at(0).d === 24 && !at(4).mark && !at(4).d, "one label between two beams names the nearer one; the other is left without a mark, to check (" + JSON.stringify(lab.runs.slice(0, 2)) + ")");
+  ok(!lab.runs.some(r => /^[CW]/.test(r.mark)) && !lab.lonely.length, "C1 and W1 beside a beam are a column's and a wall's mark, not the beam's");
+  ok(at(30).mark === "RB2" && at(30).d === 30 && at(30).from === "schedule" && lab.sch === 3, "RB2 has no size on the plan: 30\" deep from the schedule on the sheet");
+  ok(at(60).mark === "FB3" && Math.abs(at(60).d - 23.6) < 0.05 && !at(60).flag, "FB3 (230x600) is in millimetres: 23.6\" deep");
   console.log("a page that is a picture (a Revit sheet printed as one, a scan)");
   const pic = await T(() => { const Z = zdTakeoff, W = 600, H = 200, g = new Uint8Array(W * H).fill(255), box = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) g[y * W + x] = v; };
     box(50, 84, 82, 116, 110); box(450, 84, 482, 116, 110);   // two 24" columns, filled grey (4 px a point, 4 pt a foot: 16 px a foot)
