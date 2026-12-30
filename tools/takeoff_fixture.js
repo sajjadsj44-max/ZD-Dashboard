@@ -39,8 +39,8 @@ function page2(){
 }
 function page3(){ return ["0.6 w", "100 300 m 190 300 l S", "BT /F1 8 Tf 130 308 Td (10'-0\") Tj ET"].join("\n"); }
 
-function makePdf(){
-  const pages = [[842, 595, page1()], [A3W, A3H, page2()], [842, 595, page3()]];
+function makePdf(o){   // o.two: page 1 with a second plan beside it, 300 pt to the right — OFFICE and PANTRY, the same sizes
+  const p1c = page1(), pages = [[842, 595, o && o.two ? p1c + "\nq 1 0 0 1 300 0 cm\n" + p1c.replace("(BED ROOM)", "(OFFICE)").replace("(STORE)", "(PANTRY)").replace(/BT[^\n]*SCALE[^\n]*ET/, "") + "\nQ" : p1c], [A3W, A3H, page2()], [842, 595, page3()]];
   const objs = [];   // index 0 = obj 1
   objs.push("<< /Type /Catalog /Pages 2 0 R >>");
   objs.push(null);   // pages, filled below
