@@ -606,7 +606,7 @@ function mutate(fn, label){
 /* the shape being drawn keeps its own history in steps: a click is one step, an arc (many points) is one step, so
    Ctrl+Z / Backspace take back the last click or the whole arc and Ctrl+Y puts it back. With nothing being drawn,
    Ctrl+Z / Ctrl+Y step through the project history. */
-const DRAFT_TOOLS = ["draw", "ded", "dedrect", "measure", "angle", "radius", "fence", "area", "rect", "open", "cal", "circle", "polygon", "vp", "floorbox", "cloud", "arrow", "dimension", "hilite", "vsearch", "typref",
+const DRAFT_TOOLS = ["draw", "ded", "dedrect", "measure", "angle", "radius", "fence", "splitarea", "area", "rect", "open", "cal", "circle", "polygon", "vp", "floorbox", "cloud", "arrow", "dimension", "hilite", "vsearch", "typref",
   "mk_polyline", "mk_polygon", "mk_line", "mk_box", "mk_ellipse", "mk_link", "mk_redact", "mk_erase", "mk_callout", "mk_text", "mk_stamp", "mk_image"];
 function draftPush(pts, arc){
   if (!S.draftSteps || S.draftSteps.reduce((a, n) => a + n, 0) !== S.draft.length) S.draftSteps = S.draft.map(() => 1);
@@ -628,7 +628,7 @@ function draftBack(){   // take back the last step of the shape being drawn -> t
   draftBtns(); draw(); return true;
 }
 function undoAny(){
-  if (S.drag && (S.drag.vertex != null || S.drag.move)) return cancelDrag();
+  if (S.drag && (S.drag.vertex != null || S.drag.side != null || S.drag.move)) return cancelDrag();
   if (draftBack()) return;
   S.draftRedo = []; undo();
 }
@@ -2331,7 +2331,7 @@ async function typeDialog(){
    (the room's core). The core is grown back out over the thin lines to the wall faces, pockets narrower than the
    furniture setting are filled (furniture against a wall), and the outline is traced, squared up when the room is
    rectilinear (the bulge through a door opening is dropped there) and snapped onto the wall lines. */
-const AUTO_DEF = {src: "image", gap: 4, minLen: 0.5, pocket: 7, skipDoors: true, dashBound: true, wall: null, show: false, layers: true, confirm: false, square: true, trace: true, open: "name"};
+const AUTO_DEF = {src: "image", gap: 4, minLen: 0.5, pocket: 7, skipDoors: true, dashBound: true, wall: null, show: false, layers: true, confirm: false, square: true, trace: true, open: "name", hover: true};
 const autoOpt = () => Object.assign({}, AUTO_DEF, (P.proj && P.proj.auto) || {});
 function segsIn(g, x0, y0, x1, y1){   // lines in a box — not those on PDF layers switched off
   const c = g.cell, ids = new Set(), off = layerOffIx(g);
@@ -2975,10 +2975,10 @@ function widen(m, W, H, r){   // every ink pixel widened to a disc of radius r p
   return out;
 }
 async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for this one trace (a smaller door gap for a small room)
-  if (!(over && over.noTrace)) { const tr = await traceAt(seed); if (tr) return tr; }   // a page with wall layers: the space as the whole-floor trace found it
+  if (!(over && over.noTrace)) { const tr = await traceAt(seed, !!(over && over.cancel)); if (tr) return tr; }   // a page with wall layers: the space as the whole-floor trace found it
   const k = hereScale(seed), g = S.geo[S.key] || {segs: [], grid: new Map(), cell: 24, styles: []};
   if (!k) return {err: "Set the page scale first (K) — the door gap and wall offsets are in feet."};
-  const o = Object.assign(autoOpt(), over || {}), img = o.src !== "vector";
+  const o = Object.assign(autoOpt(), over || {}), img = o.src !== "vector", brk = async () => { await breathe(); if (o.cancel && o.cancel()) throw new Error("cancelled"); };   // (a room traced only to be shown under the mouse stops when the mouse has gone on)
   if (!img && !g.segs.length) return {err: "This page has no vector lines — switch Auto area settings (⚙) to ‘walls from the drawing image’."};
   for (const [half, pxFt] of o.raster ? [[60, 0.1]] : [[45, 0.06], [110, 0.14], [240, 0.3]]) {
     const px = pxFt * k, W = Math.ceil(2 * half * k / px), H = W, x0 = seed[0] - half * k, y0 = seed[1] - half * k;
@@ -3018,10 +3018,10 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
       const d = ctx.getImageData(0, 0, W, H).data, b = new Uint8Array(W * H); for (let i = 0; i < b.length; i++) b[i] = d[i * 4 + 3] > 24 ? 1 : 0; return b; };
     let thin, bar, ink = null;
     if (img) { ink = await inkMask(x0, y0, W, H, px, Math.max(o.minLen, 1) * k / px, o.dashBound, k, (ids.doorIds || []).map(i => g.segs[i]).concat(ids.hatch || []), ocb, ids.map(i => g.segs[i]).filter(s => darkLine(g, s, px))); thin = ink.thin;   // a solid door swing stays in: its area is a pocket, added back
-      if (ids.doors.length) { const dl = raster(2 * px, true); for (let i = 0; i < N; i++) if (dl[i]) { thin[i] = 1; ink.big[i] = 1; } }
-      await breathe(); bar = widen(ink.big, W, H, o.gap * k / px / 2); }
+      if (ids.doors.length && !o.bare) { const dl = raster(2 * px, true); for (let i = 0; i < N; i++) if (dl[i]) { thin[i] = 1; ink.big[i] = 1; } }
+      await brk(); bar = widen(ink.big, W, H, o.gap * k / px / 2); }
     else { thin = raster(2 * px); bar = raster(Math.max(o.gap * k, 2 * px)); }
-    await breathe();
+    await brk();
     if (g.segs.length) { const cav = wallCavities(x0, y0, W, H, px, k, img ? ink.big : null, ids); for (let i = 0; i < N; i++) if (cav[i]) thin[i] = 1; }   // hollow walls are wall, not a recess of the room
     if (fences.length) { const fm = fenceMask(); for (let i = 0; i < N; i++) if (fm[i]) { thin[i] = 1; bar[i] = 1; } }   // the user's fences close what the drawing leaves open
     if (o.raster) return {thin, x0, y0, px, W, H};
@@ -3032,7 +3032,7 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
         done.forEach(it => { ctx.beginPath(); it.pts.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fill(); });
         const d = ctx.getImageData(0, 0, W, H).data; for (let i = 0; i < N; i++) if (d[i * 4 + 3] > 128) { thin[i] = 1; bar[i] = 1; } } }
     if (o.show) S.autoShow = {key: S.key, x0, y0, px, W, H, url: maskUrl(thin, W, H)};
-    await breathe(); const named = labelMask(x0, y0, W, H, px, o.own), vm = voidMask(x0, y0, W, H, px), keepOut = vm.n ? named.map((v, i) => v || vm[i]) : named;
+    await brk(); const named = labelMask(x0, y0, W, H, px, o.own), vm = voidMask(x0, y0, W, H, px), keepOut = vm.n ? named.map((v, i) => v || vm[i]) : named;
     // the click in a space narrower than the door gap (a passage, a corridor as wide as a door): its width and length here
     const csx = Math.floor((seed[0] - x0) / px), csy = Math.floor((seed[1] - y0) / px); let passage = null;
     if (csx > 0 && csy > 0 && csx < W - 1 && csy < H - 1 && !thin[csy * W + csx] && bar[csy * W + csx]) {
@@ -3044,7 +3044,7 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
     const sb = seedIn(bar, rpx), sa = seedIn(thin, 4);
     let m;
     if (sb >= 0) {
-      await breathe(); const B = fill(bar, sb, true); if (!B) continue; await breathe();
+      await brk(); const B = fill(bar, sb, true); if (!B) continue; await brk();
       m = B.m; let front = []; for (let i = 0; i < N; i++) if (m[i]) front.push(i);
       for (let layer = 0; layer < rpx && front.length; layer++) {
         const nf = [];
@@ -3055,7 +3055,7 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
       // A: the thin lines with the door swings' openings closed. What A reaches beyond B is added back where it is too
       // narrow to be a room of its own (the strip beside a bed or a wardrobe); a part with an open core of its own is the
       // next room, through an opening with no door drawn, and stays out.
-      await breathe(); const A = sa >= 0 ? fill(thin, sa, false) : null; await breathe();
+      await brk(); const A = sa >= 0 ? fill(thin, sa, false) : null; await brk();
       if (A) {
         const seen = new Uint8Array(N), st = new Int32Array(N);
         for (let i0 = 0; i0 < N; i0++) {
@@ -3075,13 +3075,13 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
       if (!A) return {err: "This space is narrower than the door gap (" + uLenT(o.gap) + ") and is not closed — lower ‘Close gaps’ in the auto-area settings (⚙), or draw it.", passage};
       m = A.m;
     }
-    await breathe();
-    if (o.pocket > 0) { for (let pass = 0; pass < 2; pass++) { await breathe(); fillPockets(m, thin, W, H, Math.max(1.5, o.pocket / 2 + 0.5) * k / px, (o.pocket * k / px) ** 2 * 1.2, k / px, 2 * (k / px) ** 2, keepOut); } await breathe(); closeMask(m, W, H, Math.min(o.pocket, 3) * k / px / 2); }
+    await brk();
+    if (o.pocket > 0) { for (let pass = 0; pass < 2; pass++) { await brk(); fillPockets(m, thin, W, H, Math.max(1.5, o.pocket / 2 + 0.5) * k / px, (o.pocket * k / px) ** 2 * 1.2, k / px, 2 * (k / px) ** 2, keepOut); } await brk(); closeMask(m, W, H, Math.min(o.pocket, 3) * k / px / 2); }
     const wetN = o.annex === false ? 0 : annexJoin(m, thin, swingMask(ids.swings, x0, y0, W, H, px), W, H, px, k, x0, y0);   // the room's passage behind a threshold line, a bath's shower behind its partition
     let partial = false;
     if (passage) { let n = 0; if (passage.horiz) { for (let x = 0; x < W; x++) if (m[csy * W + x]) n++; } else for (let y = 0; y < H; y++) if (m[y * W + csx]) n++;
       partial = n * px / k < 0.6 * passage.along; }   // the outline takes in less than 60 % of the passage's length: a piece by a doorway, not the passage
-    await breathe(); const loop = outerLoop(m, W, H); if (!loop || loop.length < 4) return {err: "No closed space found at that point.", passage};
+    await brk(); const loop = outerLoop(m, W, H); if (!loop || loop.length < 4) return {err: "No closed space found at that point.", passage};
     let Q = dpClosed(loop.map(p => [x0 + p[0] * px, y0 + p[1] * px]), 1.6 * px);
     const sq = squareUp(Q, 3 * px, o.gap * k, Math.max(o.gap, o.pocket) * k, k);
     Q = sq ? (ids.length ? snapToWalls(sq, g, ids, Math.max(4 * px, 0.35 * k), k, px, ids.doors) : offsetPoly(sq, (img ? 1.5 : 1) * px))
@@ -3123,7 +3123,16 @@ async function autoRoom(seed, over){   // -> {pts} or {err}; over: settings for 
         all++; if (L > 1.5 * k && e / (n - 1) > 0.6) on++; }
       if (on) warn = "bounded on " + (on === 1 ? "one side" : on + " sides") + " by a dashed line — a grid line or an open edge? Check the outline"; }
     if (!warn && g.segs.length && ids.length) { const sup = lineSupport(Q, g, k); if (sup < 0.75) warn = "only " + Math.round(sup * 100) + " % of the outline follows the drawing's lines — something (text, a watermark, a gap) may have broken a wall; check it"; }
-    return {pts: Q, rect: !!sq, passage, partial, holes, warn, wet: wetN, thr};
+    const closed = [];   // the openings it closed: where the outline runs along no line of the drawing, and the doors on it
+    if (o.cancel || o.wantClosed) { const raw = img ? ink.raw : null, near = (m, w) => closed.some(q => dist(q.m, m) < 0.6 * Math.max(w, q.w) * k);
+      ids.doors.forEach(d => { const w = Math.hypot(d[2] - d[0], d[3] - d[1]) / k, m = [(d[0] + d[2]) / 2, (d[1] + d[3]) / 2]; if (w < 1.2 || w > 12 || near(m, w)) return;
+        if (Q.some((q, i) => distSeg(m, q, Q[(i + 1) % Q.length]) < 0.9 * k)) closed.push({m, w, a: [d[0], d[1]], b: [d[2], d[3]]}); });
+      if (raw) Q.forEach((q, i) => { const e = Q[(i + 1) % Q.length], L = dist(q, e), n = Math.floor(L / (0.1 * k)); if (n < 12) return; let s0 = -1;
+        for (let j = 0; j <= n + 1; j++) { const t = Math.min(1, j / n), x = Math.round((q[0] + (e[0] - q[0]) * t - x0) / px), y = Math.round((q[1] + (e[1] - q[1]) * t - y0) / px); let on = j > n;
+          for (let dy = -3; dy <= 3 && !on; dy++) for (let dx = -3; dx <= 3 && !on; dx++) { const u = x + dx, v = y + dy; on = u >= 0 && v >= 0 && u < W && v < H && !!raw[v * W + u]; }
+          if (!on) { if (s0 < 0) s0 = j; continue; }
+          if (s0 >= 0) { const w = (j - s0) * L / n / k + 0.4, P = f => [q[0] + (e[0] - q[0]) * f, q[1] + (e[1] - q[1]) * f], a = P(Math.max(0, s0 / n)), b = P(Math.min(1, (j - 1) / n)), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (w >= 1.6 && w <= 14 && !near(m, w)) closed.push({m, w, a, b}); s0 = -1; } } }); }
+    return {pts: Q, rect: !!sq, passage, partial, holes, warn, wet: wetN, thr, closed};
   }
   return {err: "The space leaks — an opening wider than the door gap (" + uLenT(autoOpt().gap) + ") joins it to the outside. Raise ‘Close gaps’ (⚙ next to Auto area) or draw it."};
 }
@@ -3206,8 +3215,8 @@ async function autoAt(p, nc){   // nc: a new area condition, added with the outl
   busy("Finding the room…"); S.autoBusy = true;
   const key = S.key;
   await new Promise(r => setTimeout(r, 20));
-  const t0 = performance.now(); let res; try { res = await autoRoomGuarded(p); } catch (e) { res = {err: "Auto area failed: " + (e.message || e)}; }
-  busy(""); S.autoBusy = false; kpiLog("auto", {ms: Math.round(performance.now() - t0), err: !!res.err, flag: !!(res.leak || res.short || res.warn), holes: (res.holes || []).length});
+  const t0 = performance.now(); let res = aoTaken(p); if (!res) try { res = await autoRoomGuarded(p); } catch (e) { res = {err: "Auto area failed: " + (e.message || e)}; }
+  aoHide(); busy(""); S.autoBusy = false; kpiLog("auto", {ms: Math.round(performance.now() - t0), err: !!res.err, flag: !!(res.leak || res.short || res.warn), holes: (res.holes || []).length});
   if (S.key !== key || !(nc || cond(c.id))) return toast("The page changed while the room was traced — nothing added; click again", 4000);   // never a room of one page put on another
   if (res.err) { toast(res.err, 6000); if (/leaks|not closed|No closed/.test(res.err)) await leakShow(p, c); return; }   // (the gap it runs out through, marked with "Close here")
   if (autoOpt().confirm) {   // "show me the boundary before it is added": accept, trace again with a tighter / wider door gap, or cancel
@@ -3227,7 +3236,7 @@ async function autoAt(p, nc){   // nc: a new area condition, added with the outl
     flag: res.leak ? "leaks — " + res.leak : res.short ? res.short : res.warn ? res.warn : res.rect || (res.holes || []).length ? "" : "not square — check the outline"}), id = its.room.id, ths = its.filter(i => i.det.how === "thresh");
   mutate(() => { if (nc && !P.proj.conds.includes(nc)) P.proj.conds.push(nc); P.proj.items.push(...its); }, "Auto area");
   if (nc) { S.cond = nc.id; renderConds(); }
-  S.sel = id; draw(); renderSheet(); renderProps();   // (Properties shows the room just traced, which its edits go to)
+  S.sel = id; S.aoLast = id; draw(); renderSheet(); renderProps();   // (Properties shows the room just traced, which its edits go to; Shift+click joins the next space to it)
   const k = hereScale(p), per = " · perimeter " + uLenT(polyLen(res.pts, true) / k);   // the area and its perimeter
   if (res.short && !res.leak) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — " + res.short + ".", 9000);
   if (res.leak && await leakShow(p, c, its.map(i => i.id))) return toast("⚠ " + (nm || "Room") + " " + uArea(polyArea(res.pts) / k / k) + per + " — it still leaks (" + res.leak + "): the gap is marked in orange", 7000);
@@ -3249,11 +3258,12 @@ function roomItems(res, c, o){   // res: autoRoom's result; o: {label, how, src,
   const out = [Object.assign({id, cond: c.id, kind: "shape", pts: res.pts, label: nm}, base, {det: {how, src, gap, note: o.note != null ? o.note : res.note || "", flag: o.flag || "", a0: A(res.pts), pts0: res.pts.map(q => q.slice()), at, holes: H.map(h => ({name: h.name, a: A(h.pts)}))}}, res.ver ? {ver: res.ver} : {})];
   H.forEach(h => out.push(Object.assign({id: uid("I"), cond: c.id, kind: "ded", pts: h.pts, label: h.name + " (void in " + (nm || "room") + ")"}, base, {det: {how: "auto-void", of: id, src, gap, pts0: h.pts.map(q => q.slice()), a0: A(h.pts), at, flag: ""}})));
   if (roomRule(c) === "floor" && !(res.trace && res.trace.kind === "threshold")) { const fam = famIds(c), mine = P.proj.items.concat(o.also || []).filter(i => fam.has(i.cond) && i.file === S.fileId && i.page === S.pageNo && i.kind === "shape");
-    let n = P.proj.items.concat(o.also || []).filter(i => i.file === S.fileId && i.page === S.pageNo && i.det && i.det.how === "thresh").length;
+    let n = thNo(o.also);
     (res.thr || []).forEach(t => { const m = polyCentroid(t.pts); if (mine.some(i => pointInPoly(m, itemPoly(i)))) return;   // (its floor is in this finish already: the room on its other side, or an outline drawn with it)
       out.push(Object.assign({id: uid("I"), cond: c.id, kind: "shape", pts: t.pts.map(q => q.slice()), label: "TH-" + String(++n).padStart(3, "0") + " THRESHOLD " + (t.w ? apFtIn(t.w, 2) : "") + " (" + ([nm || "room", t.to].filter(Boolean).join(" | ")).slice(0, 70) + ")"}, base, {det: {how: "thresh", of: id, src, gap, pts0: t.pts.map(q => q.slice()), a0: A(t.pts), at, flag: "", note: "the floor in the door opening, its own piece"}}, res.ver ? {ver: {st: "walls", note: "between the two faces of the wall", by: res.ver.by, at}} : {})); }); }
   const ths = out.filter(i => i.det.how === "thresh"), all = ths.concat(out.filter(i => !ths.includes(i))); all.room = out[0]; return all;
 }
+const thNo = also => P.proj.items.concat(also || []).reduce((a, i) => onPage(i) && i.det && i.det.how === "thresh" ? Math.max(a, +((/^TH-(\d+)/.exec(i.label || "") || [])[1] || 0)) : a, 0);   // the last threshold number used on this page
 const roomNet = (its, k) => its.reduce((a, i) => a + (i.kind === "ded" ? -1 : 1) * polyArea(i.pts), 0) / k / k;
 /* ---- where a room leaks: the widest way out of the clicked space is followed on the walls' picture, and its first narrow place is
    the opening nobody closed. It is marked in orange with its width and a "Close here" button, which draws a Fence across it (kept
@@ -3293,6 +3303,152 @@ async function leakClose(){
     mutate(() => { P.proj.items = P.proj.items.filter(i => !(gone.has(i.id) && !i.locked && i.qa !== "checked" && !detEdited(i))); (P.proj.marks = P.proj.marks || []).push({id: uid("M"), type: "fence", file: S.fileId, page: S.pageNo, pts, text: "", color: "#ff7a00", at: new Date().toISOString()}); }, "Close a gap");
     if (!L.nc) S.cond = c.id; await autoAt(L.p, L.nc); });
 }
+/* ---- the room under the mouse (Auto area tool): its outline, net area and the openings it closed, before the click. On a drawing whose
+   layers the trace reads it shows at once; else the room is traced from the picture when the mouse rests, and dropped when it moves on.
+   The click takes the room shown. Shift+click joins the space to the room measured last (or selected), Alt+click takes the space out */
+const aoSig = () => { const g = S.geo[S.key], off = g && layerOffIx(g), sc = P.proj.scales[S.key]; return [S.key, sc && sc.ptPerFt, JSON.stringify(P.proj.auto || {}), P.proj.items.length, (P.proj.marks || []).length, S.undo.length, (S.redo || []).length, off ? [...off].join(".") : ""].join("|"); };
+const inSpace = (r, p) => !!r && !!r.pts && pointInPoly(p, r.pts) && !(r.holes || []).some(h => pointInPoly(p, h.pts));
+const aoReady = p => { if (autoOpt().trace === false) return false; const c = TRC[S.key]; if (c && c.res) return true; const B = TRB[S.key]; return !!B && B.boxes.some((b, i) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && TRC[S.key + "#" + i] && TRC[S.key + "#" + i].res); };
+function aoHide(){ clearTimeout(S.aoT); S.aoRun = null; if (S.aoHov) { S.aoHov = null; draw(); } }
+function aoFresh(H, p){ return !!H && H.key === S.key && H.top === (S.undo[S.undo.length - 1] || null) && inSpace(H.res, p) && H.sig === aoSig(); }
+function aoTaken(p){   // the room shown under the mouse, when a click there would find the same one
+  const H = S.aoHov; if (!aoFresh(H, p)) return null; const r = H.res; if (r.offL) { r.wallOff = wallOffNote({wallOff: r.offL}); delete r.offL; } return r;
+}
+const aoShapes = c => P.proj.items.filter(i => c && i.cond === c.id && i.file === S.fileId && i.page === S.pageNo && i.kind === "shape" && i.shape !== "circle" && Array.isArray(i.pts) && i.pts.length > 2 && !hiddenItem(i));
+const aoAt = (p, c) => aoShapes(c).filter(i => pointInPoly(p, itemPoly(i))).sort((a, b) => polyArea(a.pts) - polyArea(b.pts))[0] || null;   // the measurement of the condition at a point (the smallest)
+function autoHover(sp, e){
+  const c = S.cond ? cond(S.cond) : null; if (autoOpt().hover === false || S.pickWall || S.autoBusy || S.autoPrev || S.leak || !c || e.pointerType === "touch") return aoHide();
+  const p = toBase(sp[0], sp[1]), H = S.aoHov, mod = e.altKey ? "alt" : e.shiftKey ? "shift" : ""; S.aoMod = mod; S.aoOn = null;
+  if (aoFresh(H, p)) return; if (H) S.aoHov = null; clearTimeout(S.aoT); S.aoRun = null; if (!hereScale(p)) return;
+  if (!mod) { const it = aoAt(p, c); if (it) { S.aoOn = it.id; return; } }   // (measured already: said, not traced again)
+  const run = S.aoRun = {p, key: S.key}; S.aoT = setTimeout(() => aoLook(run), aoReady(p) ? 25 : Math.min(1500, Math.max(500, (S.aoMs || 0) / 2)));
+}
+async function aoLook(run){
+  const live = () => S.aoRun === run && S.tool === "auto" && S.key === run.key && !S.autoBusy; if (!live()) return;
+  const sig = aoSig(), top = S.undo[S.undo.length - 1] || null, t0 = performance.now(); let res = null;
+  try { res = await autoRoomGuarded(run.p, {cancel: () => !live()}); } catch (e) { res = null; }
+  if (!live() || !res || sig !== aoSig()) return; S.aoMs = performance.now() - t0;
+  S.aoHov = {key: run.key, p: run.p, res, sig, top, no: res.err ? "No closed room here — click to see where it is open" : ""}; draw();
+}
+function aoText(H, c){   // what is said beside the mouse
+  const r = H.res; if (H.no) return H.no; const k = hereScale(H.p), nm = roomNameAt(r.pts) || (r.trace ? r.trace.names.join(" + ") : "") || "Room", net = (polyArea(r.pts) - (r.holes || []).reduce((a, h) => a + polyArea(h.pts), 0)) / k / k;
+  const O = (r.open || r.closed || []).map(o => o.w).sort((a, b) => b - a), V = (r.holes || []).length, T = joinTarget();
+  return nm + " · " + uArea(net) + (V ? " net (" + V + " column / shaft" + (V > 1 ? "s" : "") + " out)" : " net") + (O.length ? " · closed " + O.length + " opening" + (O.length > 1 ? "s" : "") + " (" + O.slice(0, 4).map(w => apFtIn(w, 2)).join(", ") + (O.length > 4 ? ", …" : "") + ")" : "")
+    + (r.leak || r.warn || r.short ? " · ⚠ " + (r.leak ? "leaks: " + r.leak : r.short || r.warn) : "") + (S.aoMod === "shift" && T ? " · click joins it to " + (T.label || "the last room") : S.aoMod === "alt" ? " · click takes it out" : "");
+}
+function aoSvg(H){
+  const r = H.res; if (H.no) return ""; const poly = (Q, a) => `<polygon points="${Q.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")}" ${a}/>`, col = S.aoMod === "alt" ? "#d03b3b" : "#0f9d58";
+  return poly(r.pts, `fill="${col}" fill-opacity=".14" stroke="${col}" stroke-width="2.5" stroke-dasharray="7 4"`) + (r.holes || []).map(h => poly(h.pts, 'fill="#fff" fill-opacity=".6" stroke="#b42318" stroke-width="1.5" stroke-dasharray="4 3"')).join("")
+    + (r.open ? r.open.map(o => poly(o.pts, 'fill="#ff7a00" fill-opacity=".55" stroke="#c75b00" stroke-width="1"')).join("") : (r.closed || []).map(o => { const a = toScr(o.a), b = toScr(o.b); return `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="#ff7a00" stroke-width="4" stroke-linecap="round"/>`; }).join(""));
+}
+function joinTarget(){   // the room Shift+click adds to: the one selected, else the one measured last on this page
+  const c = S.cond ? cond(S.cond) : null, L = aoShapes(c).filter(i => !(i.det && i.det.how === "thresh")); return L.find(i => i.id === S.sel) || L.find(i => i.id === S.aoLast) || null;
+}
+async function aoTrace(p, say){   // the space at a point (the one shown, else traced now) -> autoRoom's result, or null when the page has changed
+  let res = aoTaken(p); if (res) { aoHide(); return res; } const key = S.key; busy(say); S.autoBusy = true; await new Promise(r => setTimeout(r, 20));
+  try { res = await autoRoomGuarded(p); } catch (e) { res = {err: "Auto area failed: " + (e.message || e)}; } busy(""); S.autoBusy = false; aoHide(); return S.key === key ? res : null;
+}
+const polyNear = (A, B, d) => A.some(q => pointInPoly(q, B) || B.some((b, i) => distSeg(q, b, B[(i + 1) % B.length]) <= d)) || B.some(q => pointInPoly(q, A) || A.some((a, i) => distSeg(q, a, A[(i + 1) % A.length]) <= d));
+/* two spaces made one outline: they touch (an open plan's line, a single line between them), or the floor of the opening between
+   them joins them — an opening of the trace, the two rooms' door bays, or a stretch where they face each other with no wall drawn
+   between. A wall is never filled -> {U: rings, add: [the openings' floor]} | null */
+async function spaceJoin(A, B, cand, k, p){
+  const outs = U => U.filter(r => polySigned(r) > 0 && polyArea(r) > 0.02 * k * k), uni = (U, L) => L.reduce((V, q) => polyBool(V, q, "union"), U), U0 = polyBool(A, B, "union"); if (outs(U0).length === 1) return {U: U0, add: []};
+  const lim = 0.12 * k, a0 = cand.filter(q => polyNear(q, A, lim) && polyNear(q, B, lim)), pair = cand.filter(q => !a0.includes(q) && (polyNear(q, A, lim) || polyNear(q, B, lim))), a1 = pair.filter(q => pair.some(r => r !== q && polyNear(q, r, lim) && polyNear(q, A, lim) !== polyNear(r, A, lim)));
+  const tie = L => { let V = uni(U0, L); if (outs(V).length > 1) { const G = gapBridges(outs(V), lim, 0.05 * k).quads.filter(q => polyArea(q) < 0.6 * k * k * 12); V = uni(V, G); } return outs(V).length === 1 ? {U: V, add: L} : null; };   // (hairline gaps between lines drawn a pen's width apart)
+  if (a0.length) { const r = tie(a0); if (r) return r; } if (a1.length) { const r = tie(a0.concat(a1)); if (r) return r; }
+  const near = gapBridges([A, B], lim, 0.5 * k).quads; if (near.length) { const V = uni(U0, near); if (outs(V).length === 1) return {U: V, add: near}; }
+  let M = null; try { M = await autoRoom(p, {raster: true, noTrace: true, bare: true}); } catch (e) {} if (!M || !M.thin) return null;
+  const ink = (x, y) => { const u = Math.floor((x - M.x0) / M.px), v = Math.floor((y - M.y0) / M.px); return u < 0 || v < 0 || u >= M.W || v >= M.H || !!M.thin[v * M.W + u]; }, add = [];
+  gapBridges([A, B], 1.6 * k, 0.5 * k).quads.forEach(([p0, p1, q1, q0]) => { const L = dist(p0, p1), n = Math.max(2, Math.ceil(L / (0.1 * k))), at = (e, f, t) => [e[0] + (f[0] - e[0]) * t, e[1] + (f[1] - e[1]) * t]; let s0 = -1;
+    for (let i = 0; i <= n + 1; i++) { let open = false; if (i <= n) { const e = at(p0, p1, i / n), f = at(q0, q1, i / n), m = Math.max(5, Math.ceil(dist(e, f) / M.px)); let c = 0, t = 0; for (let j = 0; j <= m; j++) { const u = j / m; if (u < 0.2 || u > 0.8) continue; t++; const q = at(e, f, u); if (ink(q[0], q[1])) c++; } open = c <= 0.3 * t; }
+      if (open) { if (s0 < 0) s0 = i; continue; } if (s0 >= 0) { const t0 = s0 / n, t1 = Math.min(n, i - 1) / n; if ((t1 - t0) * L >= 1.5 * k) add.push([at(p0, p1, t0), at(p0, p1, t1), at(q0, q1, t1), at(q0, q1, t0)]); s0 = -1; } } });
+  return add.length ? tie(add) : null;
+}
+async function autoJoin(p){   // Shift+click: the space at p joined to the room selected / measured last — one outline, one undo
+  const R = joinTarget(), c = R && cond(R.cond); if (!R) return autoAt(p); leakHide(); if (S.autoBusy) return toast("Still tracing the last room…", 1500);
+  if (R.locked) return toast("Unlock " + (R.label || "the room") + " first (Ctrl+Shift+L)", 2600); if (pointInPoly(p, itemPoly(R))) return toast("This space is in " + (R.label || "the room") + " already — Alt+click takes a space out", 3000);
+  const O = aoShapes(c).find(i => i !== R && !(i.det && i.det.how === "thresh") && pointInPoly(p, itemPoly(i))) || null;   // (the next space is measured already: the two measurements become one)
+  if (O && O.locked) return toast("Unlock " + (O.label || "that room") + " first (Ctrl+Shift+L)", 2600); if (O && (+O.nos || 1) !== (+R.nos || 1)) return toast("Not joined: the two rooms have different Nos (" + (+R.nos || 1) + " and " + (+O.nos || 1) + ")", 4000);
+  const res = await aoTrace(p, "Finding the next space…"); if (!res) return toast("The page changed — nothing joined", 3000);
+  if (res.err && !O) { toast(res.err, 6000); if (/leaks|not closed|No closed/.test(res.err)) await leakShow(p, c); return; }
+  const k = hereScale(p), I = P.proj.items, A = itemPoly(R), B = O ? itemPoly(O) : res.pts, nm = O ? O.label || "" : (S.lbl.autoName ? roomNameAt(res.pts) : "") || (res.trace ? res.trace.names.join(" + ") : ""), fam = famIds(c);
+  const TH = I.filter(i => i.det && i.det.how === "thresh" && fam.has(i.cond) && i.file === S.fileId && i.page === S.pageNo), J = await spaceJoin(A, B, (res.open || []).map(o => o.pts).concat((res.thr || []).map(t => t.pts), TH.map(i => i.pts)), k, p);
+  if (S.key !== keyOf(R.file, R.page) || !I.includes(R)) return toast("The page changed — nothing joined", 3000);
+  const own = t => { if (!O) { const its = roomItems(res, c, {label: nm, nos: R.nos, flag: res.leak ? "leaks — " + res.leak : res.short || res.warn || ""}); mutate(() => { P.proj.items.push(...its); }, "Auto area"); S.sel = S.aoLast = its.room.id; draw(); renderSheet(); renderProps(); } toast(t, 6000); return null; };
+  if (!J) return own("Not joined: no opening between " + (R.label || "the room") + " and " + (nm || "this space") + " — " + (O ? "both are left as they are" : "it is added as its own area") + " (Merge areas fills a wall between two)");
+  if (J.add.length && roomRule(c) === "ceiling") return own("Not joined: a door is between them, and a ceiling stops at the wall over it — " + (O ? "both are left as they are" : "added as its own area"));
+  const rings = J.U.map(cleanPoly).filter(r => r.length > 2), out = rings.filter(r => polySigned(r) > 0).sort((x, y) => polyArea(y) - polyArea(x))[0], inn = rings.filter(r => polySigned(r) < 0 && polyArea(r) > 0.1 * k * k), inU = q => pointInPoly(q, out) && !inn.some(h => pointInPoly(q, h));
+  const gone = TH.filter(i => i.cond === c.id && inU(polyCentroid(i.pts))); if (gone.some(i => i.locked)) return toast("Unlock the threshold between them first", 3000);
+  const new0 = O ? [] : roomItems(res, c, {label: nm, nos: R.nos}), add = new0.filter(i => i !== new0.room && !(i.det.how === "thresh" && inU(polyCentroid(i.pts))));
+  mutate(() => { const names = [...new Set((R.label || "").split(" + ").concat((nm || "").split(" + ")).map(x => x.trim()).filter(Boolean))], was = R.label || "the room", at = new Date().toISOString(); add.forEach(i => { if (i.det.of === new0.room.id) i.det.of = R.id; });
+    const ids = new Set(gone.map(i => i.id)); if (O) { ids.add(O.id); I.forEach(i => { if (i.det && i.det.of === O.id) i.det.of = R.id; }); }
+    const spans = ((R.det && R.det.spans) || []).concat((O && O.det && O.det.spans) || [], J.add.map((q, n) => ({pts: q.map(v => v.slice()), th: n ? [] : gone.map(i => JSON.parse(JSON.stringify(i)))})));
+    R.pts = out; delete R.arcs; delete R.shape; delete R.merged; R.label = names.join(" + ").slice(0, 60); qaMoved(R); R.det = Object.assign({}, R.det || {how: "auto", src: res.trace ? trSrc() : "drawing image", gap: res.gap || autoOpt().gap, at}, {pts0: out.map(q => q.slice()), a0: +(polyArea(out) / k / k).toFixed(4), note: was + " + " + (nm || "the next space") + " joined by hand", spans});
+    P.proj.items = I.filter(i => !ids.has(i.id)).concat(add, inn.map(q => ({id: uid("I"), cond: c.id, kind: "ded", pts: q.slice().reverse(), label: "Void in " + (R.label || c.name), file: R.file, page: R.page, nos: +R.nos || 1, det: {how: "auto-void", of: R.id, src: "", gap: 0, pts0: q.slice().reverse(), a0: +(polyArea(q) / k / k).toFixed(4), at, flag: ""}}))); }, "Join the next space");
+  setSel([R.id]); S.aoLast = R.id; refresh(); const addA = J.add.length ? (polyArea(out) - inn.reduce((x, q) => x + polyArea(q), 0) - polyArea(A) - polyArea(B)) / k / k : 0;
+  toast("Joined: " + (R.label || "the room") + " " + uArea(polyArea(out) / k / k) + (addA > 0.005 ? " with the floor of the opening between them (" + uArea(addA) + ")" : "") + " — Ctrl+Z puts them back", 4500); return R;
+}
+async function autoTake(p){   // Alt+click: the space at p taken out of the measurement it is in (all of it: deleted) — one undo
+  const c = S.cond ? cond(S.cond) : null, it = c && aoAt(p, c); leakHide(); if (S.autoBusy) return toast("Still tracing the last room…", 1500);
+  if (!it) return toast("Alt+click takes a space out of an area of " + (c ? c.name : "the condition") + " — nothing of it is measured here", 3500); if (it.locked) return toast("Unlock " + (it.label || "the area") + " first (Ctrl+Shift+L)", 2600);
+  const res = await aoTrace(p, "Finding the space…"); if (!res || !P.proj.items.includes(it)) return toast("The page changed — nothing taken out", 3000);
+  if (res.err) return toast("The space here is not closed (" + res.err.split(" — ")[0] + ") — cut the area with Split area or a cut-out (D)", 6000);
+  const k = hereScale(p), I = P.proj.items, A = itemPoly(it), a = polyArea(A), hit = boolArea(polyBool(A, res.pts, "inter"));
+  if (hit >= 0.985 * a) return delObjects(new Set([it.id]));
+  if (hit < 0.02 * a && hit < k * k) return toast("The space here is hardly in " + (it.label || "the area") + " — nothing taken out", 3500);
+  const spans = (it.det && it.det.spans) || [], cutS = spans.filter(s => pointInPoly(polyCentroid(s.pts), A) && polyNear(s.pts, res.pts, 0.12 * k)), op = (res.open || []).filter(o => pointInPoly(polyCentroid(o.pts), A) && !cutS.some(s => pointInPoly(polyCentroid(o.pts), s.pts)));
+  let U = polyBool(A, res.pts, "diff"); cutS.map(s => s.pts).concat(op.map(o => o.pts), res.open ? [] : (res.thr || []).map(t => t.pts)).forEach(q => { U = polyBool(U, q, "diff"); });
+  const rings = U.map(cleanPoly).filter(r => r.length > 2 && polyArea(r) > 0.3 * k * k), outs = rings.filter(r => polySigned(r) > 0).sort((x, y) => polyArea(y) - polyArea(x)), inn = rings.filter(r => polySigned(r) < 0); if (!outs.length) return delObjects(new Set([it.id]));
+  const nm = (S.lbl.autoName ? roomNameAt(res.pts) : "") || (res.trace ? res.trace.names.join(" + ") : ""), left = q => outs.some(o => pointInPoly(q, o)), voids = I.filter(i => i.kind === "ded" && i.cond === it.cond && onPage(i) && Array.isArray(i.pts) && i.pts.length > 2 && !i.locked && pointInPoly(polyCentroid(itemPoly(i)), A) && !left(polyCentroid(itemPoly(i))));
+  const th0 = cutS.flatMap(s => s.th || []).filter(t => polyNear(t.pts, outs[0], 0.12 * k) && t.det && t.det.of === it.id && !I.some(i => i.id === t.id)), at = new Date().toISOString();   // (what was this room's own before the two were joined comes back)
+  const th1 = roomRule(c) === "floor" ? op.filter(o => !o.only) : [];
+  mutate(() => { const go = new Set(voids.map(i => i.id)), names = (it.label || "").split(" + ").filter(x => !nm || !nm.split(" + ").includes(x.trim())); I.forEach(i => { if (i.det && i.det.how === "thresh" && i.det.of === it.id && !i.locked && !polyNear(i.pts, outs[0], 0.15 * k) && polyNear(i.pts, res.pts, 0.15 * k)) go.add(i.id); });
+    it.pts = outs[0]; delete it.arcs; delete it.merged; if (names.length) it.label = names.join(" + "); qaMoved(it); it.det = Object.assign({}, it.det || {how: "auto", src: "", gap: 0, at}, {pts0: outs[0].map(q => q.slice()), a0: +(polyArea(outs[0]) / k / k).toFixed(4), note: (nm || "a space") + " taken out by hand", spans: spans.filter(s => !cutS.includes(s))});
+    let n = thNo(th0); const mk = (o, det) => Object.assign({cond: it.cond, file: it.file, page: it.page, nos: +it.nos || 1}, o, {id: uid("I"), det});
+    P.proj.items = I.filter(i => !go.has(i.id)).concat(outs.slice(1).map((q, j) => Object.assign(JSON.parse(JSON.stringify(it)), {id: uid("I"), pts: q, label: (it.label || c.name) + " (" + (j + 2) + ")"})),
+      inn.map(q => mk({kind: "ded", pts: q.slice().reverse(), label: "Void in " + (it.label || c.name)}, {how: "auto-void", of: it.id, src: "", gap: 0, pts0: q.slice().reverse(), a0: +(polyArea(q) / k / k).toFixed(4), at, flag: ""})), th0,
+      th1.map(o => mk({kind: "shape", pts: o.pts.map(q => q.slice()), label: "TH-" + String(++n).padStart(3, "0") + " THRESHOLD " + (o.w ? apFtIn(o.w, 2) : "") + " (" + [it.label || "room", nm].filter(Boolean).join(" | ").slice(0, 70) + ")"}, {how: "thresh", of: it.id, src: trSrc(), gap: 8.6, pts0: o.pts.map(q => q.slice()), a0: +(polyArea(o.pts) / k / k).toFixed(4), at, flag: "", note: "the floor in the door opening, its own piece"}))); }, "Take a space out");
+  setSel([it.id]); S.aoLast = it.id; refresh(); toast((nm || "The space") + " taken out (" + uArea((a - outs.reduce((x, q) => x + polyArea(q), 0) + inn.reduce((x, q) => x + polyArea(q), 0)) / k / k) + ") — " + (it.label || "the area") + " is now " + uArea(polyArea(outs[0]) / k / k) + (outs.length > 1 ? " and " + (outs.length - 1) + " more piece" + (outs.length > 2 ? "s" : "") : "") + " — Ctrl+Z puts it back", 5000); return it;
+}
+/* Split area: a line drawn across an area cuts it in two (or more) — the pieces add up to what it was. The areas selected are cut; with
+   none selected, those of the condition picked that the line goes across, else the smallest one. Its voids go with the piece they
+   are in (one the line crosses is cut too), its door thresholds with the piece they touch */
+async function splitAreas(line, ids){
+  await measReady; if (!MEAS) return null; const k = hereScale(line[0]), no = m => { toast(m, 5000); return null; };
+  const ar = P.proj.items.filter(i => onPage(i) && !hiddenItem(i) && i.kind === "shape" && (cond(i.cond) || {}).type === "area" && Array.isArray(i.pts) && i.pts.length >= (i.shape === "circle" ? 2 : 3) && !(i.det && i.det.how === "thresh")), sel = new Set(ids || selIds());
+  const cut = i => MEAS.splitRing(itemPoly(i), line, k ? 1.5 * k : 0), all = ar.map(i => ({i, R: cut(i)})).filter(x => x.R.length > 1); let L = all.filter(x => sel.has(x.i.id));
+  if (!L.length && !ar.some(i => sel.has(i.id))) { L = all.filter(x => x.i.cond === S.cond); if (!L.length) L = all.slice().sort((a, b) => polyArea(itemPoly(a.i)) - polyArea(itemPoly(b.i))).slice(0, 1); }
+  if (!L.length) return no("The line does not go right across " + (ar.some(i => sel.has(i.id)) ? "the selected area" : "an area") + " — draw it from one side to the other"); const lk = L.filter(x => x.i.locked).length; L = L.filter(x => !x.i.locked); if (!L.length) return no("Unlock the area first (Ctrl+Shift+L)");
+  const said = [], made = [];
+  mutate(() => L.forEach(({i: it, R}) => { const Q = R.map(cleanPoly).sort((a, b) => polyArea(b) - polyArea(a)), c = cond(it.cond), I = P.proj.items, nm0 = it.label || "", A0 = itemPoly(it), js = JSON.stringify(it), at = polyCentroid;
+    const D = I.filter(d => d.kind === "ded" && d.cond === it.cond && d.file === it.file && d.page === it.page && Array.isArray(d.pts) && d.pts.length >= 2 && !d.beamCut && pointInPoly(at(itemPoly(d)), A0)), TH = I.filter(d => d.det && d.det.how === "thresh" && d.det.of === it.id);
+    delete it.arcs; delete it.shape; delete it.merged; const P2 = Q.map((q, n) => { const o = n ? Object.assign(JSON.parse(js), {id: uid("I")}) : it; o.pts = q; delete o.arcs; delete o.shape; delete o.merged; qaMoved(o); const w = S.lbl.autoName ? roomNameAt(q) : ""; o.label = w || (nm0 ? nm0 + " (" + (n + 1) + ")" : ""); if (o.det && o.det.spans) o.det.spans = o.det.spans.filter(s => pointInPoly(at(s.pts), q)); return o; });
+    I.splice(I.indexOf(it) + 1, 0, ...P2.slice(1)); const own = q => P2.find(o => pointInPoly(at(q), o.pts)) || P2[0];
+    D.forEach(d => { const V = MEAS.splitRing(itemPoly(d), line, 0); if (V.length > 1 && !d.locked) { const j = JSON.stringify(d); V.forEach((q, n) => { const o = n ? Object.assign(JSON.parse(j), {id: uid("I")}) : d; o.pts = q; delete o.arcs; delete o.shape; if (o.det && o.det.of === it.id) o.det.of = own(q).id; if (n) I.splice(I.indexOf(d) + 1, 0, o); }); } else if (d.det && d.det.of === it.id) d.det.of = own(itemPoly(d)).id; });
+    TH.forEach(t => { const o = P2.find(o => polyNear(t.pts, o.pts, 0.12 * (k || 1))); if (o) t.det.of = o.id; });
+    const kk = itemScale(it); made.push(...P2.map(o => o.id)); said.push((nm0 || c.name) + " → " + P2.map(o => (o.label && o.label !== nm0 ? o.label + " " : "") + (kk ? uArea(polyArea(o.pts) / kk / kk) : "")).join(" + ")); }), "Split " + (L.length > 1 ? L.length + " areas" : "an area"));
+  setSel(made); refresh(); toast("Split: " + said.join("; ") + (lk ? " · " + lk + " locked left" : "") + " — Ctrl+Z puts it back", 6000); return made;
+}
+/* drag one side: the bar beside the + of a side of the selected area moves the whole side square to itself, its two neighbours run on
+   to it (one that runs along it gets a corner), so a room is pulled to its wall in one move */
+const SIDE_OFF = 18;
+function sideBar(it, i){   // the bar's middle on screen and the side's direction, or null (too short a side)
+  const a = toScr(it.pts[i]), b = toScr(it.pts[(i + 1) % it.pts.length]), L = dist(a, b); if (L < 72) return null; const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; return {c: [(a[0] + b[0]) / 2 + u[0] * SIDE_OFF, (a[1] + b[1]) / 2 + u[1] * SIDE_OFF], u};
+}
+const sideable = it => editPts(it) && closedOf(it) && !it.locked && it.pts.length > 2;
+function sideAt(it, sp){ if (!sideable(it)) return -1; for (let i = 0; i < it.pts.length; i++) { const B = sideBar(it, i); if (B && dist(B.c, sp) <= 8) return i; } return -1; }
+const sideCur = u => { const t = (Math.atan2(u[1], u[0]) * 180 / Math.PI + 180) % 180; return t < 22.5 || t > 157.5 ? "ns-resize" : t < 67.5 ? "nesw-resize" : t < 112.5 ? "ew-resize" : "nwse-resize"; };
+function sideMoved(Q, i, p){   // outline Q with its side i moved so its line goes through p -> ring, or null (it would turn over)
+  const n = Q.length, j = (i + 1) % n, a = Q[i], b = Q[j], L = dist(a, b); if (!(L > 0)) return null; const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], m = [-u[1], u[0]], d = (p[0] - a[0]) * m[0] + (p[1] - a[1]) * m[1];
+  if (Math.abs(d) < 1e-9) return Q.map(q => q.slice()); const a1 = [a[0] + m[0] * d, a[1] + m[1] * d], b1 = [b[0] + m[0] * d, b[1] + m[1] * d], pr = Q[(i + n - 1) % n], nx = Q[(j + 1) % n];
+  const run = (e, f) => { const l = dist(e, f), v = [(f[0] - e[0]) / (l || 1), (f[1] - e[1]) / (l || 1)], x = v[0] * m[0] + v[1] * m[1]; if (!(l > 0) || Math.abs(x) < 0.17) return null; const t = d / x; return l + t > 1e-6 ? [f[0] + v[0] * t, f[1] + v[1] * t] : undefined; };   // (from f along e→f to the moved line; undefined: past e, the corner would turn over)
+  const A = run(pr, a), B = run(nx, b); if (A === undefined || B === undefined) return null;
+  const cl = (A ? [A] : [a.slice(), a1]).concat(B ? [B] : [b1, b.slice()]), out = i < j ? Q.slice(0, i).concat(cl, Q.slice(j + 1)) : cl.slice(A ? 1 : 2).concat(Q.slice(j + 1, i), cl.slice(0, A ? 1 : 2));
+  const R = out.map(q => q.slice()); return polySigned(R) * polySigned(Q) > 0 ? R : null;
+}
+function sideDrag(p){ const D = S.drag, it = P.proj.items.find(i => i.id === D.item); if (!it) return; const R = sideMoved(D.orig, D.side, p); if (!R) return; it.pts = R; if (R.length !== D.orig.length) delete it.arcs; else if (D.arcs) it.arcs = D.arcs; D.moved = true;
+  const a = D.orig[D.side], b = D.orig[(D.side + 1) % D.orig.length], L = dist(a, b), k = itemScale(it), d = Math.abs((p[0] - a[0]) * (a[1] - b[1]) + (p[1] - a[1]) * (b[0] - a[0])) / L; D.say = k ? "Side moved " + uLenT(d / k) + " · " + uArea(polyArea(R) / k / k) + " (was " + uArea(polyArea(D.orig) / k / k) + ")" : ""; refreshSheetSoon(); }
 /* Preview before adding (Auto area settings ⚙ "Show the outline before adding it", or the agent rule "show me the boundary
    before accepting"): the outline is drawn dashed orange with its area; Accept (Enter), Tighter / Wider door gap, Cancel (Esc) */
 function autoPreview(res, p){
@@ -3320,27 +3476,28 @@ function detHtml(it, k){   // the properties panel line for an outline found by 
 }
 /* Leak guard: a room's outline must not swallow another room's name, nor grow far past its own written size.
    When it does, trace again closing wider gaps and dashed lines, and keep the first clean outline. */
-async function autoRoomRetried(p){   // the trace retried with wider gaps / dashed walls when it fails or leaks
-  let first = await autoRoom(p);
+async function autoRoomRetried(p, hv){   // the trace retried with wider gaps / dashed walls when it fails or leaks; hv: {cancel} when it is only shown under the mouse (no busy note, stops when the mouse has gone on)
+  const say = hv ? () => {} : busy, H = hv || {wantClosed: false};
+  let first = await autoRoom(p, H);
   // a passage about as narrow as the door gap (a 4 ft corridor, gap 4 ft): traced again closing openings just under its width
   // (doorways on it close, it does not), when the first trace failed or took in only a piece of it
   if (first.passage && (first.err || first.partial)) {
-    for (const f of [0.9, 0.8, 0.7, 0.6]) { const g2 = Math.max(1.2, f * autoOpt().gap); busy("A passage as narrow as the door gap — closing openings up to " + uLenT(g2) + "…");
-      const r2 = await autoRoom(p, {gap: g2}); if (!r2.err && !r2.partial) { r2.note = "passage narrower than the door gap: openings closed up to " + uLenT(g2); first = r2; break; } }
+    for (const f of [0.9, 0.8, 0.7, 0.6]) { const g2 = Math.max(1.2, f * autoOpt().gap); say("A passage as narrow as the door gap — closing openings up to " + uLenT(g2) + "…");
+      const r2 = await autoRoom(p, Object.assign({}, H, {gap: g2})); if (!r2.err && !r2.partial) { r2.note = "passage narrower than the door gap: openings closed up to " + uLenT(g2); first = r2; break; } }
     if (!first.err && first.partial) first.short = "only part of a passage narrower than the door gap was found — Ctrl+Z, set ‘Close gaps’ (⚙) below the passage's width and click again";
   }
   if (first.err && !first.passage) {   // no closed room found (a door a little wider than the setting): try again closing just a little wider — never a big hole, which is a real opening
     const o0 = autoOpt();
     for (const f of [1.25, 1.5]) {
-      const g2 = Math.min(29, o0.gap * f); busy("No closed room — closing openings up to " + uLenT(g2) + "…"); await new Promise(r => setTimeout(r, 10));
-      const r2 = await autoRoom(p, {gap: g2});
+      const g2 = Math.min(29, o0.gap * f); say("No closed room — closing openings up to " + uLenT(g2) + "…"); await new Promise(r => setTimeout(r, 10));
+      const r2 = await autoRoom(p, Object.assign({}, H, {gap: g2}));
       if (!r2.err) { r2.note = "a door wider than the setting: openings up to " + uLenT(g2) + " closed — check the outline"; first = r2; break; }
     }
   }
   if (first.err && autoOpt().layers !== false) {   // still open: a shop whose front (glass, a shutter) is on a layer not read as a wall — those layers, then every line
     for (const [over, why] of [[{wide: true, noTrace: true}, "glass / shop-front layers taken as walls"], [{layers: false, noTrace: true}, "every line of the drawing taken as a wall"]]) {
-      busy("No closed room — trying with " + why + "…"); await new Promise(r => setTimeout(r, 10));
-      let r2; try { r2 = await autoRoom(p, over); } catch (e) { r2 = {err: e.message || String(e)}; }
+      say("No closed room — trying with " + why + "…"); await new Promise(r => setTimeout(r, 10));
+      let r2; try { r2 = await autoRoom(p, Object.assign({}, H, over)); } catch (e) { if (hv) throw e; r2 = {err: e.message || String(e)}; }
       if (!r2.err && !r2.partial) { r2.note = why + " — check the outline"; r2.over = over; first = r2; break; }
     }
   }
@@ -3360,8 +3517,8 @@ async function autoRoomRetried(p){   // the trace retried with wider gaps / dash
   const Li = o.layers !== false && !first.over ? layerInfo(S.fileId) : null, glassL = !!(Li && Object.values(Li).some(l => l.role === "glass" || l.role === "other"));
   const tries = (glassL ? [{wide: true, noTrace: true}] : []).concat([{dashBound: true}, {dashBound: true, gap: o.gap * 1.5}, {dashBound: true, gap: o.gap * 2, pocket: Math.max(o.pocket || 0, 1.5)}, {dashBound: true, gap: o.gap * 3, pocket: Math.max(o.pocket || 0, 2)}]);
   for (const over of tries) {
-    busy("Room leaked into " + j.names.filter(Boolean).slice(0, 3).join(", ") + (over.wide ? " — trying with glass / shop-front layers as walls…" : " — closing wider gaps…")); await new Promise(r => setTimeout(r, 10));
-    const r2 = await autoRoom(p, Object.assign({}, first.over || {}, over, first.over ? {noTrace: true} : {})); if (r2.err) continue;
+    say("Room leaked into " + j.names.filter(Boolean).slice(0, 3).join(", ") + (over.wide ? " — trying with glass / shop-front layers as walls…" : " — closing wider gaps…")); await new Promise(r => setTimeout(r, 10));
+    const r2 = await autoRoom(p, Object.assign({}, H, first.over || {}, over, first.over ? {noTrace: true} : {})); if (r2.err) continue;
     const j2 = judge(r2);
     if (!j2.bad && j2.n >= 1) { r2.note = over.wide ? "glass / shop-front layers taken as walls — check the outline" : "leak closed (gap " + uLenT(over.gap || o.gap) + (over.dashBound ? ", dashed lines as walls" : "") + ")"; return r2; }
     if (j2.n >= 1 && (j2.n < best.j.n || (j2.n === best.j.n && j2.a < best.j.a))) best = {res: r2, j: j2};
@@ -3374,7 +3531,7 @@ function squareTrace(r, p){   // a trace's outline (and holes) squared onto the 
   const k = hereScale(p), g = S.geo[S.key]; if (!k || !g || !g.segs || !g.segs.length) return r;
   r.pts = squareToWalls(r.pts, k, g); (r.holes || []).forEach(h => { if (h.pts) h.pts = squareToWalls(h.pts, k, g); }); return r;
 }
-async function autoRoomGuarded(p){ return squareTrace(await autoRoomRetried(p), p); }   // the retried trace, squared
+async function autoRoomGuarded(p, hv){ return squareTrace(await autoRoomRetried(p, hv), p); }   // the retried trace, squared
 /* ------------------------------------------------------------------ vector trace (trace.js): the whole floor from the drawing's wall layers
    (a CAD PDF that keeps its layers, or an AutoCAD drawing — each plan of its model space on its own)
    A CAD-plotted PDF that keeps its layers is read once per page, off the page's thread: every space's clear outline on its wall
@@ -3490,20 +3647,25 @@ function traceOne(s, p, thr){   // a traced space as autoRoom's result (the part
     note: "vector trace" + (thr ? " — a door threshold" : ""), ver: {st, note: notes.join("; "), by: "vector trace", at: new Date().toISOString()},
     trace: {names: thr ? ["THRESHOLD"] : s.names, kind: thr ? "threshold" : s.kind, unit: s.unit || "", sizes: s.sizes || []}};
 }
+function openOf(T, s, pts){   // every opening the trace closed on this outline of a room: its floor between the wall faces, its width, the room beyond, and whether it is this room's own (its door opens into it)
+  const ix = T.spaces.indexOf(s), k = hereScale(pts[0]) || curScale();
+  return T.thresholds.filter(t => t.between.includes(ix) && t.outer.length && t.outer[0].some(q => pts.some((a, i) => distSeg(q, a, pts[(i + 1) % pts.length]) < 0.1 * k)))
+    .map(t => ({pts: t.outer[0].map(q => q.slice()), w: Math.max(t.bw, t.bh), to: (T.spaces[t.between.find(i => i !== ix)] || {names: [""]}).names[0], mine: t.into == null || t.into < 0 || t.into === ix, only: t.into === ix}));
+}
 function thrOf(T, s, pts){   // the thresholds of the doors that open into a traced room (a door whose swing is not drawn: of both its rooms), those on this outline of it
   const ix = T.spaces.indexOf(s), k = hereScale(pts[0]) || curScale();
   return T.thresholds.filter(t => t.between.includes(ix) && (t.into == null || t.into < 0 || t.into === ix) && t.outer.length).map(t => ({pts: t.outer[0], w: Math.max(t.bw, t.bh), to: (T.spaces[t.between.find(i => i !== ix)] || {names: [""]}).names[0]}))
     .filter(t => t.pts.some(q => pts.some((a, i) => distSeg(q, a, pts[(i + 1) % pts.length]) < 0.1 * k)));
 }
-async function traceAt(seed){   // the traced space at a point of this page, as autoRoom's result — or null (no trace here)
+async function traceAt(seed, quiet){   // the traced space at a point of this page, as autoRoom's result — or null (no trace here); quiet: nothing said on screen (the room shown under the mouse)
   if (autoOpt().trace === false) return null;
   if (!trScaleOk(seed)) return null;
   const FE = pageFences(); if (FE.length) await measReady;
   const take = T => { const s = T.spaces.find(x => trInside(seed, x)), t = s ? null : T.thresholds.find(x => trInside(seed, x)); if (!s && !t) return null;
     const r = traceOne(s || t, seed, !s); if (FE.length && s) { const A = fenceParts(r.pts, r.holes, FE, hereScale(seed)), a = A.find(q => pointInPoly(seed, q.pts)); if (a && a.cut) { r.pts = a.pts; r.holes = a.holes; r.ver.st = "manual"; r.ver.note = ["closed at a fence drawn by hand", r.ver.note].filter(Boolean).join("; "); r.note += " — closed at your fence"; } }
-    if (s) r.thr = thrOf(T, s, r.pts); r.wallOff = wallOffNote(T); return r; };
-  const T = await traceGet(null, false, seed), a = traceUsable(T) ? take(T) : null; if (a || !FE.length) return a;
-  const TF = await traceGet(null, false, seed, FE); return traceUsable(TF) ? take(TF) : null;   // (a space open to the outside, closed only by a fence: the floor read again with it)
+    if (s) { r.thr = thrOf(T, s, r.pts); r.open = openOf(T, s, r.pts); } if (quiet) r.offL = T.wallOff; else r.wallOff = wallOffNote(T); return r; };
+  const T = await traceGet(null, !!quiet, seed), a = traceUsable(T) ? take(T) : null; if (a || !FE.length) return a;
+  const TF = await traceGet(null, !!quiet, seed, FE); return traceUsable(TF) ? take(TF) : null;   // (a space open to the outside, closed only by a fence: the floor read again with it)
 }
 async function traceWindow(win, c){   // every traced floor space whose middle is in the window, into condition c -> autoAreaWindow's result, or null
   if (autoOpt().trace === false) return null;
@@ -3654,6 +3816,7 @@ async function autoSettings(){
     <div class="fg w2"><label><input type="checkbox" id="aoLay" style="width:auto"${o.layers ? " checked" : ""}> Use the PDF's layers: only walls, doors / windows, columns and railings bound a room (furniture, fixtures, glass screens, hatch, text and clouds ignored) — when the PDF has them</label></div>
     <div class="fg w2"><label><input type="checkbox" id="aoDoor" style="width:auto"${o.skipDoors ? " checked" : ""}> Ignore door swings and door leaves</label></div>
     <div class="fg w2"><label><input type="checkbox" id="aoDash" style="width:auto"${o.dashBound ? " checked" : ""}> Straight dashed lines bound a room (e.g. an open dress / wardrobe area) — untick if dashed lines on your drawings are beams overhead</label></div>
+    <div class="fg w2"><label><input type="checkbox" id="aoHover" style="width:auto"${o.hover !== false ? " checked" : ""}> Show the room under the mouse before the click — its outline, net area and the openings it closed (rest the mouse a moment)</label></div>
     <div class="fg w2"><label><input type="checkbox" id="aoShow" style="width:auto"${o.show ? " checked" : ""}> Show the detected walls (pink) after each auto area — to see why a room leaks</label></div>
     <div class="fg w2"><label><input type="checkbox" id="aoConfirm" style="width:auto"${o.confirm ? " checked" : ""}> Show the outline before adding it — Accept, trace again with a tighter / wider door gap, or Cancel</label></div>
     <div class="fg w2"><label><input type="checkbox" id="aoSquare" style="width:auto"${o.square ? " checked" : ""}> Square the outline up to the wall faces (jagged door openings and slanted jambs straightened — needs the PDF's vector lines)</label></div></div>
@@ -3661,7 +3824,7 @@ async function autoSettings(){
       const gap = parseFt($("aoGap").value), pocket = parseFt($("aoPk").value || "0"), minLen = parseFt($("aoMin").value || "0");
       if (!(gap > 0.2 && gap < 30)) return "Close gaps: a width in ft, e.g. 4";
       if (isNaN(pocket) || isNaN(minLen)) return "Enter decimal feet";
-      return {src: $("aoSrc").value, gap, pocket: Math.max(0, pocket), minLen: Math.max(0, minLen), skipDoors: $("aoDoor").checked, layers: $("aoLay").checked, dashBound: $("aoDash").checked, show: $("aoShow").checked, confirm: $("aoConfirm").checked, square: $("aoSquare").checked, trace: $("aoTrace").checked, open: $("aoOpen").value}; }, "aoGap");
+      return {src: $("aoSrc").value, gap, pocket: Math.max(0, pocket), minLen: Math.max(0, minLen), skipDoors: $("aoDoor").checked, layers: $("aoLay").checked, dashBound: $("aoDash").checked, show: $("aoShow").checked, confirm: $("aoConfirm").checked, square: $("aoSquare").checked, trace: $("aoTrace").checked, open: $("aoOpen").value, hover: $("aoHover").checked}; }, "aoGap");
   if (v) { P.proj.auto = Object.assign({}, P.proj.auto || {}, v); if (!v.show) S.autoShow = null; save(); draw(); toast("Auto area settings saved"); }
   if (autoSettings.traceNow) { autoSettings.traceNow = false; await traceFloorUI(); }
 }
@@ -4804,8 +4967,8 @@ function dimText(r){
 function stageCls(){ const t = S.tool, c = t === "pan" ? "pan" : t === "select" || t === "cadsel" ? "" : t === "lasso" ? "lasso" : t === "zoomwin" ? "zoomwin" : "draw";
   PANES.forEach(pn => { const dark = pn.el.stage.classList.contains("dark"); pn.el.stage.className = "stg" + (c ? " " + c : "") + (dark ? " dark" : ""); }); }
 function setTool(t){
-  if (S.cmdEnd && S.draft.length && ["draw", "ded", "measure", "fence", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0) { S.cmdEnd = 0; endDraft(); }   // a tool typed in the command line (ci, rec …) while a run is drawn: the run is finished first, not lost
-  const keepSel = t === "select" || t === "lasso" || t === "zoomwin" || t === "stamp" || t === "match";
+  if (S.cmdEnd && S.draft.length && ["draw", "ded", "measure", "fence", "splitarea", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0) { S.cmdEnd = 0; endDraft(); }   // a tool typed in the command line (ci, rec …) while a run is drawn: the run is finished first, not lost
+  const keepSel = t === "select" || t === "splitarea" || t === "lasso" || t === "zoomwin" || t === "stamp" || t === "match";
   if (!keepSel) { S.sel = null; S.selPt = -1; S.selMark = null; S.multi.clear(); }
   if (t === "match" || S.tool === "match") S.matchSource = null;
   if (t === "zoomwin" && S.tool !== "zoomwin") S.prevTool = S.tool;
@@ -4829,7 +4992,7 @@ function setTool(t){
   if (t === "ded" && c && c.type === "count") { toast("Counts have no deductions — select a point and press Delete"); t = "draw"; }
   if (t === "stamp" && !S.clip) { toast("Copy something first (Ctrl+C) — then click each place for a copy"); t = "select"; }
   if (t !== "area" && S.areaWait) { const w = S.areaWait; S.areaWait = null; w(false); }   // leaving the box tool cancels the area pick
-  if (t !== "auto") S.pickWall = false;
+  if (t !== "auto") { S.pickWall = false; S.aoOn = null; clearTimeout(S.aoT); S.aoRun = null; S.aoHov = null; }
   if (t !== "open") S.openMark = null;
   if (t !== "draw") S.resume = null;
   if (t !== "gap") S.gap = null;
@@ -4874,12 +5037,13 @@ function hint(){
     rect: "Click two opposite corners — or one corner, then type L x W (e.g. 12 x 14) and Enter.",
     dedrect: !c ? "" : "Rectangular cut-out from " + c.name + ": click two opposite corners of the void — or one corner, then type L x W (e.g. 4 x 3) and Enter. D: polyline cut-out.",
     ded: !c ? "" : c.type === "area" ? "Polyline cut-out from " + c.name + ": click the corners of the void; click the first point, right-click or press Enter to close. Shift+D: rectangle cut-out." + drawing
-      : "Deduction from " + c.name + ": click along the length to take off; Enter, double-click or right-click to finish." + drawing, circle: "Click the centre, then a point on the edge.", polygon: "Regular polygon: click the centre, then a corner (" + polySides() + " sides — type pol 8 in the command line for 8).", vp: "Click two opposite corners of the detail drawn at another scale.", floorbox: S.flRedraw ? "Floor boundary of “" + S.flRedraw + "”: click two opposite corners round its plan." : "Floor box: click two opposite corners round one floor plan (with its title), then name the floor — the measurements inside it are in that floor · Esc when done.", count: "Click each item to count it — numbered as you go. Select (V) a marker and press Delete to remove it.", auto: S.pickWall ? "Click a wall line — only lines of its colour and weight will bound rooms." : "Click inside a room — its area is traced from the walls, across door openings. ⚙ for settings.",
+      : "Deduction from " + c.name + ": click along the length to take off; Enter, double-click or right-click to finish." + drawing, circle: "Click the centre, then a point on the edge.", polygon: "Regular polygon: click the centre, then a corner (" + polySides() + " sides — type pol 8 in the command line for 8).", vp: "Click two opposite corners of the detail drawn at another scale.", floorbox: S.flRedraw ? "Floor boundary of “" + S.flRedraw + "”: click two opposite corners round its plan." : "Floor box: click two opposite corners round one floor plan (with its title), then name the floor — the measurements inside it are in that floor · Esc when done.", count: "Click each item to count it — numbered as you go. Select (V) a marker and press Delete to remove it.", auto: S.pickWall ? "Click a wall line — only lines of its colour and weight will bound rooms." : "Click inside a room — its area is traced from the walls, across door openings (rest the mouse to see it first) · Shift+click joins the next space to the last room · Alt+click takes a space out · ⚙ for settings.",
     open: schOf(S.openMark) ? "Placing " + schOf(S.openMark).mark + " (" + uLen(schOf(S.openMark).w) + " × " + uLen(schOf(S.openMark).h) + ") — click both sides of each opening. Esc stops." : "Click both sides of the opening, then enter its height or pick its schedule mark.",
     typref: S.typ ? (S.key === S.typ.src ? "Typical copy: click reference point " + (S.typ.a.length + 1) + " of 2 on this (source) sheet." : "Typical copy: click the same reference point " + (S.typ.b.length + 1) + " of 2 on this sheet.") : "", measure: "Click points; double-click, right-click or Enter ends a measurement (it stays on screen). Esc clears. Nothing is saved." + drawing,
     angle: S.draft.length === 1 ? "Angle: now click the corner." : S.draft.length === 2 ? "Angle: click a point on the second arm." : "Angle: click a point on the first arm, then the corner, then a point on the second arm — the angle stays on screen. Esc clears. Nothing is saved.",
     radius: S.draft.length ? "Radius: click a point on the edge." : "Radius: click the centre, then a point on the edge — radius, diameter and circumference stay on screen. Esc clears. Nothing is saved.",
     cal: "Click both ends of a known dimension, then enter its length.",
+    splitarea: S.draft.length ? "Split area: click the other end (or more points, for a line with bends) · Enter, double-click or right-click cuts · Esc: again." : "Split area: click one side of the area, then the other — the line cuts it in two, " + (selIds().size ? "the selected area only" : "the areas of the condition picked that it goes right across") + " · Esc when done.",
     break: "Break: click a length run where it should be cut in two · Shift+click a segment to delete just that segment · Esc when done.",
     trim: "Trim: click the part of a run to cut away — it is cut back to the nearest line, run or outline that crosses it (also the drawing's own lines) · Shift+click: Extend · Esc when done.",
     extend: "Extend: click a run near its end — it grows to the first line, run or outline in its way · Shift+click: Trim · Esc when done.",
@@ -4903,8 +5067,8 @@ function cursorPoint(e, sp){
   const raw = toBase(sp[0], sp[1]);
   let p = raw, s = null;
   const free = e && (e.ctrlKey || e.metaKey) && S.tool !== "select";   // Ctrl: the point goes exactly where clicked, no snap (Bluebeam)
-  const ex = S.drag && S.drag.vertex != null ? ((it, i) => it.id === S.drag.item && i === S.drag.vertex) : null;   // a dragged point never snaps onto itself
-  if (!free && (["draw", "rect", "ded", "dedrect", "open", "measure", "angle", "radius", "cal", "circle", "polygon", "vp", "arrow", "dimension", "fence", "typref", "break", "gap", "stamp", "stretch", "cadxf"].indexOf(S.tool) >= 0 || (mkIsTool(S.tool) && S.tool !== "mk_pen" && S.tool !== "mk_hpen") || (S.drag && (S.drag.vertex != null || S.drag.mh != null)))) { s = snapAt(raw, ex); if (s) p = s.p; }
+  const ex = S.drag && S.drag.side != null ? (it => it.id === S.drag.item) : S.drag && S.drag.vertex != null ? ((it, i) => it.id === S.drag.item && i === S.drag.vertex) : null;   // a dragged point never snaps onto itself
+  if (!free && (["draw", "rect", "ded", "dedrect", "open", "measure", "angle", "radius", "cal", "circle", "polygon", "vp", "arrow", "dimension", "fence", "splitarea", "typref", "break", "gap", "stamp", "stretch", "cadxf"].indexOf(S.tool) >= 0 || (mkIsTool(S.tool) && S.tool !== "mk_pen" && S.tool !== "mk_hpen") || (S.drag && (S.drag.vertex != null || S.drag.side != null || S.drag.mh != null)))) { s = snapAt(raw, ex); if (s) p = s.p; }
   let last = S.drag ? null : S.tool === "stamp" ? S.stampBase : S.tool === "cadxf" ? (S.cadXf && S.cadXf.base) || null : S.tool === "stretch" ? (S.str && S.str.stage === 3 ? S.str.base : null) : S.draft[S.draft.length - 1];
   if (S.drag && S.drag.vertex != null) { const it = P.proj.items.find(i => i.id === S.drag.item); if (it) last = S.drag.orig[S.drag.vertex - 1] || S.drag.orig[S.drag.vertex + 1] || null; }
   if (((e && e.shiftKey) !== !!S.ortho) && last && !S.arcMid) { const dx = Math.abs(p[0] - last[0]), dy = Math.abs(p[1] - last[1]); p = dx >= dy ? [p[0], last[1]] : [last[0], p[1]]; if (s) s = Object.assign({}, s, {type: s.type + " + straight"}); }   // Shift, or Ortho (F8; Shift then frees one click)
@@ -4951,10 +5115,11 @@ function onDown(e){
     if (ids.length === 1 && !S.draft.length && (S.tool === "select" || S.tool === "pan")) { const cx = e.clientX, cy = e.clientY;   // touch: press and hold for the right-click menu (tablets)
       S.lp = {sp, t: setTimeout(() => { if (!S.lp) return; S.lp.fired = true; cancelDrag0(); ctxOpen(sp, {clientX: cx, clientY: cy}); }, 550)}; }
   }
-  if (e.button === 2 && S.draft.length && ["draw", "ded", "measure", "fence", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0) { e.preventDefault(); return endDraft(); }   // right-click ends the line / area
+  if (e.button === 2 && S.draft.length && ["draw", "ded", "measure", "fence", "splitarea", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0) { e.preventDefault(); return endDraft(); }   // right-click ends the line / area
   if (e.button === 1 || S.space || S.tool === "pan" || (e.button === 2)) { S.drag = {pan: true, sp, v: Object.assign({}, S.view), rc: e.button === 2 && !S.space}; stage().classList.add("panning"); e.preventDefault(); return; }   // right-drag pans; a right-click (no drag) opens the menu
   if (e.button !== 0) return;
   if (S.pickWall) return pickWallAt(sp);
+  if (S.tool === "auto" && !S.autoBusy && (e.altKey || e.shiftKey)) { const q = toBase(sp[0], sp[1]); return e.altKey ? autoTake(q) : autoJoin(q); }   // Alt: the space taken out; Shift: joined to the last room
   if (S.tool === "auto" && unmAt(sp)) return unmAuto(toBase(sp[0], sp[1]));   // a space shaded as not measured yet: Auto area there (Select: only a click that hits nothing — selectDown)
   if (S.tool === "auto") return autoAt(toBase(sp[0], sp[1]));
   if (S.tool === "lasso") { S.lasso = {pts: [sp], add: e.shiftKey}; return; }
@@ -4978,7 +5143,7 @@ function onDown(e){
   if (S.tool === "typref") { if (!(S.typ && S.typ.T)) typClick(p).then(hint); return; }
   if (S.tool === "count" || (S.tool === "draw" && (cond(S.cond) || {}).type === "count")) return addCount(p);
   if (S.tool === "rect" || S.tool === "dedrect") { if (!S.draft.length) draftPush([p]); else { const a = S.draft[0]; finish([a, [p[0], a[1]], p, [a[0], p[1]]]); } draftBtns(); draw(); return; }
-  if (S.tool === "draw" || S.tool === "ded" || S.tool === "measure" || S.tool === "fence") {
+  if (S.tool === "draw" || S.tool === "ded" || S.tool === "measure" || S.tool === "fence" || S.tool === "splitarea") {
     if (S.arcMode && S.draft.length) return arcClick(p);
     const closeArea = isAreaDraft() && S.draft.length >= 3 && dist(toScr(S.draft[0]), toScr(p)) <= SNAP_PX;
     if (closeArea) return finish(S.draft.slice());
@@ -5054,10 +5219,12 @@ function onMove(e){
   if (S.drag && S.drag.mh != null) { if (S.drag.moved || dist(sp, S.drag.sp0) > 2) mkHandleDrag(S.drag, p, e); draw(); return; }
   if (S.drag && S.drag.ghost != null && dist(sp, S.drag.sp0) > 3) { const G = S.drag, it = P.proj.items.find(i => i.id === G.item);   // dragging a +: a new point there
     if (it) { const orig = it.pts.map(q => q.slice()), arcs = it.arcs; it.pts.splice(G.ghost + 1, 0, midOf(it, G.ghost)); delete it.arcs; S.drag = {vertex: G.ghost + 1, item: it.id, orig, arcs, moved: true, ins: true, live: true, sp0: G.sp0}; S.selPt = G.ghost + 1; } else S.drag = null; }
+  if (S.drag && S.drag.side != null) { if (S.drag.moved || dist(sp, S.drag.sp0) > 3) sideDrag(p); draw(); return; }
   if (S.drag && S.drag.vertex != null) { const D = S.drag, it = P.proj.items.find(i => i.id === D.item);   // a point moves once the mouse has gone 3 px (a click is not a drag)
     if (!D.live && (!D.sp0 || dist(sp, D.sp0) > 3)) D.live = true;
     if (it && D.live) { it.pts[D.vertex] = p; D.moved = true; refreshSheetSoon(); } }
   if (S.tool === "select" && !S.drag) hoverAt(sp, e);
+  if (S.tool === "auto" && !S.drag) autoHover(sp, e);
   if (S.tool === "linepick" && !S.drag) lpHover(sp, e);
   if (S.tool === "wallpick" && !S.drag) wpHover(sp, e);
   if (S.tool === "beampick" && !S.drag) bpHover(sp);
@@ -5071,7 +5238,7 @@ function onMove(e){
 }
 function cancelDrag0(){   // a long press became the menu: drop what the press had started, without a toast
   const D = S.drag; S.press = null; S.box = null; S.lasso = null;
-  if (D && D.vertex != null) { const it = P.proj.items.find(i => i.id === D.item); if (it) it.pts = D.orig; }
+  if (D && (D.vertex != null || D.side != null)) { const it = P.proj.items.find(i => i.id === D.item); if (it) { it.pts = D.orig; if (D.arcs) it.arcs = D.arcs; } }
   if (D && D.mh != null) { const m = objById(D.mark); if (m) m.pts = D.orig; }
   S.lblDrag = null;
   if (D && D.move) { D.orig.forEach((pts, id) => { const o = objById(id); if (o) o.pts = pts.map(p => p.slice()); }); if (D.added && D.added.length) { const a = new Set(D.added); P.proj.items = P.proj.items.filter(i => !a.has(i.id)); P.proj.marks = (P.proj.marks || []).filter(m => !a.has(m.id)); } }
@@ -5092,6 +5259,8 @@ function onUp(e){
   if (S.press) { const pr = S.press; S.press = null; pressClick(pr); }
   if (S.box) boxSelect();
   if (S.drag && S.drag.move) { endMove(); return; }
+  if (S.drag && S.drag.side != null) { const D = S.drag, it = P.proj.items.find(i => i.id === D.item); S.drag = null;
+    if (it && D.moved) { const pts = cleanPoly(it.pts), same = pts.length === D.orig.length; it.pts = D.orig; if (D.arcs) it.arcs = D.arcs; if (pts.length === D.orig.length && pts.every((q, i) => dist(q, D.orig[i]) < 1e-6)) return refresh(); mutate(() => { it.pts = pts; if (!same) delete it.arcs; qaMoved(it); }, "Move a side"); if (crossed(it)) toast(crossMsg, 6000); else if (D.say) toast(D.say, 2600); } else draw(); return; }
   if (S.drag && S.drag.vertex != null && S.drag.moved) { const D = S.drag, it = P.proj.items.find(i => i.id === D.item);
     if (it) { const pts = it.pts.slice(); it.pts = D.orig; if (D.arcs) it.arcs = D.arcs; mutate(() => { it.pts = pts; if (D.ins) delete it.arcs; qaMoved(it); }, D.ins ? "Add point" : "Move point"); if (D.ins) S.lastIns = {id: it.id, vi: D.vertex, t: Date.now()}; if (crossed(it)) toast(crossMsg, 6000); } }
   S.drag = null; stage().classList.remove("panning");
@@ -5100,7 +5269,7 @@ const qaMoved = it => { if (it.qa === "checked") { it.qa = ""; it.qaNote = "outl
   const v = verOf(it); if (v && v !== "manual") it.ver = {st: "manual", note: "outline edited by hand (was: " + VER_NAMES[v] + ")" + (it.ver.note ? " — " + it.ver.note : ""), by: "", at: new Date().toISOString()}; };
 function cancelDrag(){   // Esc / Ctrl+Z during a drag: everything back where it was
   const D = S.drag; S.drag = null; if (!D) return;
-  if (D.vertex != null) { const it = P.proj.items.find(i => i.id === D.item); if (it) { it.pts = D.orig; if (D.arcs) it.arcs = D.arcs; } }
+  if (D.vertex != null || D.side != null) { const it = P.proj.items.find(i => i.id === D.item); if (it) { it.pts = D.orig; if (D.arcs) it.arcs = D.arcs; } }
   if (D.mh != null) { const m = objById(D.mark); if (m) m.pts = D.orig; }
   if (D.move) { D.orig.forEach((pts, id) => { const o = objById(id); if (o) o.pts = pts.map(p => p.slice()); });
     if (D.added && D.added.length) { const a = new Set(D.added); P.proj.items = P.proj.items.filter(i => !a.has(i.id)); P.proj.marks = (P.proj.marks || []).filter(m => !a.has(m.id)); setSel(D.before || []); } }
@@ -5112,7 +5281,8 @@ function cancelDrag(){   // Esc / Ctrl+Z during a drag: everything back where it
    selects what is wholly inside it (window, blue); right → left what it touches (crossing, green). Shift / Ctrl+click
    add or take out; Lasso (Shift+O) selects what a free shape touches; Tab steps through objects lying on top of each
    other. A selected object drags to move (Shift: straight), Ctrl+drag copies it, Alt+drag moves an object without
-   selecting it first. Its points drag, a + at the middle of each side adds a point there. */
+   selecting it first. Its points drag, a + at the middle of each side adds a point there,
+   and on an area the bar beside it moves the whole side. */
 const objById = id => P.proj.items.find(i => i.id === id) || (P.proj.marks || []).find(m => m.id === id) || null;
 const onPage = o => o && o.file === S.fileId && o.page === S.pageNo;
 const pageItems = () => S.hideMk ? [] : P.proj.items.filter(i => onPage(i) && !hiddenItem(i));
@@ -5241,6 +5411,8 @@ function selectDown(sp, e){
   if (one && !one.locked && !shift && !ctrl && !alt) {   // the selected outline's own handles first
     const vi = vertexAt(one, sp);
     if (vi >= 0) { S.drag = {vertex: vi, item: one.id, orig: one.pts.map(p => p.slice()), sp0: sp}; S.selPt = vi; draw(); return; }
+    const si = sideAt(one, sp);
+    if (si >= 0) { S.drag = {side: si, item: one.id, orig: one.pts.map(p => p.slice()), arcs: one.arcs, sp0: sp}; S.selPt = -1; return; }   // the bar beside the +: the whole side
     const gi = ghostAt(one, sp);
     if (gi >= 0) { S.drag = {ghost: gi, item: one.id, sp0: sp}; return; }   // the + becomes a new point once it is dragged (a click on it is just a click)
   }
@@ -5277,6 +5449,7 @@ function hoverAt(sp, e){
       if (S.hover !== mo.id) S.hover = mo.id; stage().style.cursor = box ? (c % 2 ? "nesw-resize" : "nwse-resize") : "grab"; return; } } }
   const one = selOne();
   if (one && !one.locked && vertexAt(one, sp) >= 0) { cur = "grab"; id = one.id; }
+  else if (one && sideAt(one, sp) >= 0) { cur = sideCur(sideBar(one, sideAt(one, sp)).u); id = one.id; }
   else if (one && ghostAt(one, sp) >= 0) { cur = "copy"; id = one.id; }
   else if (!(e.ctrlKey || e.metaKey) && lblAt(sp)) { id = lblAt(sp).id; cur = objById(id).locked ? "not-allowed" : "move"; }   // a label: drag it
   else { const mk = markAt(sp), hi = mk ? null : hitInfo(sp); id = mk ? mk.id : hi ? hi.it.id : null;
@@ -5450,6 +5623,7 @@ async function finish(pts){
   if (t === "measure") { S.measure = pts; S.measures.push(pts); draw(); return; }
   if (t === "angle" || t === "radius") { pts.t = t; S.measures.push(pts); const m = measText(pts, hereScale(pts[0])); if (m) toast(m, 4000); draw(); return; }   // kept with the measurements until Esc, not saved
   if (t === "mk_polyline" || t === "mk_polygon") { mkPoly(t, pts); return; }
+  if (t === "splitarea") { if (pts.length >= 2 && await splitAreas(pts)) setTool("select"); draw(); return; }
   if (t === "fence") { if (pts.length >= 2) mutate(() => { (P.proj.marks = P.proj.marks || []).push({id: uid("M"), type: "fence", file: S.fileId, page: S.pageNo, pts, text: "", color: "#ff7a00", at: new Date().toISOString()}); }); draw(); return; }
   if (t === "floorbox") { floorBoxDone(pts); return; }
   if (t === "vp") {
@@ -5819,7 +5993,8 @@ function drawNow(){
       (it._pts || it.pts).forEach((p, i) => { const q = toScr(p); h.push(`<rect x="${(q[0] - 4).toFixed(1)}" y="${(q[1] - 4).toFixed(1)}" width="8" height="8" fill="${it.locked ? "#e8ecf1" : i === S.selPt ? "#0b0b0b" : "#fff"}" stroke="${it.locked ? "#8a97a6" : i === S.selPt ? "#0b0b0b" : col}" stroke-width="2"/>`); });
       if (!it.locked && editPts(it) && S.tool === "select") { const n = closedOf(it) ? it.pts.length : it.pts.length - 1;   // a "+" at the middle of each side: drag it to add a point
         for (let i = 0; i < n; i++) { const a = toScr(it.pts[i]), b = toScr(it.pts[(i + 1) % it.pts.length]); if (dist(a, b) < 34) continue; const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-          h.push(`<g opacity=".85"><circle cx="${m[0].toFixed(1)}" cy="${m[1].toFixed(1)}" r="5" fill="#fff" stroke="${col}" stroke-width="1.5"/><path d="M${(m[0] - 3).toFixed(1)} ${m[1].toFixed(1)}h6M${m[0].toFixed(1)} ${(m[1] - 3).toFixed(1)}v6" stroke="${col}" stroke-width="1.5"/></g>`); } }
+          h.push(`<g opacity=".85"><circle cx="${m[0].toFixed(1)}" cy="${m[1].toFixed(1)}" r="5" fill="#fff" stroke="${col}" stroke-width="1.5"/><path d="M${(m[0] - 3).toFixed(1)} ${m[1].toFixed(1)}h6M${m[0].toFixed(1)} ${(m[1] - 3).toFixed(1)}v6" stroke="${col}" stroke-width="1.5"/></g>`); }
+        if (sideable(it)) for (let i = 0; i < n; i++) { const B = sideBar(it, i); if (B) h.push(`<rect class="sidebar" x="-7" y="-3" width="14" height="6" rx="3" fill="#fff" stroke="${col}" stroke-width="1.8" opacity=".95" transform="translate(${B.c[0].toFixed(1)} ${B.c[1].toFixed(1)}) rotate(${(Math.atan2(B.u[1], B.u[0]) * 180 / Math.PI).toFixed(1)})"/>`); } }
       if (it.locked) { const q = toScr((it._pts || it.pts)[0]); h.push(lockBadge([q[0] + 10, q[1] - 14])); }
     }
   });
@@ -5832,6 +6007,8 @@ function drawNow(){
   if (S.tool === "beampick" && S.bpk && S.bpk.key === S.key) { dyn.push(bpSvg(S.bpk.r)); live = "Beam pick: " + bpText(S.bpk.r); }
   if (S.tool === "linepick" && S.lpk && S.lpk.key === S.key && S.lpk.pts.length > 1) { dyn.push(lpSvg(S.lpk, c)); live = "Line pick: " + lpText(S.lpk, c); }   // the run a click would take
   if (S.tool === "stretch" && S.str && cur) dyn.push(...stretchPreview(cur));
+  if (S.tool === "auto" && !S.autoBusy) { if (S.aoHov && S.aoHov.key === S.key) { dyn.push(aoSvg(S.aoHov)); live = aoText(S.aoHov, c); } else { const it = S.aoOn && P.proj.items.find(i => i.id === S.aoOn); if (it && onPage(it)) { const kk = itemScale(it); live = "Measured: " + (it.label || kindName(it, c)) + (kk ? " " + uArea(polyArea(itemPoly(it)) / kk / kk) : "") + " · Alt+click takes the space under the mouse out"; } } }
+  if (S.drag && S.drag.side != null && S.drag.say) live = S.drag.say;
   if (S.leak && S.leak.key === S.key) { const a = toScr(S.leak.a), b = toScr(S.leak.b), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], xy = `x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}"`;
     dyn.push(`<line ${xy} stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".8"/><line ${xy} stroke="#ff7a00" stroke-width="5" stroke-linecap="round" stroke-dasharray="9 7"/><circle cx="${m[0].toFixed(1)}" cy="${m[1].toFixed(1)}" r="22" fill="none" stroke="#ff7a00" stroke-width="2.5"/><text x="${(m[0] + 28).toFixed(1)}" y="${(m[1] + 5).toFixed(1)}" font-size="13" font-weight="700" fill="#b45309" stroke="#fff" stroke-width="3" paint-order="stroke">open ${esc(uLenT(S.leak.w))}</text>`); }
   if (S.autoPrev && S.autoPrev.key === S.key) { dyn.push(`<polygon points="${S.autoPrev.pts.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")}" fill="#e8a33d" fill-opacity=".18" stroke="#c77700" stroke-width="2.5" stroke-dasharray="8 5"/>`);
@@ -5862,7 +6039,7 @@ function drawNow(){
       dyn.push(`<polygon points="${ptsS(R)}" fill="${rc}" fill-opacity=".15" stroke="${rc}" stroke-width="2"${cut ? ' stroke-dasharray="6 3"' : ""}/>`);
       if (k) live = (cut ? "Cut-out " : "") + uLen(Math.abs(cur[0] - a[0]) / k) + " × " + uLenT(Math.abs(cur[1] - a[1]) / k) + " = " + (cut ? "− " : "") + uArea(Math.abs(cur[0] - a[0]) * Math.abs(cur[1] - a[1]) / k / k); }
     else {
-      const col = S.tool === "fence" ? "#ff7a00" : S.tool === "ded" || S.tool === "open" ? "#d03b3b" : S.tool === "measure" || S.tool === "cal" ? "#0b0b0b" : c ? c.color : "#0b0b0b";
+      const col = S.tool === "fence" ? "#ff7a00" : S.tool === "splitarea" ? "#7c3aed" : S.tool === "ded" || S.tool === "open" ? "#d03b3b" : S.tool === "measure" || S.tool === "cal" ? "#0b0b0b" : c ? c.color : "#0b0b0b";
       if (isAreaDraft() && D.length >= 3) dyn.push(`<polygon points="${ptsS(D)}" fill="${col}" fill-opacity=".12" stroke="none"/>`);
       dyn.push(`<polyline points="${ptsS(D)}" fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="${S.tool === "measure" || S.tool === "cal" ? "6 3" : "none"}"/>`);
       S.draft.forEach(p => { const q = toScr(p); dyn.push(`<circle cx="${q[0]}" cy="${q[1]}" r="3.5" fill="#fff" stroke="${col}" stroke-width="2"/>`); });
@@ -14733,7 +14910,7 @@ function setMag(on, quiet){
   if (!quiet) toast("Magnifier " + (MAG.on ? "on — a 3× glass at the cursor while drawing and measuring (Shift+G)" : "off"), 2200);
 }
 function magHide(){ if (MAG.el) MAG.el.style.display = "none"; }
-const magWant = () => !!(S.page && P.proj && !S.space && !S.pinch && !(S.drag && S.drag.pan) && !$("dlgBack").classList.contains("on") && (["select", "pan"].indexOf(S.tool) < 0 || (S.drag && (S.drag.vertex != null || S.drag.mh != null))));
+const magWant = () => !!(S.page && P.proj && !S.space && !S.pinch && !(S.drag && S.drag.pan) && !$("dlgBack").classList.contains("on") && (["select", "pan"].indexOf(S.tool) < 0 || (S.drag && (S.drag.vertex != null || S.drag.side != null || S.drag.mh != null))));
 function magMove(e){
   if (!MAG.on) return;
   if (e.pointerType === "touch" || S.pinch) { magHide(); return; }   // a finger is under the glass anyway, and a pinch zooms: no glass for touch
@@ -14868,7 +15045,7 @@ function paletteCmds(){
    re REGEN (Redo: redo or Ctrl+Y), mo PROPERTIES (Move: m). Kept where the app lacks AutoCAD's tool: po Polar (AutoCAD: POINT), w Auto area (WBLOCK);
    l stays a Length run (LINE). Your own come first: Settings > Keyboard shortcuts, or Aliases… under the command line's list. */
 const PAL_ALIAS = [["tr", "tool:trim"], ["ex", "tool:extend"], ["f", "tool:fillet"], ["fil", "tool:fillet"], ["cha", "tool:chamfer"], ["s", "tool:stretch"], ["str", "tool:stretch"], ["sc", "mod:scalesel"], ["scale", "mod:scalesel"],
-  ["ro", "mod:rot"], ["rotate", "mod:rot"], ["o", "mod:offset"], ["off", "mod:offset"], ["m", "mod:move"], ["co", "mod:copy"], ["cp", "mod:copy"], ["mi", "mod:fh"], ["mirror", "mod:fh"], ["br", "tool:break"], ["j", "mod:join"], ["x", "mod:explode"],
+  ["ro", "mod:rot"], ["rotate", "mod:rot"], ["o", "mod:offset"], ["off", "mod:offset"], ["m", "mod:move"], ["co", "mod:copy"], ["cp", "mod:copy"], ["mi", "mod:fh"], ["mirror", "mod:fh"], ["br", "tool:break"], ["spl", "tool:splitarea"], ["split", "tool:splitarea"], ["j", "mod:join"], ["x", "mod:explode"],
   ["mer", "mod:merge"], ["merge", "mod:merge"], ["uni", "mod:merge"], ["union", "mod:merge"], ["unm", "mod:unmerge"], ["unmerge", "mod:unmerge"], ["ar", "mod:array"], ["lock", "mod:lock"],
   ["l", "tool:draw"], ["pl", "tool:draw"], ["pline", "tool:draw"], ["rec", "tool:rect"], ["c", "tool:circle"], ["ci", "tool:circle"], ["pol", "tool:polygon"], ["w", "tool:auto"], ["aa", "tool:auto"], ["area", "tool:auto"], ["bo", "tool:auto"], ["boundary", "tool:auto"],
   ["qi", "fn:quick"], ["qs", "qselect"], ["qselect", "qselect"], ["inv", "invert"], ["e", "erase"], ["erase", "erase"],
@@ -14969,7 +15146,7 @@ function cmdAl(c, q){ const A = (c.al || []).slice().sort((a, b) => a.length - b
 function cmdExec(c){ if (CMD_SPY) { try { CMD_SPY(c); } catch (e) {} if (!CMD_SPY_PASS) return; }
   Promise.resolve().then(() => { S.cmdEnd = 1; try { return c.run(); } finally { S.cmdEnd = 0; } }).catch(e => toast(String(e && e.message || e), 5000)); }   // S.cmdEnd: a tool it starts finishes the run being drawn first (setTool), never drops it
 function cmdSay(html, err, title){ const s = $("cmdSay"); if (!s) return; s.innerHTML = html; s.className = "cmdsay" + (err ? " err" : ""); s.title = title || s.textContent; }
-const CMD_RUNS = ["draw", "ded", "measure", "fence", "mk_polyline", "mk_polygon"];   // the tools that draw a run of clicks: C (CLOSE) ends it there
+const CMD_RUNS = ["draw", "ded", "measure", "fence", "splitarea", "mk_polyline", "mk_polygon"];   // the tools that draw a run of clicks: C (CLOSE) ends it there
 function cmdCloseOk(q, L){ const ql = String(q || "").trim().toLowerCase(); return /^(c|close)$/.test(ql) && S.draft.length > 0 && CMD_RUNS.indexOf(S.tool) >= 0 && !S.arcMid && !(L && L.aUser && L.aUser.has(ql)); }   // (your own alias c runs yours)
 function cmdClose(q){   // C / CLOSE while a run is drawn (AutoCAD's PLINE Close): a length run goes back to its start and ends; an outline just ends (it closes by itself) — never Circle
   const D = S.draft, n = D.length, lin = ["draw", "measure", "mk_polyline"].indexOf(S.tool) >= 0 && !isAreaDraft() && n >= 3;
@@ -15322,6 +15499,7 @@ function ctxItem(hi, sp, q, e){
   if (sel.filter(i => i.kind === "shape" && (cond(i.cond) || {}).type === "area").length >= 2) L.push({t: "Merge into one area (small gaps filled)", fn: () => combineAreas(ids), dis: lk});
   { const mg = sel.filter(mergedParts); if (mg.length) L.push({t: "Unmerge — back to the " + (mg.length === 1 ? mergedParts(mg[0]) + " " : "") + "areas it was made from", fn: () => unmergeAreas(new Set(mg.map(o => o.id))), dis: mg.some(o => o.locked)}); }
   if (sel.some(o => o.lo)) L.push({t: "Reset label position" + (many ? "s" : "") + " (back into the object)", fn: () => resetLabelPos(new Set(sel.map(o => o.id))), dis: allLk});
+  if (!many && c.type === "area" && it.kind === "shape") L.push({t: "Split by a line…", fn: () => { setSel([it.id]); setTool("splitarea"); }, dis: it.locked});
   if (!many && c.type === "area" && it.kind === "shape") L.push({t: "Add a rectangular cut-out", k: "Shift+D", fn: () => { S.cond = c.id; setTool("dedrect"); }}, {t: "Add a polyline cut-out", k: "D", fn: () => { S.cond = c.id; setTool("ded"); }});
   if (!many && c.type === "area" && it.kind === "shape") { const under = cutTargets(it); if (under.length) L.push({t: "Cut out of the area" + (under.length > 1 ? "s" : "") + " it overlaps (" + under.slice(0, 2).map(u => u.label || (cond(u.cond) || {}).name).join(", ") + (under.length > 2 ? ", …" : "") + ")", fn: () => cutOutOf(it, under), dis: it.locked}); }
   if (!many && c.type === "linear" && it.kind !== "open") L.push({t: "Add an opening (door / window)", k: "O", fn: () => { S.cond = c.id; setTool("open"); }});
@@ -15372,7 +15550,7 @@ function ctxCanvas(q){
     {t: "Select all on this page", k: "Ctrl+A", fn: selectAll}, {t: "Invert selection", k: "Ctrl+I", fn: invertSel}, {t: "Quick select…", fn: quickSelect}, {t: "Deselect all", k: "Esc", fn: clearSel, dis: !selIds().size}, areaOf() ? {t: "Clear the takeoff area box", k: "Esc", fn: areaClear} : null, {sep: 1},
     {t: "Floors on this page…" + (floorList(S.key).length ? " (" + floorList(S.key).length + ")" : " — split it by floor"), fn: () => floorsDialog()}, {t: "Draw a floor boundary", fn: () => floorBoxStart(S.key, null), on: S.tool === "floorbox"}, {sep: 1},
     {t: "Undo" + (u ? ": " + u : ""), k: "Ctrl+Z", fn: undoAny, dis: !S.undo.length}, {t: "Redo" + (r ? ": " + r : ""), k: "Ctrl+Y", fn: redoAny, dis: !S.redo.length}, {sep: 1},
-    {t: "Tools", sub: [T("select", "Select", "V"), T("cadsel", "Select AutoCAD objects", "Shift+V"), T("lasso", "Lasso select", "Shift+O"), T("pan", "Pan", "H"), {sep: 1}, T("draw", "Draw", "A"), T("rect", "Rectangle", "R"), T("auto", "Auto area", "W"), T("circle", "Circle", "E"), T("count", "Count", "C"), T("ded", "Cut-out polyline", "D"), T("dedrect", "Cut-out rectangle", "Shift+D"), T("open", "Opening", "O"), {sep: 1}, T("break", "Break a run", "B"), T("measure", "Measure", "M"), T("angle", "Angle", "Shift+M"), T("radius", "Radius"), T("cal", "Set scale", "K")]},
+    {t: "Tools", sub: [T("select", "Select", "V"), T("cadsel", "Select AutoCAD objects", "Shift+V"), T("lasso", "Lasso select", "Shift+O"), T("pan", "Pan", "H"), {sep: 1}, T("draw", "Draw", "A"), T("rect", "Rectangle", "R"), T("auto", "Auto area", "W"), T("circle", "Circle", "E"), T("count", "Count", "C"), T("ded", "Cut-out polyline", "D"), T("dedrect", "Cut-out rectangle", "Shift+D"), T("open", "Opening", "O"), {sep: 1}, T("break", "Break a run", "B"), T("splitarea", "Split an area by a line"), T("measure", "Measure", "M"), T("angle", "Angle", "Shift+M"), T("radius", "Radius"), T("cal", "Set scale", "K")]},
     {t: "View", sub: [{t: "Fit page", k: "F", fn: () => { fit(); renderHi(); }}, {t: "Fit width", k: "Shift+F", fn: fitWidth}, {t: "Zoom window", k: "Z", fn: () => setTool("zoomwin")}, {t: "Zoom in", k: "+", fn: () => zoomAt(1.25, stage().clientWidth / 2, stage().clientHeight / 2)}, {t: "Zoom out", k: "−", fn: () => zoomAt(0.8, stage().clientWidth / 2, stage().clientHeight / 2)}, {sep: 1},
       {t: "Labels", k: "L", fn: () => setLblOn(!S.lbl.on), on: S.lbl.on}, {t: "Snap to drawing lines", k: "S", fn: () => { $("snapOn").checked = !$("snapOn").checked; }, on: $("snapOn").checked}, {t: "Markups", fn: () => $("bHideMk").click(), on: !S.hideMk}]},
     {sep: 1}, {t: "Keyboard & mouse shortcuts…", k: "?", fn: keysDialog}];
@@ -15676,7 +15854,7 @@ function wireStage(pn){
   st.addEventListener("mousedown", e => { if (e.button === 1) e.preventDefault(); });
   { let mid = 0; st.addEventListener("pointerdown", e => { if (e.button !== 1) return; const t = Date.now(); if (t - mid < 380) { mid = 0; if (S.page) { fit(); renderHi(); } } else mid = t; }); }   // a middle double-click: zoom extents, as AutoCAD   // middle button pans — not the browser's autoscroll
   st.addEventListener("dblclick", e => {
-    if (["draw", "ded", "measure", "fence", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0 && S.draft.length) return endDraft();
+    if (["draw", "ded", "measure", "fence", "splitarea", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0 && S.draft.length) return endDraft();
     if (S.tool !== "select" || !P.proj || !S.page) return;
     const sp = evPos(e), mk = markAt(sp);
     if (mk && mk.type === "link") return followLink(mk);
@@ -15696,7 +15874,7 @@ function wireStage(pn){
   st.addEventListener("gesturestart", e => { e.preventDefault(); pn.gs = 1; }, {passive: false});
   st.addEventListener("gesturechange", e => { if (!pn.page) return; e.preventDefault(); const f = (+e.scale || 1) / (pn.gs || 1); pn.gs = +e.scale || 1; if (Math.abs(f - 1) < 1e-4) return; const sp = here(e); zoomAt(f, sp[0], sp[1], pn); }, {passive: false});
   st.addEventListener("gestureend", e => { e.preventDefault(); pn.gs = 1; }, {passive: false});
-  st.addEventListener("pointerleave", () => { if (pn !== ACT) return; S.cursor = null; S.snap = null; S.hover = null; draw(); });
+  st.addEventListener("pointerleave", () => { if (pn !== ACT) return; S.cursor = null; S.snap = null; S.hover = null; S.aoOn = null; if (S.tool === "auto") aoHide(); draw(); });
   st.addEventListener("dragover", e => { e.preventDefault(); pn.el.drop.classList.add("over"); });
   st.addEventListener("dragleave", () => pn.el.drop.classList.remove("over"));
   st.addEventListener("drop", e => { e.preventDefault(); pn.el.drop.classList.remove("over"); const L = [...e.dataTransfer.files]; if (!L.length) return; activate(pn);
@@ -16048,7 +16226,7 @@ function wire(){
     if (e.key === "F10") { e.preventDefault(); return setPolar(!S.polar); }
     if (e.key === "Escape" && S.typed) { S.typed = ""; draw(); return; }
     if (e.key === "Escape" && S.mkd) { S.mkd = null; draftClear(); draw(); return; }
-    if (e.key === "Escape" && S.drag && (S.drag.vertex != null || S.drag.move || S.drag.mh != null)) { cancelDrag(); return; }
+    if (e.key === "Escape" && S.drag && (S.drag.vertex != null || S.drag.side != null || S.drag.move || S.drag.mh != null)) { cancelDrag(); return; }
     if (e.key === "Escape" && S.tool === "area") { const pv = S.areaPrev || "select"; S.areaPrev = null; setTool(pv); toast("Takeoff area not boxed — nothing run"); return; }   // (leaving the tool cancels the wait)
     if (e.key === "Escape" && S.tool === "match") { setTool("select"); return; }
     if (e.key === "Escape" && S.tool === "stretch" && S.str && S.str.stage) { S.str = null; hint(); draw(); return; }
@@ -16067,13 +16245,13 @@ function wire(){
       if (S.pickWall) { S.pickWall = false; hint(); }
       else if (S.arcMode) { S.arcMode = 0; S.arcMid = null; hint(); }
       else if (S.draft.length) { if (S.resume) toast("Run left as it was", 1500); S.resume = null; S.nosOnce = 0; draftClear(); hint(); }
-      else if (["gap", "stamp", "break", "zoomwin", "lasso", "match", "floorbox", "trim", "extend", "fillet", "chamfer", "stretch", "cedoffset", "cedjoin", "cedexplode"].indexOf(S.tool) >= 0) setTool("select");
+      else if (["gap", "stamp", "break", "splitarea", "zoomwin", "lasso", "match", "floorbox", "trim", "extend", "fillet", "chamfer", "stretch", "cedoffset", "cedjoin", "cedexplode"].indexOf(S.tool) >= 0) setTool("select");
       else if (S.measures.length || S.measure) { S.measures = []; S.measure = null; }
       else if (S.sel || S.selMark) { setSel([]); }
       else if (S.tool === "select" && areaOf()) areaClear();
       else setTool("select");
       refresh(); return; }
-    if (S.draft.length && ["draw", "ded", "measure", "fence", "rect", "dedrect", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0 && !S.arcMid) {   // Bluebeam "sketch to scale": type a length (12'-6", 12.5) — or L x W for a rectangle — and Enter
+    if (S.draft.length && ["draw", "ded", "measure", "fence", "splitarea", "rect", "dedrect", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0 && !S.arcMid) {   // Bluebeam "sketch to scale": type a length (12'-6", 12.5) — or L x W for a rectangle — and Enter
       const ch = e.key, buf = S.typed || "";
       if (/^[0-9.'"\/]$/.test(ch) || (buf && /^[- xX×]$/.test(ch)) || (!buf && ch === "*" && ["draw", "ded", "rect", "dedrect"].indexOf(S.tool) >= 0)) { S.typed = buf + ch; e.preventDefault(); draw(); return; }   // (*3: Nos 3 for this shape)
       if (buf && e.key === "Backspace") { S.typed = buf.slice(0, -1); e.preventDefault(); draw(); return; }
@@ -23321,7 +23499,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   try { await dbOpen(); } catch (e) { $("drop").innerHTML = '<div class="box">This browser blocks local storage (private window?) — projects cannot be saved here.</div>'; return; }
   trashPurge().catch(() => {});   // drawings of projects deleted more than 30 days ago
   if (location.protocol !== "file:") learnSeedLoad().finally(() => learnTeamLoad());   // the reference method, then the team's learned method, added to this browser's
-  window.zdTakeoff = {roomItems, roomRule, leakGap, leakShow, leakClose, leakHide, delObjects, wpAt, wpClick, bpClick, bpRead, beamAt, beamPlans, beamsOver, beamSlabCut, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, columnsDialog, columnsAgent, columnsReport, rccHere, beamDepthHere, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore: (...a) => SLB.slabCore(...a), slabsRun, slabSource, slabKinds: slabLayers, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
+  window.zdTakeoff = {autoHover, autoJoin, autoTake, aoLook, splitAreas, sideMoved, sideBar, joinTarget, roomItems, roomRule, leakGap, leakShow, leakClose, leakHide, delObjects, wpAt, wpClick, bpClick, bpRead, beamAt, beamPlans, beamsOver, beamSlabCut, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, columnsDialog, columnsAgent, columnsReport, rccHere, beamDepthHere, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore: (...a) => SLB.slabCore(...a), slabsRun, slabSource, slabKinds: slabLayers, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedE, cleanSet, cleanFix, cleanOf, cleanToggle, cleanPop, cleanInfo, readAll, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
