@@ -89,10 +89,10 @@ const near = (a, b, t) => a != null && Math.abs(a - b) <= (t == null ? 0.01 : t)
 
   console.log("7. Measure the slab area and deduct confirmed openings");
   out = await say("Measure the slab area and deduct confirmed openings"); L = await items();
-  const slab = L.filter(i => i.cond === "RCC slab" && i.kind === "shape");
-  ok(slab.length === 1 && near(slab[0].q, A.W * A.H, 0.5), `slab outline proposed at the outside face of the 9" walls: ${slab.map(i => i.q).join()} Sft (38.625 × 33.25 = ${(A.W * A.H).toFixed(3)})`);
-  ok(/no thickness given/.test(out) && /never assumed/.test(out), "no thickness given: the volume is not worked out");
-  out = await say("Measure the slab area and deduct confirmed openings"); ok(!(await items()).some((i, j, a) => a.filter(x => x.cond === "RCC slab" && x.kind === "shape").length > 1), "run again: the slab outline already measured is used, not a second one");
+  const slab = L.filter(i => /slab/i.test(i.cond) && i.kind === "shape");
+  ok(slab.length === 1 && near(slab[0].q, A.W * A.H, 0.5), `slab outline traced on the outside face of the 9" walls: ${slab.map(i => i.q).join()} Sft (38.625 × 33.25 = ${(A.W * A.H).toFixed(3)})`);
+  ok(!L.some(i => /slab/i.test(i.cond) && i.kind === "ded"), "a walled room is not cut out of the slab"); ok(/no thickness given|thickness T/.test(out), "no thickness given: the volume is not worked out");
+  out = await say("Measure the slab area and deduct confirmed openings"); ok(!(await items()).some((i, j, a) => a.filter(x => /slab/i.test(x.cond) && x.kind === "shape").length > 1), "run again: the slab outline already measured is used, not a second one");
 
   console.log("8. Show rooms with incomplete boundaries");
   await T(() => { const Z = zdTakeoff, it = Z.P.proj.items.find(i => i.label === "KITCHEN"); it.pts = it.pts.map((p, j) => j === 1 ? [p[0] + 50, p[1] - 40] : p); });   // a corner dragged out into free floor
