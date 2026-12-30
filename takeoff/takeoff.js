@@ -4727,7 +4727,7 @@ function setTool(t){
   if (t !== "gap") S.gap = null;
   if (t !== "fillet" && t !== "chamfer") S.fc.first = null;
   if (t !== "stretch") S.str = null;
-  if (t !== "linepick") S.lpk = null;
+  if (t !== "linepick") S.lpk = null; if (t !== "wallpick") { S.wpk = null; clearTimeout(S.wpT); }
   if (t !== "floorbox") S.flRedraw = null;
   S.cedF = null; S.cedO = null; S.cedJ = null; S.cedHov = null;
   if (t !== "typref" && S.typ) { S.typ = null; $("cmpLegend").style.display = "none"; toast("Typical copy stopped — nothing copied"); }
@@ -4758,6 +4758,7 @@ function hint(){
     cadsel: "AutoCAD objects: click one to select it · Shift / Ctrl+click adds or takes out · drag a box left→right (wholly inside) or right→left (touching) · Ctrl+A: all · then Take off, Count, Select similar, Layer off… below · Delete erases, Move / Copy / Rotate / Mirror / Scale edit, Ctrl+C then Ctrl+V copies onto any page · Esc clears.",
     lasso: "Lasso: drag round the objects to select (touching counts) · Shift adds to the selection.", pan: "Drag to pan; scroll to zoom.",
     draw: !c ? "" : c.type === "area" ? "Click the corners; click the first point, right-click or press Enter to close." + drawing : c.type === "linear" ? (S.resume ? "Continuing the run — click on; Enter, double-click or right-click to finish." : "Click along the run; Enter, double-click or right-click to finish.") + drawing : "Click each item to count it; Esc when done.",
+    wallpick: "Wall pick: click either face of a wall — its centre line, thickness and length, through its doors and windows (put in as openings). Shift+click takes the walls joined to it, round the corners. It goes into the wall of that thickness",
     linepick: "Line pick: click one line of the drawing — the whole run joined to it is taken off with the active condition (a closed outline: an area). It stops at a junction; Shift+click goes on through it, the straightest way. Ctrl+Z takes it back.",
     fence: "Draw a line across the opening where Auto area leaks (click points; double-click, right-click or Enter to finish). It counts as a wall for Auto area only.", vsearch: "Box one symbol (two corners) — every matching symbol is counted.", note: "Click where the note goes, then type it.", cloud: "Click two opposite corners of the area to cloud.", arrow: "Click the tail, then the head of the arrow.", hilite: "Click two opposite corners to highlight.",
     area: "Box the takeoff area: click two opposite corners around the part of the drawing to take off. Esc cancels.",
@@ -4853,6 +4854,7 @@ function onDown(e){
   if (S.tool === "select") return selectDown(sp, e);
   if (S.tool === "match") return matchClick(sp);
   if (S.tool === "linepick") return lpClick(sp, e);
+  if (S.tool === "wallpick") return wpClick(sp, e);
   const {p} = cursorPoint(e, sp);
   if (S.tool === "cadxf") return cadXfClick(p, e);   // AutoCAD objects: Move, Copy, Rotate, Mirror, Scale, Paste
   if (mkIsTool(S.tool)) return mkDown(p, sp, e);
@@ -4947,6 +4949,7 @@ function onMove(e){
     if (it && D.live) { it.pts[D.vertex] = p; D.moved = true; refreshSheetSoon(); } }
   if (S.tool === "select" && !S.drag) hoverAt(sp, e);
   if (S.tool === "linepick" && !S.drag) lpHover(sp, e);
+  if (S.tool === "wallpick" && !S.drag) wpHover(sp, e);
   if (S.tool === "cadsel" && !S.drag) cadHoverAt(sp);
   if (cedHere() && cadOn() && !S.drag) cedHover(sp);
   const k = hereScale(p), vp = viewportAt(S.fileId, S.pageNo, p);
@@ -5519,6 +5522,65 @@ function lpClick(sp, e){
   toast((nm ? nm + " — " : "") + "Line pick: " + lpText(r, c) + " → " + c.name, 3500);
 }
 
+/* ------------------------------------------------------------------ wall pick: one click on either face of a wall takes its centre line, its thickness and its
+   length, through the doors and windows in it (each put in as an opening of the width drawn). Shift+click takes the walls joined to it end to end, round the
+   corners, as one run. The thickness is read between the two faces; the run is the one the walls agent would find there (findWalls), worked out once per page and
+   thickness. It goes into the condition picked when that is of this thickness, else into the project's wall of this thickness, else into a new one. */
+const WPC = {g: null, sig: "", m: new Map()};
+function wpRuns(t){   // the page's walls of one usual thickness (0: every pair of wall lines a wall's width apart, whatever it is), kept until the page, its layers or its scale change
+  const g = S.geo[S.key], sig = S.key + "|" + curScale() + "|" + JSON.stringify((P.proj.layersOff || {})[S.fileId] || ""); if (WPC.g !== g || WPC.sig !== sig) { WPC.g = g; WPC.sig = sig; WPC.m.clear(); }
+  const kk = Math.round(t * 96); if (!WPC.m.has(kk)) { const k = curScale(), ids = !kk && wallLineIds(null, k), G = ids && faceLines(null, k, ids, 0, 0.2); WPC.m.set(kk, kk ? findWalls(t, null, 6) || [] : G ? WL.loosePairs(G, k, 0.25, 1.55, 0.5) : []); } return WPC.m.get(kk);
+}
+function wpTs(i, p, k){   // how far apart the line under the pointer and the lines along it are, beside the pointer: the usual wall thicknesses first -> [ft]
+  const g = S.geo[S.key], s = g.segs[i], L = Math.hypot(s[2] - s[0], s[3] - s[1]) || 1, u = [(s[2] - s[0]) / L, (s[3] - s[1]) / L], r = 1.6 * k, out = [];
+  segsIn(g, p[0] - r, p[1] - r, p[0] + r, p[1] + r).forEach(j => { const q = g.segs[j]; if (j === i || (q[4] || 0) & 12) return; const l = Math.hypot(q[2] - q[0], q[3] - q[1]); if (l < 0.2 * k || Math.abs((q[2] - q[0]) * u[1] - (q[3] - q[1]) * u[0]) / l > 0.03) return;
+    const at = v => (v[0] - s[0]) * u[0] + (v[1] - s[1]) * u[1], t0 = at([q[0], q[1]]), t1 = at([q[2], q[3]]), t = at(p); if (Math.min(t0, t1) > t + 0.3 * k || Math.max(t0, t1) < t - 0.3 * k) return;
+    const d = Math.abs((q[0] - s[0]) * u[1] - (q[1] - s[1]) * u[0]) / k; if (d >= 0.25 && d <= 1.55 && !out.some(x => Math.abs(x - d) < 0.02)) out.push(d); });
+  return out.sort((a, b) => !stdWall(a) - !stdWall(b) || a - b);
+}
+function wpAt(sp, thru, quick){   // -> {pts, closed, t: ft drawn, gaps} the wall under a screen point; null when there is none; quick: only thicknesses already worked out on this page
+  const k = curScale(), i = lpAt(sp); if (!k || !WL || i < 0) return null; const p = toBase(sp[0], sp[1]), T = wpTs(i, p, k);
+  for (const t0 of T) { const s = stdWall(t0), t = s / 12; if (!s) break; if (quick && !(WPC.g === S.geo[S.key] && WPC.m.has(Math.round(t * 96)))) return {wait: true, t: t0};
+    const R = wpRuns(t), n = WL.runAt(R, p, t0, k); if (n < 0) continue; const c = thru ? WL.connected(R, n, t0, k) : {pts: [R[n].a, R[n].b], closed: false, of: [n]};
+    c.parts = WL.cutChain(c.pts, c.closed, t0, concreteHere(k), k);   // (between the columns and RCC walls it is drawn through)
+    const on = m => c.of.some(j => distSeg(m, R[j].a, R[j].b) <= 0.15 * k) && c.parts.some(q => q.pts.some((p, j) => (j || q.closed) && distSeg(m, q.pts[(j || q.pts.length) - 1], p) <= 0.3 * k)); return Object.assign(c, {t: t0, i, gaps: (R.gaps || []).filter((q, x) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return on(m) && !(R.gaps || []).some((z, y) => y < x && distSeg(m, z.a, z.b) <= 0.3 * k); })}); }
+  if (!T.length) return null; if (quick && !(WPC.g === S.geo[S.key] && WPC.m.has(0))) return {wait: true, t: T[0]}; const L = wpRuns(0);   // drawn at a thickness of its own: its two faces as they are
+  for (const t0 of T) { const M = L.filter(m => Math.abs(m.t - t0) < 0.03), n = WL.runAt(M, p, t0, k); if (n >= 0) return {pts: [M[n].a, M[n].b], closed: false, parts: WL.cutChain([M[n].a, M[n].b], false, t0, concreteHere(k), k), of: [n], t: t0, i, gaps: []}; }
+  return null;
+}
+const wpIn = t => { const s = stdWall(t); return s || Math.round(t * 24) / 2; }, wpFt = t => ({4: 0.33, 6: 0.5, 8: 0.67})[wpIn(t)] || r3(wpIn(t) / 12);   // inches as named; the thickness billed
+function wpText(r){ const k = curScale(), L = r.parts.reduce((a, q) => a + polyLen(q.pts, q.closed), 0) / k, m = r.parts.length, n = r.closed ? r.pts.length : r.pts.length - 1; return `${wpIn(r.t)}" wall · ${uLenT(L)}` + (n > 1 ? ` · ${n} legs` : "") + (r.closed ? " · closed" : "") + (m > 1 ? ` · ${m} pieces, cut at columns / RCC` : "") + (r.gaps.length ? ` · ${r.gaps.length} opening${r.gaps.length > 1 ? "s" : ""}` : ""); }
+function wpHover(sp, e){
+  const thru = !!(e && e.shiftKey), i = lpAt(sp); if (i < 0) { clearTimeout(S.wpT); if (S.wpk) { S.wpk = null; draw(); } return; }
+  const r = wpAt(sp, thru, true); if (r && r.wait && S.geo[S.key].segs.length > 60000) { clearTimeout(S.wpT); S.wpk = {pts: null, t: r.t, key: S.key}; return draw(); }   // (a very big sheet: its thickness only, the search waits for the click)
+  if (r && r.wait) { clearTimeout(S.wpT); S.wpT = setTimeout(() => { if (S.tool !== "wallpick") return; S.wpk = wpAt(sp, thru); if (S.wpk) S.wpk.key = S.key; draw(); }, 120); return; }   // (a thickness first met on this page: worked out once the pointer rests)
+  if (!r && !S.wpk) return; S.wpk = r && Object.assign(r, {key: S.key}); draw();
+}
+function wpSvg(r){
+  const k = curScale(), w = Math.max(5, r.t * k * S.view.s);
+  return r.parts.map(p => { const Q = p.pts.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" "), el = p.closed ? "polygon" : "polyline"; return `<${el} points="${Q}" fill="none" stroke="#eb6834" stroke-opacity=".32" stroke-width="${w.toFixed(1)}" stroke-linejoin="miter"/><${el} points="${Q}" fill="none" stroke="#c2410c" stroke-width="2" stroke-dasharray="9 4 2 4"/>`; }).join("") + r.gaps.map(g => { const a = toScr(g.a), b = toScr(g.b); return `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="#fff" stroke-opacity=".8" stroke-width="${w.toFixed(1)}"/>`; }).join("");
+}
+function wpCond(t){   // -> {c, made}: the condition a wall of this thickness goes into
+  const ft = wpFt(t), a = S.cond ? cond(S.cond) : null, fits = c => c && c.type === "linear" && !c.lintKey && +c.t > 0 && Math.abs(+c.t - ft) <= 0.045; if (fits(a)) return {c: a}; if (a && a.type === "linear" && !(+a.t > 0) && !P.proj.items.some(i => i.cond === a.id)) return {c: a, set: ft};   // (a new length condition with no thickness yet takes the wall's)
+  const c = P.proj.conds.filter(fits).sort((x, y) => (y.agentWall ? 1 : 0) - (x.agentWall ? 1 : 0))[0]; if (c) return {c};
+  const like = a && a.type === "linear" && +a.h > 0 ? a : P.proj.conds.find(x => x.type === "linear" && x.agentWall && +x.h > 0); return {c: Object.assign({id: uid("C"), name: "Wall " + wpIn(t) + '"', type: "linear", unit: like ? like.unit : "ft", color: COLORS[(P.proj.conds.length + 1) % COLORS.length], faces: 1, dedMin: 0, t: ft, h: like ? like.h : "", agentWall: true}), made: true};
+}
+async function wpClick(sp, e){
+  const g = S.geo[S.key]; if (!g || !g.segs || !g.segs.length) return toast("Wall pick reads the drawing's own lines — this page has none (a scan or photo): read them first with Auto › Read a scan, or draw the wall (A)", 5000);
+  if (!curScale()) return toast("Set the page scale first (K) — a wall's thickness is read in feet", 3500); await wallsReady;
+  if (lpAt(sp) < 0) return toast("No line of the drawing there — click on a face of the wall", 2400);
+  const thru = !!e.shiftKey, at = toBase(sp[0], sp[1]), key = S.key, q0 = wpAt(sp, thru, true); if (q0 && q0.wait) { busy("Reading the walls of this page…"); await new Promise(z => setTimeout(z, 30)); if (S.key !== key) return busy(""); }
+  let r; try { r = wpAt(toScr(at), thru); } finally { busy(""); } const k = curScale(); if (!r) return toast("No second face beside that line at a wall's distance (3 to 18 inches) — for one line use Line pick (Shift+A)", 4500);
+  const w = wpCond(r.t), LL = r.parts.map(p => p.closed ? p.pts.concat([p.pts[0].slice()]) : p.pts.map(q => q.slice())), TG = r.gaps.length ? tagsOf(S.texts[S.key] || []) : null, sized = [];
+  const near = m => { let b = null; if (TG) Object.entries(TG.plan || {}).forEach(([mk, L]) => { if (/^(D|W|V|SD|FD|KW|BW)\d/i.test(mk)) L.forEach(q => { const d = dist(m, q) / k; if (d <= 4 && (!b || d < b.d)) b = {d, mk}; }); }); return b && b.mk; };
+  const ops = r.gaps.map(q => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2], mk = near(m), o = mk && ((P.proj.openings || []).find(x => x.mark.toUpperCase() === mk.toUpperCase()) || (TG.sched || {})[mk]); if (o && +o.h > 0) sized.push(mk); return {pts: [q.a.slice(), q.b.slice()], ow: r3(o && +o.w > 0 ? +o.w : dist(q.a, q.b) / k), oh: o && +o.h > 0 ? r3(+o.h) : 0, label: mk ? "d/d of " + mk : (q.win ? "window" : "door") + " (no tag)", sch: o && o.id}; });
+  if (P.proj.items.some(i => i.kind === "shape" && onPage(i) && (cond(i.cond) || {}).type === "linear" && +(cond(i.cond) || {}).t > 0 && !(cond(i.cond) || {}).lintKey && LL.some(pts => runClear(pts, [i.pts], k, 0.3).reduce((a, q) => a + polyLen(q), 0) < 0.5 * polyLen(pts)))) return toast("That wall is taken off already", 2600);
+  mutate(() => { if (w.made) P.proj.conds.push(w.c); if (w.set) w.c.t = w.set; const base = {cond: w.c.id, file: S.fileId, page: S.pageNo, nos: 1};
+    LL.forEach(pts => P.proj.items.push(Object.assign({id: uid("I"), kind: "shape", pts, label: ""}, base))); ops.forEach(o => P.proj.items.push(Object.assign({id: uid("I"), kind: "open"}, o, base))); }, "Wall pick in " + w.c.name);
+  const other = S.cond && S.cond !== w.c.id; S.cond = w.c.id; S.wpk = null; renderConds(); draw(); const no = ops.filter(o => !(o.oh > 0)).length;
+  toast(wpText(r) + " → " + w.c.name + (w.made ? " (new)" : other ? " (its thickness)" : "") + (no ? ` — ${no} opening${no > 1 ? "s have" : " has"} no height yet and ${no > 1 ? "are" : "is"} not deducted` : ""), no ? 6000 : 3500);
+}
+
 /* ------------------------------------------------------------------ overlay */
 let raf = 0;
 /* a heavy takeoff (the layer slower to draw than OV_FAST_MS) is not drawn again at every step of a zoom or pan: the layer as drawn is
@@ -5632,6 +5694,7 @@ function drawNow(){
     if (it && it.file === S.fileId && it.page === S.pageNo && !hiddenItem(it) && !(S.multi.size && (it.id === S.sel || S.multi.has(it.id)))) dyn.push(hoverGlow(it)); }
   const c = S.cond ? cond(S.cond) : null, cur = S.cursor;
   let live = "";
+  if (S.tool === "wallpick" && S.wpk && S.wpk.key === S.key) { if (S.wpk.pts) dyn.push(wpSvg(S.wpk)); live = "Wall pick: " + (S.wpk.pts ? wpText(S.wpk) : wpIn(S.wpk.t) + '" apart — click to take the wall'); }
   if (S.tool === "linepick" && S.lpk && S.lpk.key === S.key && S.lpk.pts.length > 1) { dyn.push(lpSvg(S.lpk, c)); live = "Line pick: " + lpText(S.lpk, c); }   // the run a click would take
   if (S.tool === "stretch" && S.str && cur) dyn.push(...stretchPreview(cur));
   if (S.autoPrev && S.autoPrev.key === S.key) { dyn.push(`<polygon points="${S.autoPrev.pts.map(toScr).map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" ")}" fill="#e8a33d" fill-opacity=".18" stroke="#c77700" stroke-width="2.5" stroke-dasharray="8 5"/>`);
@@ -11445,7 +11508,7 @@ async function tbDialog(){
    starts its tool; several ticked are added in one step. Auto takeoff puts the free agents and the fast tools (rooms in a window,
    the whole floor traced) in one menu. Nos ×N gives every new area, run, cut-out and opening that Nos until set back to ×1 — a
    typical floor or unit measured once; a count stays one marker a click. *3 + Enter while drawing gives one shape Nos 3. */
-function ribRepeatable(t){ return ["draw", "linepick", "rect", "circle", "polygon", "auto", "count", "vsearch", "ded", "dedrect", "open", "measure", "angle", "radius"].indexOf(t) >= 0; }
+function ribRepeatable(t){ return ["draw", "linepick", "wallpick", "rect", "circle", "polygon", "auto", "count", "vsearch", "ded", "dedrect", "open", "measure", "angle", "radius"].indexOf(t) >= 0; }
 function nosTool(t){ return ["draw", "linepick", "rect", "circle", "polygon", "auto", "ded", "dedrect", "open"].indexOf(t) >= 0; }
 /* the contact number: shown on a click of the phone button in the top bar (no longer in the window's title) */
 const CONTACT_NO = "03016-5486522";
@@ -11614,7 +11677,7 @@ function ribAnchor(id){ const b = $(id); return [b].concat([...document.querySel
 const agClick = id => { const t = $(id); if (t) t.click(); };
 const pgNeed = fn => () => S.page ? fn() : toast("Open a drawing first", 2000);
 const AUTO_RUN = {fulltakeoff: () => agClick("agFull"), rooms: pgNeed(() => agClick("agRooms")), tracefloor: pgNeed(() => traceFloorUI()), apartment: pgNeed(() => agClick("agUnit")),
-  walls: pgNeed(() => agClick("agWalls")), beams: pgNeed(() => agClick("agBeams")), slabs: pgNeed(() => agClick("agSlabs")), blocks: pgNeed(() => agClick("agBlock")),
+  walls: pgNeed(() => agClick("agWalls")), beams: pgNeed(() => agClick("agBeams")), slabs: pgNeed(() => agClick("agSlabs")), blocks: pgNeed(() => agClick("agBlock")), lintels: () => P.proj && lintelsDialog(),
   doorswin: pgNeed(() => agClick("agTags")), finishes: pgNeed(() => agClick("agFin")), namerooms: pgNeed(() => nameRooms()),
   learnapply: pgNeed(() => learnApply("page")), learned: () => learnDialog(),
   ocr: () => P.proj && P.proj.files.length ? ocrDialog(S.page ? [S.key] : null) : toast("Add a drawing first", 2000),
@@ -11626,7 +11689,7 @@ function autoMenu(){
     {t: "Full takeoff — rooms, walls, doors / windows, finishes…", fn: ag("fulltakeoff")},
     {t: "Rooms — every named room on this page", fn: ag("rooms"), dis: !pg}, {t: "Rooms in box — box part of the plan (a window)", fn: autoWindowUI, dis: !pg},
     {t: "Trace floor — the whole floor from the drawing's wall layers", fn: ag("tracefloor"), dis: !pg}, {t: "Apartment — one unit by its number…", fn: ag("apartment"), dis: !pg}, {sep: 1},
-    {t: "Walls — from their two face lines…", fn: ag("walls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("beams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("slabs"), dis: !pg || !$("agSlabs")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("blocks"), dis: !pg || !$("agBlock")},
+    {t: "Walls — from their two face lines…", fn: ag("walls"), dis: !pg}, {t: "Beams — centre lines by width and beam mark…", fn: ag("beams"), dis: !pg || !$("agBeams")}, {t: "Slabs — outline and openings deducted…", fn: ag("slabs"), dis: !pg || !$("agSlabs")}, {t: "Block masonry — 4\" and 8\" with deductions and block count…", fn: ag("blocks"), dis: !pg || !$("agBlock")}, {t: "Lintels — over the openings of the walls, by width and wall…", fn: ag("lintels"), dis: !P.proj},
     {t: "Doors / windows — tags and schedules…", fn: ag("doorswin"), dis: !pg}, {t: "Finishes — plaster, paint, skirting, ceiling per room…", fn: ag("finishes"), dis: !pg},
     {t: "Name rooms by contents (this page)", fn: ag("namerooms"), dis: !pg}, {t: "Hatch areas — ceilings / floors by hatch pattern…", fn: () => hatchSplitDialog(), dis: !pg}, {t: "🧠 Apply skills — what your team takes off with each room", fn: ag("learnapply"), dis: !pg}, {t: "🧠 Learned skills — how your team takes off…", fn: ag("learned")}, {t: "My symbols — count the WC, basin, light point… kept from Find similar", fn: () => symCountDialog()}, {t: "Count tags… — every tag-like label (D1, W2, C3…) with its count; tick to count", fn: () => labelsDialog(), dis: !pg}, {sep: 1},
     {t: "Spot levels — earthworks: click in, or read those written…", fn: () => levelsMenu(), dis: !pg}, {t: "Cut / fill — earthworks from the spot levels…", fn: () => cutFillDialog(), dis: !pg}, {sep: 1},
@@ -15582,7 +15645,7 @@ function wire(){
     const b = e.target.closest("[data-bact]"); if (b) return b.dataset.bact === "open" ? openingsDialog() : b.dataset.bact === "mat" ? matDialog() : revCompareDialog(); });
   $("bill").addEventListener("change", e => { if (e.target.id === "billGrp") { S.billGrp = e.target.value; renderBill(); } if (e.target.id === "billSplit") { S.billSplit = e.target.checked; pref("tkBillSplit", S.billSplit ? "1" : "0"); renderBill(); } });
   $("bSheet").onclick = () => P.proj && sheetInfoDialog();
-  $("aiLog").addEventListener("click", e => { const b = e.target.closest("[data-rvopen]"); if (b && P.proj) reviewOpen(b.dataset.rvopen); });
+  $("aiLog").addEventListener("click", e => { const b = e.target.closest("[data-rvopen]"); if (b && P.proj) reviewOpen(b.dataset.rvopen); if (e.target.closest("[data-lintels]") && P.proj) lintelsDialog(); });
   $("qaBar").addEventListener("click", e => {
     const f = e.target.closest("[data-qf]"); if (f) { S.qaFilter = S.qaFilter === f.dataset.qf ? "" : f.dataset.qf; renderSheet(); renderQaBar(); return; }
     const a = e.target.closest("[data-qact]"); if (a && a.dataset.qact === "next") return nextUnchecked(1); if (a && a.dataset.qact === "prev") return nextUnchecked(-1); if (a && a.dataset.qact === "list") return reviewOpen(); if (a) setQa(P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.qa !== "checked"), "checked");
@@ -17994,6 +18057,7 @@ async function agentStep(text){
     if (/\b(apartments?|units?|flats?)\b/.test(t)) return unitDialog();
     if (/\bslabs?\b/.test(t) && !/block|masonry|brick|beam/.test(t)) return agentSlabsCmd(t);   // (slab outline and openings)
     if (/\bbeams?\s*(centre|center|c\/?l)\s*-?\s*lines?\b|\b(centre|center)\s*-?\s*lines?\s+of\s+(the\s+)?beams\b|\b(draw|find|mark|trace|take\s*off|measure)\s+(all\s+|the\s+|every\s+)?beams?\b|^\s*beams?(\s+(per|by)\s+(mark|prefix|floor))?\s*$|\bbeams?\s+below\b.*\bslab\b/.test(t) && !/block|masonry|brick|deduct/.test(t)) return agentBeamsCmd(t);   // (a block-masonry sentence that names beams stays block masonry)
+    if (/\blint[ea]ls?\b|\blintles?\b/.test(t)) return lintelsDialog();
     if (/block\s*(work|masonry)|masonry\s*block|\bblocks?\b/.test(t)) return blockMasonryDialog();
     if (/\b(walls?|masonry|brick\w*|block\s*work)\b/.test(t)) return agentWallsCmd(t);
     if (/\b(schedules?|list|table|export|csv)\b/.test(t)) return agentSchedule();
@@ -18817,7 +18881,7 @@ function beamSource(g, ids, k, T, o){
    long as wide, filled, hatched or empty (a box with only text in it is a tag); a wall: 4" to 3 ft thick, up to 60 ft long, filled or
    hatched. The squarest first: a beam drawn flush between two columns closes a box with their sides, and is not a column. */
 function beamShapes(segs, k, texts, tv0){   // tv0: how far apart two line ends may be and still meet (a line read off a picture: a pixel and a half)
-  const inch = k / 12, tv = Math.max(0.3 * inch, 0.01, tv0 || 0), sup = new Set(), skip = new Set(), shapes = [], seen = new Set(), len = s => Math.hypot(s[2] - s[0], s[3] - s[1]);
+  const inch = k / 12, tv = Math.max(0.3 * inch, 0.01, tv0 || 0), sup = new Set(), skip = new Set(), boxes = [], shapes = [], seen = new Set(), len = s => Math.hypot(s[2] - s[0], s[3] - s[1]);
   const C = Math.max(4 * k, 1), grid = new Map(), cellsOf = (x0, y0, x1, y1, fn) => { for (let x = Math.floor(Math.min(x0, x1) / C); x <= Math.floor(Math.max(x0, x1) / C); x++) for (let y = Math.floor(Math.min(y0, y1) / C); y <= Math.floor(Math.max(y0, y1) / C); y++) fn(x + "," + y); };
   segs.forEach((s, i) => { if ((s[4] & 9) || len(s) > 60 * k) return; cellsOf(s[0], s[1], s[2], s[3], c => { let L = grid.get(c); if (!L) grid.set(c, L = []); L.push(i); }); });
   const V = new Map(), ends = (x, y) => { const a = Math.round(x / tv), b = Math.round(y / tv), r = []; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const L = V.get((a + dx) + "," + (b + dy)); if (L) for (const e of L) if (Math.abs(e.x - x) <= 2 * tv && Math.abs(e.y - y) <= 2 * tv) r.push(e); } return r; };
@@ -18849,8 +18913,8 @@ function beamShapes(segs, k, texts, tv0){   // tv0: how far apart two line ends 
     const filled = sh.ids.some(i => segs[i][4] & 4), hatched = [...inside].filter(i => len(segs[i]) >= 0.4 * sh.mn).length >= 3, txt = tmid.some(p => p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1 && inP(p, P));
     const col = sh.mn >= 8 * inch && sh.mx <= 8 * k && sh.r <= 6 && sh.t >= 4 * inch && (filled || hatched || (!inside.size && !txt));
     const wall = (filled || hatched) && sh.t >= 4 * inch && sh.t <= 3 * k;
-    if (col || wall) { sh.ids.forEach(i => sup.add(i)); inside.forEach(i => skip.add(i)); } });
-  return {sup, skip};
+    if (col || wall) { sh.ids.forEach(i => sup.add(i)); inside.forEach(i => skip.add(i)); boxes.push({P, ids: sh.ids, inside: [...inside], mn: sh.mn, mx: sh.mx, how: filled ? "solid" : hatched ? "hatched" : "outline"}); } });
+  return {sup, skip, boxes};
 }
 /* beamPixLines(gray Uint8Array (W × H, 0 black … 255 white), W, H, ppt px per pt, kpx px per ft) -> {segs, boxes} in pixels: the straight
    lines of a picture — a Revit sheet printed as one (raster processing: any shaded view on the sheet makes the whole sheet a picture),
@@ -19536,7 +19600,7 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
     const r = idAt((q[0] + q[2]) / 2, (q[1] + q[3]) / 2); if (r >= 0) LN.info[r].diag = (LN.info[r].diag || 0) + 1; });
   let bx0 = W, by0 = H, bx1 = 0, by1 = 0; for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) if (st[i] === 1 || st[i] === 3) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
   LN.info.forEach(o => { const bw = o.x1 - o.x0 + 1, bh = o.y1 - o.y0 + 1; o.outside = (o.diag || 0) >= 2 || ((bw >= 0.35 * (bx1 - bx0) || bh >= 0.35 * (by1 - by0)) && (o.n < 0.3 * bw * bh || Math.max(bw, bh) >= 6 * Math.min(bw, bh))); });
-  const out = [], bare = [];
+  const out = [], bare = [], conc = concreteHere(k); let cutFt = 0;   // the columns and RCC walls the runs are cut at, and how much of them was cut
   const sideOf = (r, nx, ny) => {
     // each side, sampled every 2 ft: walking out from the face, the first open space decides — and a narrow strip (a balcony)
     // behind a thin barrier (its parapet), with outside beyond it within 6 ft, is outside too
@@ -19569,8 +19633,9 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
     O.walls.forEach(r => put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : "8i")); O.parapets.forEach(r => put(r, r.t < 0.5 ? "p4" : "p8"));
     bare.splice(0, bare.length, ...rail); rail.forEach(r => no.push({t: r.t, a: r.a, b: r.b, why: "rail"}));
     done(out); const by = new Map(); bare.forEach(r => { const kk = Math.round(r.t * 24) / 2; by.set(kk, (by.get(kk) || 0) + dist(r.a, r.b) / k); }); out.left = [...by.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})); }
+  out.cut = +cutFt.toFixed(2);
   /* the openings on the walls kept: the middle of each on a run of its own thickness */
-  out.missed = WL.missedWalls(no.concat(G ? WL.loosePairs(G, k) : []), out.concat(thick), k);
+  out.missed = WL.missedWalls(no.concat(G ? WL.loosePairs(G, k) : []).flatMap(q => WL.cutAt(q, conc, k, 2).map(p => Object.assign({}, q, p))), out.concat(thick), k);   // (a column or an RCC wall is no missed wall)
   out.missed.forEach(m => { const L = dist(m.a, m.b), side = sideOf(m, -(m.b[1] - m.a[1]) / L, (m.b[0] - m.a[0]) / L), c = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2]; m.type = m.t < 0.42 ? "4" : m.t < 0.585 ? "6" : side(c, 1) === 1 || side(c, -1) === 1 ? "8e" : "8i"; });   // (the block it would be)
   out.gaps = gaps.filter((q, i) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return out.some(r => r.t === q.t && !/^p/.test(r.type) && distSeg(m, r.a, r.b) <= 0.15 * k) && !gaps.some((z, j) => j < i && Math.abs(z.t - q.t) < 0.2 && distSeg(m, z.a, z.b) <= 0.3 * k); });
   return out;
@@ -19583,7 +19648,8 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
   }
   function byColumn(p){   // a wall's end at a column: concrete hatch (specks under 0.12 ft) within a foot of it
     let n = 0; segsIn(g, p[0] - k, p[1] - k, p[0] + k, p[1] + k).forEach(i => { const q = g.segs[i], l = Math.hypot(q[2] - q[0], q[3] - q[1]) / k; if (l > 0 && l < 0.12 && Math.hypot(q[0] - p[0], q[1] - p[1]) <= k) n++; }); return n >= 8; }   // (a railing post is a few)
-  function put(r, type){
+  function put(r0, type){ const P = WL.cutAt(r0, conc, k); cutFt += dist(r0.a, r0.b) / k - P.reduce((n, p) => n + dist(p.a, p.b), 0) / k; P.forEach(p => put1({t: r0.t, a: p.a, b: p.b}, type)); }   // at the columns and RCC walls drawn solid, hatched or as an outline
+  function put1(r, type){
     const L = dist(r.a, r.b), ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, nx = -uy, ny = ux;
     // concrete hatch (specks under 0.12 ft) in the wall's band, in 0.5 ft slots: a column or an RCC wall — the run is cut there
     const hw = r.t * k / 2 - 0.04 * k, ns = Math.max(1, Math.round(L / (0.5 * k))), sl = new Uint16Array(ns);
@@ -19594,6 +19660,15 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
       const f0 = i / ns, f1 = j / ns, a = [r.a[0] + (r.b[0] - r.a[0]) * f0, r.a[1] + (r.b[1] - r.a[1]) * f0], b = [r.a[0] + (r.b[0] - r.a[0]) * f1, r.a[1] + (r.b[1] - r.a[1]) * f1];
       if (dist(a, b) >= 0.5 * k) out.push({type, t: r.t, a, b}); i = j; }
   }
+}
+function concreteHere(k){   // the columns and RCC walls drawn on this page (walls.js concrete), read once for each scale
+  const g = S.geo[S.key], sig = k + "|" + JSON.stringify((P.proj.layersOff || {})[S.fileId] || ""); if (g.concOf && g.concOf.sig === sig) return g.concOf.L;
+  const Li = g.layerIds && g.layerIds.length && g.file && layerInfo(g.file), nm = Li ? g.layerIds.map(id => (Li[id] && Li[id].name) || "") : [], off = new Set((P.proj.layersOff || {})[S.fileId] || []);
+  const ly = nm.map(n => off.has(n) ? 0 : /beam|slab|text|dim|tag/i.test(n) ? 1 : layerRole(n) === "column" || KIND_RX.rcc.test(n) ? 2 : 1), at = i => { const x = g.segs[i][7]; return x >= 0 && x < ly.length ? ly[x] : 1; };
+  const ids = []; g.segs.forEach((q, i) => { if (at(i)) ids.push(i); });
+  const sg = ids.map(i => g.segs[i]), B = beamShapes(sg, k, S.texts[S.key] || []).boxes.filter(b => {   // (its look: the pen of its fill or of its hatch)
+    b.lay = at(ids[b.ids[0]]) === 2; if (b.how === "outline") return true; const n = b.how === "solid" ? sg[b.ids.find(i => sg[i][4] & 4)][6] : WL.hatchPen(b.inside.map(i => sg[i]), b.P, k); b.look = n == null ? "" : b.how[0] + n; return b.look || b.lay; });
+  const L = WL.concrete(B, k); g.concOf = {sig, L}; return L;
 }
 const BLOCK_DOOR_DEF = {D1: [4, 7], D1A: [4.17, 7], D2: [3.5, 7], D3: [3, 7], D4: [2.5, 7]};   // the sizes in the user's own working sheet — prefilled, to check
 /* 🧱 correcting a block-masonry run: one click moves it (with the openings on it) to the right block — and the agent learns
@@ -19704,6 +19779,47 @@ function blockLeftSay(r){   // what the block agent saw and did not take, or too
   if (r.missed && r.missed.n) L.push(`<b>${r.missed.n}</b> place${r.missed.n > 1 ? "s" : ""} (${uLenT(r.missed.ft)}) drawn as two lines a wall apart, not taken: dashed on the drawing as <b>“wall?”</b>` + (r.missed.rail ? ` — ${uLenT(r.missed.railFt)} of it look like railings` : "") + ` <button class="btn sm" data-rvopen="missed">Look at them</button>`);
   return (L.length ? "<br>" + L.join("<br>") : "") + asideSay(curScale(), r.scope === "view" ? viewRect() : null);
 }
+/* lintels: one over every opening of a wall that has a thickness — doors, windows and openings with no tag, whichever tool put them there. The list says Nos by mark,
+   width and wall; length = width + the bearing each side, depth by the length (walls.js lintelRows), all three to correct before they go in. Each lintel is
+   drawn over its opening, Nos × L × W × H in cft, in an item by its size. Not taken off the masonry. */
+const markOfOpening = it => { const sch = it.sch && (P.proj.openings || []).find(o => o.id === it.sch); if (sch) return sch.mark; const l = String(it.label || "").replace(/^d\/d of /i, "").trim(); return /\(no tag\)$/.test(l) ? (/window/i.test(l) ? "Window, no tag" : "Doorway, no tag") : l || "Opening"; };
+function lintelOps(here){   // -> {ops: [{id, mark, w, t, nos, it}], full: those as high as their wall, noT: on walls with no thickness}
+  const out = {ops: [], full: 0, noT: 0};
+  P.proj.items.forEach(it => { if (it.kind !== "open" || it.label === "Beam D/d" || it.finAuto || (here && !onPage(it))) return; const c = cond(it.cond); if (!c || c.type !== "linear" || (BLOCK_TYPES.find(b => b.key === c.blockKey) || {}).par) return;
+    const k = qScale(it), w = +it.ow > 0 ? +it.ow : k && it.pts.length > 1 ? dist(it.pts[0], it.pts[it.pts.length - 1]) / k : 0; if (!(w > 0) || !k) return; if (!(+c.t > 0)) { if (normU(c.unit) !== "sft") out.noT++; return; }
+    if (+c.h > 0 && +it.oh >= +c.h - 0.05) { out.full++; return; }
+    out.ops.push({id: it.id, mark: markOfOpening(it), w, t: +c.t, nos: (+it.nos || 1) * flRep(repFloor(it)), it}); });
+  return out;
+}
+function lintelsPut(rows, here){   // rows: [{t, L, D, of: ids}] -> {n, cft, kept, conds}
+  const by = new Map(P.proj.items.map(i => [i.id, i])), made = []; let kept = 0;
+  mutate(() => { kept = agentClear(i => i.lintAuto && (!here || onPage(i))).length; const mine = P.proj.items.filter(i => i.lintAuto);
+    rows.forEach(r => { if (!(r.L > 0) || !(r.D > 0)) return; const key = r3(r.t) + "|" + r3(r.D), nm = `RCC lintel ${Math.round(r.t * 12)}" × ${+(r.D * 12).toFixed(1)}"`;
+      let c = P.proj.conds.find(x => x.lintKey === key) || P.proj.conds.find(x => x.type === "linear" && x.name === nm); if (!c) { c = {id: uid("C"), name: nm, type: "linear", unit: "cft", color: COLORS[(P.proj.conds.length + 3) % COLORS.length], faces: 1, dedMin: 0, t: r.t, h: r.D, lintKey: key}; P.proj.conds.push(c); }
+      r.of.forEach(id => { const o = by.get(id); if (!o) return; const k = qScale(o), a = o.pts[0], b = o.pts[o.pts.length - 1], d = dist(a, b), u = d > 1e-6 ? [(b[0] - a[0]) / d, (b[1] - a[1]) / d] : [1, 0], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], hl = r.L * k / 2;
+        const it = {id: uid("I"), cond: c.id, file: o.file, page: o.page, kind: "shape", pts: [[m[0] - u[0] * hl, m[1] - u[1] * hl], [m[0] + u[0] * hl, m[1] + u[1] * hl]], nos: +o.nos || 1, ai: true, lintAuto: true, label: "Lintel over " + markOfOpening(o)};
+        if (onTop(it, mine.filter(x => x.file === it.file && x.page === it.page), k)) return; P.proj.items.push(it); made.push(it); }); }); });
+  const cs = P.proj.conds.filter(c => made.some(i => i.cond === c.id)); return {n: made.length, cft: +made.reduce((a, it) => { const k = qScale(it); return a + rowsOf(it, k).reduce((q, r) => q + r.qty, 0); }, 0).toFixed(3), kept, conds: cs.map(c => c.name)};
+}
+async function lintelsDialog(){
+  if (!P.proj) return; await wallsReady; if (!WL) return aiLog("err", "The wall engine did not load — reload the page.");
+  if (!lintelOps(false).ops.length) return aiLog("err", "No openings in walls yet — take off the walls first (🧱 Block masonry or Walls): their doors and windows are what the lintels stand on.");
+  let here = !!S.page && lintelOps(true).ops.length > 0, bear = 1.5, G, rows;
+  const build = () => { G = lintelOps(here); rows = WL.lintelRows(G.ops, bear); }; build();
+  const body = () => `<table class="asm"><thead><tr><th>Over</th><th class="n">Nos</th><th class="n">Opening ft</th><th class="n">Wall ft</th><th>Length ft</th><th>Depth ft</th><th class="n">cft</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${esc(r.mark)}</td><td class="n">${fq(r.nos, "Nos")}</td><td class="n">${f2(r.w)}</td><td class="n">${f2(r.t)}</td>
+      <td><input type="text" data-ll="${i}" value="${f2(r.L)}" style="width:64px" aria-label="Length"></td><td><input type="text" data-ld="${i}" value="${r.D ? f2(r.D) : ""}" placeholder="give it" style="width:56px" aria-label="Depth"></td><td class="n" data-lc="${i}">${f3(r.cft)}</td></tr>`).join("")}</tbody></table>
+    <p class="small" id="ltT" style="margin-top:6px"></p>`;
+  const p = ask("Lintels", `<p>One over every opening in the walls. Length = opening + bearing each side; depth 0.75 ft up to 4 ft long, 1.00 up to 8, 1.25 up to 15 — longer is for you to give. Correct any of them here.</p>
+    <div class="grid" style="margin:8px 0"><div class="fg"><label>Bearing each side (ft)</label><input type="text" id="ltB" value="1.5"></div><div class="fg"><label>Which openings</label><select id="ltW"><option value="all">The whole project</option>${S.page && lintelOps(true).ops.length ? `<option value="page"${here ? " selected" : ""}>This page</option>` : ""}</select></div></div>
+    <div id="ltL" style="max-height:44vh;overflow:auto"></div><p class="small">They are not taken off the masonry. Each is drawn over its opening, marked AI, in an item by its size.</p>`, "Put them in",
+    () => { const bad = rows.find(r => !(r.L > 0)); return bad ? "Give the length over " + bad.mark : {rows}; });
+  const sum = () => { const no = rows.filter(r => !(r.D > 0)); $("ltT").innerHTML = `<b>${fq(rows.reduce((a, r) => a + r.nos, 0), "Nos")} Nos · ${f3(rows.reduce((a, r) => a + r.cft, 0))} cft</b>` + (no.length ? ` · <b style="color:var(--red)">${no.length} with no depth: left out</b>` : "") + (G.full ? ` · ${G.full} openings as high as their wall: no lintel` : "") + (G.noT ? ` · ${G.noT} on walls with no thickness: left out` : ""); };
+  const show = () => { $("ltL").innerHTML = body(); sum(); }; show();
+  $("ltW").onchange = () => { here = $("ltW").value === "page"; build(); show(); }; $("ltB").oninput = () => { const v = parseFt($("ltB").value); if (v >= 0) { bear = v; build(); show(); } };
+  $("ltL").addEventListener("input", e => { const l = e.target.dataset.ll, d = e.target.dataset.ld, i = +(l != null ? l : d); if (!rows[i]) return; const r = rows[i]; r[l != null ? "L" : "D"] = parseFt(e.target.value) || 0; r.cft = Math.round(r.nos * r.L * r.t * r.D * 1000) / 1000; const c = $("ltL").querySelector(`[data-lc="${i}"]`); if (c) c.textContent = f3(r.cft); sum(); });
+  const v = await p; if (!v) return; const r = await agentRun("Lintels", () => lintelsPut(v.rows, here));
+  refresh(); aiLog("tool", `<b>Lintels</b> — ${r.n} over the openings ${here ? "of this page" : "of the project"}: <b>${uVol(r.cft)}</b><br>` + v.rows.filter(x => x.D > 0).map(x => `${esc(x.mark)}: ${fq(x.nos, "Nos")} × ${uLen(x.L)} × ${uLen(x.t)} × ${uLen(x.D)}`).join("<br>") + (r.kept ? "<br>" + keptSay(r.kept) : "")); return r;
+}
 async function blockMasonryDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a PDF page first.");
   if (!curScale()) return aiLog("err", "Set the page scale first (K).");
@@ -19731,7 +19847,7 @@ async function blockMasonryDialog(){
   let r; try { r = await areaRun("Block masonry", bx, () => blockMasonryAgent(v)); } finally { busy(""); }
   if (r.error) return aiLog("err", esc(r.error));
   aiLog("tool", `<b>Block masonry</b>${r.scope === "box" ? " inside the boxed area" : ""} — wall height ${uLenT(r.height_ft)}<br>` + r.rows.map(x => `${esc(x.type)}: ${uLenT(x.run_ft)} run · ${f3(uV(x.gross_cft, "cft"))} − ${f3(uV(x.ded_cft, "cft"))} = <b>${uVol(x.net_cft)}</b>${x.blocks == null ? " · no block count: its block is not one of these" : ` · <b>${x.blocks.toLocaleString()} blocks</b>`}`).join("<br>") + blockLeftSay(r));
-  aiLog("bot", keptSay(r.kept) + "Runs and openings are marked AI. Check the external / internal split on the drawing (red-flag any run on the wrong block and move it with ✎), and the opening sizes on the sheet.");
+  aiLog("bot", keptSay(r.kept) + "Runs and openings are marked AI. Check the external / internal split on the drawing (red-flag any run on the wrong block and move it with ✎), and the opening sizes on the sheet." + (lintelOps(true).ops.length ? ' <button class="btn sm" data-lintels="1">Lintels over these openings…</button>' : ""));
 }
 /* ------------------------------------------------------------------ free agents II: ⚡ full takeoff · 🎨 finishes · ✅ check.
    Still no API key, no cost, nothing sent anywhere. The full takeoff chains the agents above over this page, a PDF or
@@ -22570,7 +22686,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   try { DB = await openDB(); } catch (e) { $("drop").innerHTML = '<div class="box">This browser blocks local storage (private window?) — projects cannot be saved here.</div>'; return; }
   trashPurge().catch(() => {});   // drawings of projects deleted more than 30 days ago
   if (location.protocol !== "file:") learnSeedLoad().finally(() => learnTeamLoad());   // the reference method, then the team's learned method, added to this browser's
-  window.zdTakeoff = {reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
+  window.zdTakeoff = {wpAt, wpClick, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),

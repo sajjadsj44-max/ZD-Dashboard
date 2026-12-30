@@ -170,3 +170,74 @@ export function missedWalls(no, taken, k, least = 2){
   no.map(r => ({r, d: dir(r)})).sort((p, q) => (p.r.why === "width") - (q.r.why === "width") || q.d.L - p.d.L).forEach(({r, d}) => left(r, d, T).forEach(([a, b]) => { if (b - a < least * k) return; const at = v => [r.a[0] + d.x * v, r.a[1] + d.y * v], m = {t: r.t, a: at(a), b: at(b), why: r.why, ft: (b - a) / k}; out.push(m); T.push({r: m, d: dir(m)}); }));
   return out.sort((p, q) => q.ft - p.ft);
 }
+/* lintels: one over every opening a wall runs through. Length = the opening's width + its bearing on both sides (1.5 ft each unless typed); width = the
+   wall; depth by the length: 0.75 ft up to 4 ft long, 1.00 up to 8, 1.25 up to 15, over that to be given (0). ops: [{mark, w, t, nos}] -> rows [{mark, w, t, nos, L, D, cft}],
+   openings of one mark, width and wall together, the thickest wall and widest opening first */
+export const lintelDepth = L => L <= 4 ? 0.75 : L <= 8 ? 1 : L <= 15 ? 1.25 : 0;
+export function lintelRows(ops, bearing = 1.5){
+  const M = new Map(), r2 = v => Math.round(v * 100) / 100;
+  ops.forEach(o => { if (!(o.w > 0) || !(o.t > 0)) return; const w = r2(o.w), t = r2(o.t), key = (o.mark || "") + "|" + w + "|" + t, m = M.get(key) || {mark: o.mark || "", w, t, nos: 0, of: []}; m.nos += o.nos > 0 ? o.nos : 1; if (o.id) m.of.push(o.id); M.set(key, m); });
+  return [...M.values()].map(m => { const L = r2(m.w + 2 * bearing), D = lintelDepth(L); return Object.assign(m, {L, D, cft: Math.round(m.nos * L * m.t * D * 1000) / 1000}); }).sort((a, b) => b.t - a.t || b.w - a.w || (a.mark < b.mark ? -1 : 1));
+}
+/* the pen of the hatch in a box, or null: three lines or more at a slant to its sides, or eight specks (under 0.12 ft: concrete's dots and stones).
+   Lines square to the sides are something else: the inner face of a duct's own walls, a cupboard. lines: [[x0, y0, x1, y1, , , pen]] inside P */
+export function hatchPen(lines, P, k){
+  const far = P.map((p, i) => { const q = P[(i + 1) % P.length]; return [Math.hypot(q[0] - p[0], q[1] - p[1]), Math.atan2(q[1] - p[1], q[0] - p[0])]; }).sort((a, b) => b[0] - a[0])[0][1], sl = [], sp = [], q = Math.PI / 2;
+  lines.forEach(s => { const l = Math.hypot(s[2] - s[0], s[3] - s[1]) / k; if (l < 0.12) { sp.push(s[6]); return; } const a = (((Math.atan2(s[3] - s[1], s[2] - s[0]) - far) % q) + q) % q; if (a > 0.1 && a < q - 0.1) sl.push(s[6]); });
+  const L = sl.length >= 3 ? sl : sp.length >= 8 ? sp : null; if (!L) return null; const n = new Map(); L.forEach(x => n.set(x, (n.get(x) || 0) + 1)); return [...n].sort((a, b) => b[1] - a[1])[0][0];
+}
+/* the concrete a wall stops at. boxes: closed outlines [{P, mn, mx (sides), how: "solid" | "hatched" | "outline", look, lay: true on a column / RCC layer}].
+   A masonry wall may be filled or hatched too, so a fill or a hatch is concrete only when it is the columns' own: at least `least` boxes of a column's
+   shape (11" or more, no longer than 4 times that) carry it. An empty outline is concrete when it has that shape itself (cutAt then asks that it be
+   wider than the wall: a short wall closed at both ends is a box as well) */
+export function concrete(boxes, k, least = 3){
+  const col = b => b.mn >= 11 / 12 * k && b.mx <= 4 * b.mn, n = new Map();
+  boxes.forEach(b => { if (b.look && col(b)) n.set(b.look, (n.get(b.look) || 0) + 1); });
+  return boxes.filter(b => b.lay || (b.look ? n.get(b.look) >= least : col(b))).map(b => { const xs = b.P.map(p => p[0]), ys = b.P.map(p => p[1]); return Object.assign({}, b, {x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys)}); });
+}
+/* the pieces of a run (its centre line a → b, t ft thick) outside the concrete it is drawn through -> [{a, b}], those of `least` ft and more;
+   the run itself, untouched, when it meets none */
+export function cutAt(r, conc, k, least = 0.5){
+  const dx = r.b[0] - r.a[0], dy = r.b[1] - r.a[1], L = Math.hypot(dx, dy); if (!(L > 0)) return [];
+  const x0 = Math.min(r.a[0], r.b[0]), x1 = Math.max(r.a[0], r.b[0]), y0 = Math.min(r.a[1], r.b[1]), y1 = Math.max(r.a[1], r.b[1]), iv = [];
+  conc.forEach(c => { if (c.x1 < x0 || c.x0 > x1 || c.y1 < y0 || c.y0 > y1) return;
+    if (c.how === "outline" && !c.lay) { const o = c.P.map(p => ((p[1] - r.a[1]) * dx - (p[0] - r.a[0]) * dy) / L); if (Math.max(...o) - Math.min(...o) < (r.t + 0.15) * k) return; }
+    const T = []; c.P.forEach((p, i) => { const q = c.P[(i + 1) % c.P.length], s1 = (p[1] - r.a[1]) * dx - (p[0] - r.a[0]) * dy, s2 = (q[1] - r.a[1]) * dx - (q[0] - r.a[0]) * dy; if ((s1 > 0) === (s2 > 0)) return;
+      const f = s1 / (s1 - s2), x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f; T.push(((x - r.a[0]) * dx + (y - r.a[1]) * dy) / (L * L)); });
+    T.sort((a, b) => a - b); for (let i = 0; i + 1 < T.length; i += 2) if (T[i + 1] > 0 && T[i] < 1) iv.push([Math.max(0, T[i]), Math.min(1, T[i + 1])]); });
+  if (!iv.length) return [{a: r.a, b: r.b}];
+  iv.sort((a, b) => a[0] - b[0]); const at = f => [r.a[0] + dx * f, r.a[1] + dy * f], out = []; let u = 0;
+  iv.concat([[1, 1]]).forEach(([a, b]) => { if ((a - u) * L >= least * k) out.push({a: at(u), b: at(a)}); u = Math.max(u, b); });
+  return out;
+}
+/* the same for walls joined end to end (pts, closed: the last joined to the first): the lines left between the concrete -> [{pts, closed}].
+   All of it in concrete (an RCC wall picked on purpose): the line as it is */
+export function cutChain(pts, closed, t, conc, k){
+  const n = closed ? pts.length : pts.length - 1, same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6 * k, out = []; let cut = false;
+  for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], P = cutAt({t, a, b}, conc, k); if (P.length !== 1 || !same(P[0].a, a) || !same(P[0].b, b)) cut = true;
+    P.forEach(p => { const l = out[out.length - 1]; if (l && same(l[l.length - 1], p.a) && same(p.a, a)) l.push(p.b); else out.push([p.a, p.b]); }); }
+  if (!cut || !out.length) return [{pts, closed: !!closed}];
+  if (closed && out.length > 1 && same(out[0][0], pts[0]) && same(out[out.length - 1][out[out.length - 1].length - 1], pts[0])) { const l = out.pop(); out[0] = l.concat(out[0].slice(1)); }
+  return out.map(p => ({pts: p, closed: false}));
+}
+/* one wall picked by a click. runAt: the run whose band (t ft wide, a little more) holds p and which p stands beside, the nearest -> its index, or -1.
+   connected: that run and the walls joined to it end to end, round every corner (the straightest way where several start), both ways; it stops where an end
+   meets the side of another wall. The corners are where the centre lines cross -> {pts, closed, of: [index]} */
+export function runAt(runs, p, t, k){
+  let best = -1, bd = Infinity;
+  runs.forEach((r, i) => { const L = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]); if (!(L > 0)) return; const u = [(r.b[0] - r.a[0]) / L, (r.b[1] - r.a[1]) / L], s = (p[0] - r.a[0]) * u[0] + (p[1] - r.a[1]) * u[1], d = Math.abs((p[1] - r.a[1]) * u[0] - (p[0] - r.a[0]) * u[1]);
+    if (s < -(t / 2 + 0.1) * k || s > L + (t / 2 + 0.1) * k || d > (t / 2 + 0.15) * k) return; const e = d + Math.max(0, -s, s - L); if (e < bd) { bd = e; best = i; } });
+  return best;
+}
+export function connected(runs, i0, t, k){
+  const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), un = (a, b) => { const l = D(a, b) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }, used = new Set([i0]), reach = (t + 0.3) * k;
+  const cross = (a, u, b, v) => { const det = u[0] * v[1] - u[1] * v[0]; if (Math.abs(det) < 0.05) return null; const s = ((b[0] - a[0]) * v[1] - (b[1] - a[1]) * v[0]) / det; return [a[0] + u[0] * s, a[1] + u[1] * s]; };
+  let closed = false;
+  const walk = (from, end) => { const pts = [end]; let a = from, b = end;   // on from the end b of the leg a → b
+    for (let n = 0; n < 2000; n++) { const u = un(a, b); let best = null;
+      runs.forEach((q, i) => { if (used.has(i) && i !== i0) return; [["a", "b"], ["b", "a"]].forEach(([e, f]) => { if (i === i0 && (n === 0 || D(q[e], first) > 1e-6)) return; if (D(q[e], b) > reach) return; const v = un(q[e], q[f]), c = u[0] * v[0] + u[1] * v[1]; if (c < -0.95) return; if (!best || c > best.c) best = {i, e, f, c, v}; }); });
+      if (!best) break; const q = runs[best.i], x = cross(a, u, q[best.e], best.v) || q[best.e]; pts[pts.length - 1] = x; if (best.i === i0) { closed = true; return {pts, x}; } used.add(best.i); pts.push(q[best.f]); a = x; b = q[best.f]; }
+    return {pts}; };
+  const r = runs[i0]; let first = r.a; const fw = walk(r.a, r.b); if (closed) return {pts: [fw.x].concat(fw.pts.slice(0, -1)), closed: true, of: [...used]};
+  first = [NaN, NaN]; const bw = walk(r.b, r.a); return {pts: bw.pts.slice().reverse().concat(fw.pts), closed: false, of: [...used]};
+}
