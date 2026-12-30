@@ -8,6 +8,7 @@
      slabs   slab area typed twice after a void is checked; a beam's note is no opening; thickness in feet, inches and fractions; a doubtful scale
      beams   two depths of one width; the depth below the slab; tapering and curved beams, and what is not measured
      blocks  block masonry with a wide opening in each room, inside 12" walls, with a 6" wall, and on a second floor of another height
+     review  the review list: largest first, accept / reject / ignore remembered, a wall of an odd thickness listed as "wall?", the part to review beside each total
      price   the report and the legend price a wall by what its rate is per (its cft), as the bill does
      detail  a detail at another scale beside the plan: the walls, block masonry, beams and slab agents leave it out, and say so
      gap     a short break in the perimeter beam: no bay lost; a wider one is said
@@ -355,6 +356,7 @@ const PLAN = o => { const T1 = o.out, h = o.cross / 2, L = [], s = (x0, y0, x1, 
   const bot = (y, a, b) => { const cut = o.gap ? [[6, 14], [26, 34]] : o.doors || []; let x = a; cut.forEach(([p, q]) => { if (q <= a || p >= b) return; s(x, y, p, y); x = q; }); s(x, y, b, y); };
   s(0, 0, 40, 0); if (!o.side) s(40, 0, 40, 30); else { s(40, 0, 40, T1); s(40, 30 - T1, 40, 30); } bot(30, 0, 40); s(0, 30, 0, 0);
   [[T1, 20 - h], [20 + h, W]].forEach(([a, b], i) => { s(a, T1, b, T1); s(a, T1, a, 30 - T1); if (!(i && o.side)) s(b, T1, b, 30 - T1); bot(30 - T1, a, b); });
+  if (o.odd) { s(T1, 15, T1 + 8, 15); s(T1, 15.58, T1 + 8, 15.58); s(T1 + 8, 15, T1 + 8, 15.58); }
   if (o.gap || o.doors) (o.gap ? [6, 14, 26, 34] : o.doors.flat()).forEach(x => s(x, 30 - T1, x, 30)); return PDF1("plan.pdf", 800, 600, L); };
 PARTS.blocks = async browser => {
   const run = async (name, o, fn) => { const A = await open(browser, name, PLAN(o)); await A.T(AH); await A.T(() => { H.clean(); zdTakeoff.refresh(); }); const r = await A.T(async f => { const Z = zdTakeoff, P = Z.P.proj, o = {floor: 12, slab: 7.5, tags: {}, page: true}, r = Z.blockMasonryAgent(o), q = {err: r.error, other: r.other, left: r.left, open: r.open, rows: {}}; (r.rows || []).forEach(x => { q.rows[x.type] = [+H.len((i, c) => c.name === x.type).toFixed(2), x.net_cft, x.blocks]; });
@@ -378,6 +380,44 @@ PARTS.openings = async browser => {
   ok(n.ops.noH === 2 && n.ded === 0 && n.items.length === 2, "…with no height given they are listed, not deducted (" + JSON.stringify([n.ops, n.items]) + ")");
   ok(t.ops.tag === 1 && t.ops.door === 1 && t.lost.D9 === 1 && t.items.some(i => i[0] === "d/d of D2" && i[1] === 3.5) && near(t.ded, (3.5 + 3) * 0.67 * 7, 0.1), "a tag D2 beside the first gives its own size, 3.5 × 7; D9, 10 ft from any wall, is listed as not deducted (" + JSON.stringify(t) + ")");
   ok(b.items.some(i => i[0] === "d/d of D2" && near(i[1], 4, 0.05)), "a mark with no width takes the width drawn, 4 ft (" + JSON.stringify(b.items) + ")");
+  await A.close();
+};
+/* the review list: a 7" wall 8 ft long in the left room (no pass is made for that thickness) is listed as "wall?", nothing of it in the bill; the
+   largest quantity stands first; accepted, rejected and ignored ones are remembered when the agent runs again; the totals stay whole */
+PARTS.review = async browser => {
+  const A = await open(browser, "Review", PLAN({out: 0.67, cross: 0.67, doors: [[6, 10]], odd: true})), {page, T, wait} = A; await T(AH);
+  const run = () => T(() => { const Z = zdTakeoff, P = Z.P.proj, r = Z.blockMasonryAgent({floor: 12, slab: 7.5, tags: {}, dh: 7, page: true}); return {err: r.error, miss: r.missed, run: +r.rows.reduce((a, x) => a + x.run_ft, 0).toFixed(1), net: +r.rows.reduce((a, x) => a + x.net_cft, 0).toFixed(2), list: (P.missed || []).map(m => [m.why, m.ft, m.t, m.type, m.st || ""])}; });
+  await T(() => { H.clean(); delete zdTakeoff.P.proj.missed; zdTakeoff.refresh(); }); const a = await run();
+  ok(!a.err && a.miss.n === 1 && a.list[0][0] === "width" && near(a.list[0][1], 8, 0.05) && near(a.list[0][2], 0.58, 0.01) && a.list[0][3] === "6" && near(a.run, 137.32 + 28.66, 0.2), "a wall drawn 7\" thick is listed with its reason, 8.00 ft, and is in no quantity (" + JSON.stringify([a.miss, a.list, a.run]) + ")");
+  const q = await T(() => { const Z = zdTakeoff, L = Z.reviewQueue({}), P = Z.P.proj, un = [...Z.unreviewed()].map(([id, o]) => [+o.net.toFixed(3), +Z.condTotals(P.conds.find(c => c.id === id)).net.toFixed(3)]); return {L: L.map(x => [x.id.slice(0, 1), +x.q.toFixed(2), +x.share.toFixed(4)]), un, sheet: (document.getElementById("sheet").innerText.match(/to review/g) || []).length}; });
+  ok(q.L.length > 3 && q.L.every((x, i) => !i || x[2] <= q.L[i - 1][2]) && q.L.filter(x => x[0] === "m").length === 1 && near(q.L.find(x => x[0] === "m")[1], 45.5, 0.1) && q.L[0][0] === "i", "one list, the largest share of its unit first, the “wall?” at what it would be as a wall: 8 × 0.5 × 11.375 = 45.50 cft (" + JSON.stringify(q.L) + ")");
+  ok(q.un.length && q.un.every(u => near(u[0], u[1], 0.002)) && q.sheet >= q.un.length, "nothing reviewed yet: the part to review is the whole total, beside each total (" + JSON.stringify(q.un) + ")");
+  /* the panel, by mouse and keyboard */
+  await T(() => zdTakeoff.reviewOpen("")); await wait(400); const box = () => T(() => { const b = document.getElementById("rvBox"); return b && {on: (b.querySelector(".rvr.on b") || {}).textContent, n: b.querySelectorAll(".rvr").length, sel: zdTakeoff.S.sel, t: b.innerText}; });
+  const b0 = await box(); ok(b0 && b0.n === q.L.length && b0.sel, "the panel opens on the first, selected on the drawing (" + JSON.stringify(b0 && [b0.on, b0.n]) + ")");
+  const tot = () => T(() => +zdTakeoff.P.proj.conds.reduce((a, c) => a + zdTakeoff.condTotals(c).net, 0).toFixed(3)), t0 = await tot();
+  await page.focus("#rvBox"); await page.keyboard.press("a"); await wait(400); const b1 = await box(), un1 = await T(() => { const Z = zdTakeoff, it = Z.P.proj.items.filter(i => i.qa === "checked"); return [it.length, it[0] && it[0].qaBy]; });
+  ok(b1.n === b0.n - 1 && b1.sel && b1.sel !== b0.sel && un1[0] === 1 && un1[1] === "Tester" && near(await tot(), t0), "A accepts it in your name, the total does not move, and the next one is up (" + JSON.stringify(un1) + ")");
+  /* the "wall?" taken: a 6" wall, checked; not offered again */
+  await T(() => { const Z = zdTakeoff, m = Z.reviewQueue({}).find(x => x.m); Z.reviewOpen("missed", m.id); }); await wait(300); await page.click('#rvBox [data-ra="ok"]'); await wait(400);
+  const w = await T(() => { const Z = zdTakeoff, P = Z.P.proj, it = P.items.find(i => /added in review/.test(i.label)), c = it && P.conds.find(c => c.id === it.cond); return it && {qa: it.qa, c: c.name, net: +Z.condTotals(c).net.toFixed(2), left: P.missed.length}; });
+  ok(w && w.qa === "checked" && /6" thick/.test(w.c) && near(w.net, 8 * 0.5 * 11.375, 0.3) && w.left === 0, "“wall?” accepted: 8 × 0.5 × 11.375 = 45.50 cft of 6\" masonry, checked (" + JSON.stringify(w) + ")");
+  const again = await run(); ok(again.miss.n === 0 && near(again.run, a.run + 8, 0.2), "the agent run again leaves it as it is and does not list it again (" + JSON.stringify([again.miss, again.run]) + ")");
+  /* a wall rejected: gone with its opening, not drawn again; Ctrl+Z brings it back */
+  const rj = await T(async () => { const Z = zdTakeoff, P = Z.P.proj, L = Z.reviewQueue({}).filter(x => x.it && x.it.kind === "shape"), d = P.items.find(i => i.kind === "open"), on = L.find(x => x.it.pts.some((p, i) => i && Math.abs((p[1] + x.it.pts[i - 1][1]) / 2 - d.pts[0][1]) < 1)) || L[0]; Z.reviewOpen(""); const n = P.items.length; await Z.reviewAct("no", on.id); return {q: +on.q.toFixed(2), n, n2: P.items.length, st: P.missed.filter(m => m.run).length}; });
+  await wait(300); const r2 = await run(), t2 = await tot(); ok(rj.n2 < rj.n && rj.st > 0 && r2.run < again.run - 5, "a rejected wall goes, and stays out when the agent runs again (" + JSON.stringify([rj, again.run, r2.run]) + ")");
+  await T(() => { H.key("z"); H.key("z"); }); await wait(200); const r3 = await run(); ok(near(r3.run, again.run, 0.2), "undone: it is drawn again (" + r3.run + ", " + t2 + ")");
+  /* ignored */
+  await T(() => { H.clean(); delete zdTakeoff.P.proj.missed; zdTakeoff.refresh(); }); await run(); await T(() => { const Z = zdTakeoff; Z.reviewOpen("missed"); }); await wait(300); await page.focus("#rvBox"); await page.keyboard.press("r"); await wait(300); const ig = await run(), n0 = await T(() => zdTakeoff.reviewQueue({of: "missed"}).length);
+  ok(ig.miss.n === 0 && n0 === 0 && ig.list.length === 1 && ig.list[0][4] === "no", "ignored once, not asked again (" + JSON.stringify(ig.list) + ")");
+  await page.click('#rvBox [data-ra="back"]'); await wait(300); ok(await T(() => zdTakeoff.reviewQueue({of: "missed"}).length) === 1, "…until you ask for the ignored ones again");
+  /* picked on the drawing: the dashed line */
+  await T(() => zdTakeoff.reviewClose()); await wait(300);
+  const at = await T(() => { const Z = zdTakeoff, m = Z.P.proj.missed[0], r = document.getElementById("stage").getBoundingClientRect(), v = Z.S.view, x = (m.a[0] + m.b[0]) / 2, y = (m.a[1] + m.b[1]) / 2; return {p: [r.left + x * v.s + v.tx, r.top + y * v.s + v.ty], svg: document.querySelectorAll("#ov .missw").length}; });
+  await T(() => document.querySelector('[data-tool="select"]') && document.querySelector('[data-tool="select"]').click()); await page.mouse.click(at.p[0], at.p[1]); await wait(400); const b9 = await box();
+  ok(at.svg === 1 && b9 && b9.on === "wall?", "the dashed line on the drawing opens its row (" + JSON.stringify([at.svg, b9 && b9.on]) + ")");
+  await page.focus("#rvBox"); await page.keyboard.press("Escape"); await wait(200); ok(await box() === null, "Esc closes the list");
+  if (process.env.TK_SHOTS) { await T(() => zdTakeoff.reviewOpen("")); await wait(500); await page.screenshot({path: path.join(process.env.TK_SHOTS, "review.png")}); }
   await A.close();
 };
 PARTS.price = async browser => {

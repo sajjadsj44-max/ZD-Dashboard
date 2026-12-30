@@ -148,3 +148,25 @@ export function wallPens(segs, k, std){
   if (all < 100 || top.clean < 0.5 * all || top.rate < 0.3) return null;
   const keep = new Set(R.filter(r => r.rate >= 0.5 * top.rate).map(r => r.pen)); return keep.size < P.size ? keep : null;
 }
+/* every two parallel wall lines lo..hi ft apart that run beside each other for `least` ft or more, whatever the thickness: what the passes for the sheet's own
+   thicknesses never try (a wall drawn 6 1/2" or 10" thick). G: [{u, n, L: [{o, t0, t1}]}], the lines by direction -> [{t ft, a, b, why: "width"}], centre lines */
+export function loosePairs(G, k, lo = 0.25, hi = 0.95, least = 1.5){
+  const out = [];
+  const whole = L => { const M = []; L.slice().sort((p, q) => p.t0 - q.t0).forEach(l => { const m = M.find(z => Math.abs(z.o - l.o) < 0.03 * k && l.t0 - z.t1 < 0.15 * k); if (m) m.t1 = Math.max(m.t1, l.t1); else M.push({o: l.o, t0: l.t0, t1: l.t1}); }); return M; };   // a face drawn in pieces is one line
+  G.forEach(g => { const L = whole(g.L).sort((p, q) => p.o - q.o), at = (o, t) => [g.u[0] * t + g.n[0] * o, g.u[1] * t + g.n[1] * o];
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const d = L[j].o - L[i].o; if (d > hi * k) break; if (d < lo * k) continue;
+      const t0 = Math.max(L[i].t0, L[j].t0), t1 = Math.min(L[i].t1, L[j].t1); if (t1 - t0 < least * k) continue; const o = (L[i].o + L[j].o) / 2; out.push({t: d / k, a: at(o, t0), b: at(o, t1), why: "width"}); } });
+  return out;
+}
+/* the pairs of lines a wall's width apart that were not taken as walls, as a short list to look at: each place once (the longest there), only the part no wall taken
+   already covers, `least` ft or longer, longest first. no: [{t ft, a, b, why}]; taken: [{t, a, b}] -> [{t, a, b, why, ft}] */
+export function missedWalls(no, taken, k, least = 2){
+  const dir = r => { let x = r.b[0] - r.a[0], y = r.b[1] - r.a[1]; const L = Math.hypot(x, y) || 1; return {x: x / L, y: y / L, L}; }, out = [];
+  const T = taken.map(r => ({r, d: dir(r)}));
+  const left = (r, d, S) => {   // the stretches of r (pt along it) with none of S beside it: parallel, their bands touching
+    let iv = [[0, d.L]]; S.forEach(({r: q, d: e}) => { if (Math.abs(d.x * e.y - d.y * e.x) > 0.035) return; const p = v => [(v[0] - r.a[0]) * d.x + (v[1] - r.a[1]) * d.y, (v[1] - r.a[1]) * d.x - (v[0] - r.a[0]) * d.y], A = p(q.a), B = p(q.b);
+      if (Math.min(Math.abs(A[1]), Math.abs(B[1])) > ((r.t + q.t) / 2 + (r.why === "width" ? 0.06 : -0.04)) * k) return;   // (two lines with a wall's own face for one of them are the space beside that wall)
+      const lo = Math.min(A[0], B[0]) - 0.1 * k, hi = Math.max(A[0], B[0]) + 0.1 * k; iv = iv.flatMap(([a, b]) => hi <= a || lo >= b ? [[a, b]] : [[a, Math.min(b, lo)], [Math.max(a, hi), b]].filter(z => z[1] - z[0] > 1e-6)); }); return iv; };
+  no.map(r => ({r, d: dir(r)})).sort((p, q) => (p.r.why === "width") - (q.r.why === "width") || q.d.L - p.d.L).forEach(({r, d}) => left(r, d, T).forEach(([a, b]) => { if (b - a < least * k) return; const at = v => [r.a[0] + d.x * v, r.a[1] + d.y * v], m = {t: r.t, a: at(a), b: at(b), why: r.why, ft: (b - a) / k}; out.push(m); T.push({r: m, d: dir(m)}); }));
+  return out.sort((p, q) => q.ft - p.ft);
+}

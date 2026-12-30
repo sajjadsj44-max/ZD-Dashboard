@@ -57,5 +57,12 @@ let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) fails++; console.log((
     for (let i = 0; i < 3; i++) { line(50 + i * 5, 0, 50 + i * 5, 20, 3); line(50 + i * 5 + 4 / 12, 0, 50 + i * 5 + 4 / 12, 20, 3); }
     const p2 = M.wallPens(S, k, STD); ok(p2 && [...p2].sort().join() === "0,3", "…and a second pen as clean, the 4\" partitions', with it (" + (p2 && [...p2].sort()) + ")");
     ok(M.wallPens(S.map(q => q.slice(0, 6).concat([0])), k, STD) === null, "one pen for everything: nothing is told apart, all lines stay"); ok(M.wallPens(S.slice(0, 2), k, STD) === null, "too little drawn to say: all lines stay"); }
+  console.log("the walls that may have been missed");
+  { const p = (t, x0, y0, x1, y1, why) => ({t, a: [x0 * k, y0 * k], b: [x1 * k, y1 * k], why}), say = L => L.map(m => m.ft.toFixed(2) + " " + m.why).join(", ");
+    ok(say(M.missedWalls([p(0.67, 0, 0, 20, 0, "alone")], [p(0.67, 0, 0, 12, 0)], k)) === "7.90 alone", "only the part no wall covers: 20 ft less the 12 taken (" + say(M.missedWalls([p(0.67, 0, 0, 20, 0, "alone")], [p(0.67, 0, 0, 12, 0)], k)) + ")");
+    ok(say(M.missedWalls([p(0.33, 0, 9, 12, 9, "set"), p(0.33, 1, 9, 9, 9, "alone"), p(0.33, 0, 20, 1.5, 20, "alone"), p(0.33, 0, 30, 15, 30, "rail")], [], k)) === "15.00 rail, 12.00 set", "each place once, under 2 ft left out, the longest first");
+    ok(M.missedWalls([p(0.5, 0, 0.585, 20, 0.585, "width")], [p(0.67, 0, 0, 20, 0)], k).length === 0, "two lines one of which is a wall's own face are the space beside that wall, not a second wall");
+    const G = [{u: [1, 0], n: [0, 1], L: [{o: 0, t0: 0, t1: 5 * k}, {o: 0, t0: 5.05 * k, t1: 10 * k}, {o: 0.54 * k, t0: 0, t1: 10 * k}, {o: 3 * k, t0: 0, t1: 10 * k}]}], q = M.loosePairs(G, k);
+    ok(q.length === 1 && Math.abs(q[0].t - 0.54) < 1e-6 && Math.abs(q[0].b[0] - q[0].a[0] - 10 * k) < 1e-6 && Math.abs(q[0].a[1] - 0.27 * k) < 1e-6, "a pair 6 1/2\" apart, one face drawn in two pieces: one candidate 10 ft long on its centre line"); }
   console.log(fails ? `\n${fails} of ${n} FAILED` : `\nall ${n} passed`); process.exit(fails ? 1 : 0);
 })();

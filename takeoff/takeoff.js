@@ -587,8 +587,8 @@ if (TABCH) TABCH.onmessage = e => { const m = e.data || {}; if (!P.proj || m.tab
   const first = !S.otherTab; S.otherTab = m.t === "saved" ? "changed in another tab or window at " + dmyHm(m.at).slice(-5) : "also open in another tab or window";
   renderSheet(); if (first) toast("⚠ This project is " + S.otherTab + " — two open copies overwrite each other's work. Keep one open (the measurement sheet has Reload this one).", 9000); };
 const UNDO_KEYS = ["units", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "mkLayers", "mkStatuses", "mkFilters", "cadEd", "bbImp", "cols", "rot", "pageOrder", "pageHide", "flShare",
-  "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF"];   // (not vec: scan lines are large and only change with the PDF)
-const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
+  "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF", "missed"];   // (not vec: scan lines are large and only change with the PDF)
+const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "asmTpl", "steelF", "missed"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
 function snapshot(){ const o = {}; UNDO_KEYS.forEach(k => { o[k] = P.proj[k]; }); return JSON.stringify(o); }
 /* every change goes through mutate(): the project before it is kept for Ctrl+Z (200 steps), with a name for the
    undo / redo buttons ("Undo: Move 3 measurements") */
@@ -5143,6 +5143,7 @@ function selectDown(sp, e){
     if (S.multi.size === 1) setSel([...S.multi]);
     S.box = {a: sp, b: sp, add: true, pending: true}; refresh(); return;
   }
+  if (!id && !shift && !ctrl && !alt) { const m = missedAt(sp); if (m) { setSel([]); return reviewOpen(null, "m:" + m.id); } }   // a dashed “wall?”: its row in the review list
   if (!id) { setSel([]); S.box = {a: sp, b: sp, pending: true, unm: !ctrl && !alt && unmAt(sp) ? toBase(sp[0], sp[1]) : null}; refresh(); return; }   // (a click in a space shaded as not measured, not a drag: Auto area there — boxSelect)
   if (ctrl) { S.press = {sp, id, copy: true, toggle: true}; return; }   // Ctrl+drag copies; Ctrl+click adds / takes out
   if (inSel) { S.press = {sp, id, collapse: ids.size > 1, pt: hi ? hi.pt : -1}; if (hi && hi.pt >= 0 && id === S.sel) { S.selPt = hi.pt; draw(); } return; }
@@ -5545,7 +5546,7 @@ function drawNow(){
      what follows the cursor (the shape being drawn, snap marker, selection box). A mouse move over a page with a
      thousand measurements then redraws only the cursor layer. */
   let k = curScale(); const h = [], dyn = [];
-  const sig = [P.proj.id, S.ver, S.key, S.sel, S.selMark, [...S.multi].join(","), S.selPt, S.tool, S.hideMk, S.hideDim, JSON.stringify(S.lbl), (S.drag && !S.drag.pan) || S.typ ? Math.random() : 0, S.autoShow ? S.autoShow.key + S.autoShow.url.length : "", S.unm && S.unm.url ? S.unm.key + S.unm.url.length + "/" + S.unm.sft : "", S.cadSel ? S.cadSelV + "|" + cadKey(ACT) : ""].join("|");
+  const sig = [P.proj.id, S.ver, S.key, S.sel, S.selMark, [...S.multi].join(","), S.selPt, S.tool, S.hideMk, S.hideDim, JSON.stringify(S.lbl), (S.drag && !S.drag.pan) || S.typ ? Math.random() : 0, S.autoShow ? S.autoShow.key + S.autoShow.url.length : "", S.unm && S.unm.url ? S.unm.key + S.unm.url.length + "/" + S.unm.sft : "", S.rv ? "rv" + S.rv.cur : "", S.cadSel ? S.cadSelV + "|" + cadKey(ACT) : ""].join("|");
   const vk = S.view.s + "," + S.view.tx + "," + S.view.ty, t0 = performance.now();
   let keep = sig === S.ovSig && svg.__vk === vk;
   if (!keep && sig === S.ovSig && ovMove(svg, vk)) keep = true;   // only the view moved and the takeoff is heavy to draw: the layer follows the zoom / pan as drawn
@@ -5555,6 +5556,7 @@ function drawNow(){
   if (S.unmOn && (!S.unm || S.unm.key !== S.key)) unmSoon();   // what is not measured yet: red over each space no area covers, its Sft on it
   const U = S.unm; if (!keep && U && U.url && U.key === S.key) { const q = toScr([U.x0, U.y0]); h.push(`<image class="unm" href="${U.url}" x="${q[0].toFixed(1)}" y="${q[1].toFixed(1)}" width="${(U.W * U.px * S.view.s).toFixed(1)}" height="${(U.H * U.px * S.view.s).toFixed(1)}" preserveAspectRatio="none" style="image-rendering:pixelated;pointer-events:none"/>`);
     U.pieces.forEach(pc => { const c = toScr([pc.cx, pc.cy]); h.push(`<text x="${c[0].toFixed(1)}" y="${(c[1] + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#b42318" stroke="#fff" stroke-width="3" paint-order="stroke" style="pointer-events:none">${uArea(pc.sft)}</text>`); }); }
+  if (!keep && !S.hideMk) h.push(missedSvg());
   if (!keep) ((P.proj.viewports || {})[S.key] || []).forEach(v => { const a = toScr([v.r[0], v.r[1]]), b = toScr([v.r[2], v.r[3]]);
     h.push(`<rect x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" width="${(b[0] - a[0]).toFixed(1)}" height="${(b[1] - a[1]).toFixed(1)}" fill="none" stroke="#7b5ce0" stroke-width="1.5" stroke-dasharray="8 4"/>`);
     h.push(label([a[0] + 6 + (v.name.length + 14) * 3.2, a[1] + 12], v.name + " · " + (v.ptPerFt ? v.text || "own scale" : "scale not set"), "#4b3b8f")); });
@@ -6792,7 +6794,7 @@ function renderPageStrip(){
     return `<div class="pgt${o.key === S.key ? " on" : ""}" data-pg="${esc(o.f.id)}|${o.i}" title="${esc(o.f.name)} p.${o.i}${sh.title ? " — " + esc(sh.title) : ""}"><img data-th="${esc(o.key)}" alt=""${th && th !== "x" ? ` src="${th}"` : ""}><div class="pgl">p.${o.i}</div></div>`; }).join("") + "</div>";
   const on = el.querySelector(".pgt.on"); if (on && on.scrollIntoView) on.scrollIntoView({block: "nearest", inline: "center"});
 }
-function refresh(){ mlSoon(); renderPageStrip(); lblSync(); S.doorIx = null; S.ver = (S.ver || 0) + 1; if (S.leftTab === "pages") renderPages(); renderConds(); renderSheet(); renderQaBar(); if (S.billView) renderBill(); if (S.matView) renderMatView(); renderScaleChip(); renderProps(); renderLiveLegend(); if (SPLIT.on) paneStrips(); if (S.unmOn) unmSoon(); draw(); draftBtns(); renderCondPick(); }
+function refresh(){ mlSoon(); renderPageStrip(); lblSync(); S.doorIx = null; S.ver = (S.ver || 0) + 1; if (S.leftTab === "pages") renderPages(); renderConds(); renderSheet(); renderQaBar(); if (S.rv) reviewSoon(); if (S.billView) renderBill(); if (S.matView) renderMatView(); renderScaleChip(); renderProps(); renderLiveLegend(); if (SPLIT.on) paneStrips(); if (S.unmOn) unmSoon(); draw(); draftBtns(); renderCondPick(); }
 let sheetT = null;
 function refreshSheetSoon(){ clearTimeout(sheetT); sheetT = setTimeout(() => { renderSheet(); renderConds(); }, 120); }
 function renderScaleChip(){
@@ -6986,7 +6988,7 @@ function renderConds(){
     return `<div class="cgrp2" data-cgrp="${esc(o.g)}" title="Click to fold / unfold this group"><span class="car">${grpOff.has(o.g) ? "&#9656;" : "&#9662;"}</span><b>${o.g ? esc(o.g) : "Ungrouped"}</b><span class="small">${o.m.length} condition${o.m.length === 1 ? "" : "s"} · ${ck}/${t} checked</span></div>`; };
   const cardOf = c => { const i = P.proj.conds.indexOf(c), t = condTotals(c), its = P.proj.items.filter(x => x.cond === c.id), ck = its.filter(x => x.qa === "checked").length;
     return `<div class="cond${c.id === S.cond ? " on" : ""}${c.hidden ? " off" : ""}" data-cond="${esc(c.id)}" draggable="true"><input type="checkbox" data-ck="${esc(c.id)}"${S.condSel.has(c.id) ? " checked" : ""} title="Tick to show / hide / delete several" style="flex:none">${condSw(c)}<div class="nm"><b>${i < 9 ? (i + 1) + ". " : ""}${esc(c.name)}</b><span>${c.type === "area" ? "Area" : c.type === "linear" ? "Length" : "Count"}${c.h ? " · H " + uLen(+c.h) : ""}${c.t ? " · T " + uLen(+c.t) : ""}${c.faces > 1 ? " · " + c.faces + " faces" : ""}${its.length ? (ck ? ` · ${ck}/${its.length} checked<i class="pbar" title="${ck} of ${its.length} checked"><i style="width:${Math.round(100 * ck / its.length)}%"></i></i>` : "") : " · no measurements yet"}</span>${(P.proj.cols || []).length ? `<span class="ccols">${colChips(c)}</span>` : ""}</div>
-      <div class="q">${fq(t.net, c.unit)}<br><span style="font-weight:400;color:var(--muted);font-size:10.5px">${esc(uL(c.unit))}</span></div><button class="ed eye" title="${c.hidden ? "Hidden — click to show on the drawing" : "Shown — click to hide on the drawing"}" data-eye="${esc(c.id)}">${c.hidden ? "&#128065;&#824;" : "&#128065;"}</button>${CMV_HTML}<button class="ed" title="Edit condition" data-edit="${esc(c.id)}">&#9998;</button></div>`; };
+      <div class="q">${fq(t.net, c.unit)}<br><span style="font-weight:400;color:var(--muted);font-size:10.5px">${esc(uL(c.unit))}</span>${unrevHtml(unreviewed().get(c.id), c)}</div><button class="ed eye" title="${c.hidden ? "Hidden — click to show on the drawing" : "Shown — click to hide on the drawing"}" data-eye="${esc(c.id)}">${c.hidden ? "&#128065;&#824;" : "&#128065;"}</button>${CMV_HTML}<button class="ed" title="Edit condition" data-edit="${esc(c.id)}">&#9998;</button></div>`; };
   const vw = condView(), vbar = `<div class="cview" title="How the conditions are listed">${[["tree", "By page", "PlanSwift-style tree: every page with the conditions measured on it and that page's quantity"], ["list", "Compact", "One thin row per condition"], ["cards", "Cards", "Cards with check progress"]].map(([k, n, t]) => `<button data-cview="${k}" class="${vw === k ? "on" : ""}" title="${t}">${n}</button>`).join("")}</div>`;
   const body = !shown.length ? '<div class="empty">No condition matches this filter.</div>' : vw === "tree" ? condTreeHtml(shown)
     : order.map(o => (hasG ? gHead(o) : "") + (hasG && grpOff.has(o.g) ? "" : o.m.map(c => vw === "list" ? condRowHtml(c, condTotals(c).net, 0) : cardOf(c)).join(""))).join("");
@@ -7095,7 +7097,7 @@ function renderSheet(){
   if (S.otherTab) { const t = `<b>⚠ This project is ${esc(S.otherTab)}.</b> Two open copies overwrite each other's work when they save — keep one open.`; W1(t, t, '<button class="btn sm" type="button" data-reload="1">Reload this one</button>'); msgs.unshift(msgs.pop()); }
   wb.innerHTML = msgs.join(""); wb.classList.toggle("on", msgs.length > 0); wbEdge();
   if (!P.proj.items.length) { el.innerHTML = '<div class="empty">Measurements appear here as you draw, in the house format: <b>Nos × L × W × H</b> in ' + (isM() ? "metres (m, m², m³)" : "decimal feet") + ', deductions as their own rows.</div>'; $("shInfo").textContent = ""; return; }
-  let h = '<table class="sh"><thead><tr><th>#</th><th>Description</th><th class="n">Nos × L × W × H</th><th class="n">Qty</th></tr></thead><tbody>', n = 0; const RN = repNotes();   // (the typical floors each condition takes in)
+  let h = '<table class="sh"><thead><tr><th>#</th><th>Description</th><th class="n">Nos × L × W × H</th><th class="n">Qty</th></tr></thead><tbody>', n = 0; const RN = repNotes(), UR = unreviewed();   // (the typical floors each condition takes in; the part of its total not yet reviewed)
   P.proj.conds.forEach(c => {
     const its = shSorted(P.proj.items.filter(i => i.cond === c.id && qaFilterOk(i) && shMatch(i, c)), c); if (!its.length) return;
     const t = condTotals(c);
@@ -7114,7 +7116,8 @@ function renderSheet(){
           <td class="n">${r.bad ? "—" : dimText(r)}</td><td class="n">${r.bad ? "—" : fq(r.below ? 0 : r.qty, c.unit)}</td></tr>`;
       });
     });
-    h += `<tr class="tot"><td></td><td>Total ${esc(c.name)}${t.ded ? `<div class="ds">gross ${fq(t.gross, c.unit)} − deductions ${fq(t.ded, c.unit)}</div>` : ""}</td><td></td><td class="n">${fq(t.net, c.unit)} ${esc(uL(c.unit))}</td></tr>`;
+    const un = UR.get(c.id);
+    h += `<tr class="tot"><td></td><td>Total ${esc(c.name)}${unrevHtml(un, c)}${t.ded ? `<div class="ds">gross ${fq(t.gross, c.unit)} − deductions ${fq(t.ded, c.unit)}</div>` : ""}</td><td></td><td class="n">${fq(t.net, c.unit)} ${esc(uL(c.unit))}</td></tr>`;
   });
   const shown = P.proj.items.filter(i => { const c = cond(i.cond); return c && qaFilterOk(i) && shMatch(i, c); }).length;
   el.innerHTML = shown ? h + "</tbody></table>" : '<div class="empty">Nothing on the sheet matches' + ((S.shQ || "").trim() ? " “" + esc(S.shQ.trim()) + "”" : "") + (S.qaFilter ? " with this check filter" : "") + '.</div>';
@@ -12538,6 +12541,7 @@ function revAct(a){
   if (a === "prev") return nextUnchecked(-1);
   if (a === "checkpage") return S.page ? setQa(P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.qa !== "checked"), "checked") : null;
   if (a === "checksel" || a === "recheck") return items.length ? setQa(items, a === "recheck" ? "recheck" : "checked") : toast("Select the measurements first", 2400);
+  if (a === "list") return S.rv ? reviewClose() : reviewOpen();
   if (a === "validate") return exportMenu();
   if (a === "overlap") return overlapDialog("project");
   if (a === "compare") return $("bCompare").click();
@@ -13472,7 +13476,119 @@ function renderQaBar(){
   el.innerHTML = ch("", q.n, "measured") + ch("checked", q.checked, "checked", "g") + ch("pending", q.n - q.checked, "pending") + ch("recheck", q.recheck, "recheck", q.recheck ? "r" : "") +
     ch("review", q.review, "AI / copied to check", q.review ? "a" : "") + `<span class="qa${q.rate ? " a" : ""}" title="Bill lines without a usable rate">${q.rate} missing rate</span><span class="qa${q.boq ? " a" : ""}" title="Conditions with measurements but no BOQ code">${q.boq} no BOQ code</span><span class="qa${q.scale ? " a" : ""}" title="Page scales not verified, or measurements on a page with no scale">${q.scale} unverified scale</span>` +
     (S.page ? `<button class="btn sm" data-qact="page" title="Mark every measurement on this page as checked by you">✓ Check this page</button>` : "") +
+    (q.review || missedOpen().length ? `<button class="btn sm" data-qact="list" title="Every agent's work not yet reviewed, the largest quantity first: zoom, accept, reject, fix, next">Review list</button>` : "") +
     (q.n - q.checked ? `<button class="btn sm" data-qact="prev" title="Go to the previous measurement not yet checked — on any page">&#8592; Prev</button><button class="btn sm" data-qact="next" title="Go to the next measurement not yet checked — on any page">Next unchecked &#8594;</button>` : "");
+}
+
+/* ------------------------------------------------------------------ the review list: one for every agent.
+   Every measurement not yet reviewed (needsReview), on any page, and the places drawn as a wall that an agent did not take ("wall?", P.proj.missed),
+   the largest doubtful quantity first: each one's share of everything measured in its unit, so a slab, a wall and a door can stand in one list.
+   Zoom · Accept (checked, in your name) · Reject (taken off; a wall you reject is not drawn again) · Fix · Next. The totals stay whole all along:
+   the part not yet reviewed is written beside each. */
+const WALL_WHY = {rail: "in the open, with lines between the two faces — a railing or glass?", face: "one of its faces is the face of another wall", beside: "furniture or a fitting beside a wall?",
+  between: "a line runs along between its two faces", set: "one of a set of like lines — a wardrobe, steps, a hatch?", alone: "short, and touches no other wall", width: "drawn at a thickness no other wall of this sheet has", rejected: "rejected by you"};
+const missedHere = () => ((P.proj && P.proj.missed) || []).filter(m => m.file === S.fileId && m.page === S.pageNo);
+const blockRef = () => P.proj.conds.find(c => c.blockKey && +c.h > 0 && !(BLOCK_TYPES.find(z => z.key === c.blockKey) || {}).par);   // a block condition that has its height
+const missedOpen = () => ((P.proj && P.proj.missed) || []).filter(m => !m.st && P.proj.files.some(f => f.id === m.file));
+/* the page's list made anew by a run: one you ignored stays ignored, one now covered by a wall of yours is gone, what lies outside the area run stays */
+function missedKeep(L, lim, k, there){
+  const mid = m => [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2], inL = m => !lim || inArea(lim, mid(m)), here = missedHere(), no = here.filter(m => m.st === "no"), hs = new Set(here);
+  const add = L.filter(inL).filter(m => !no.some(n => distSeg(mid(m), n.a, n.b) <= 0.4 * k)).flatMap(m => runClear([m.a, m.b], there, k, 0.33).filter(p => dist(p[0], p[p.length - 1]) >= 2 * k)
+    .map(p => ({id: uid("M"), file: S.fileId, page: S.pageNo, a: p[0].map(r3), b: p[p.length - 1].map(r3), t: r3(m.t), type: m.type, why: m.why, ft: r3(dist(p[0], p[p.length - 1]) / k)})));
+  P.proj.missed = (P.proj.missed || []).filter(m => !hs.has(m) || m.st || !inL(m)).concat(add); const rl = add.filter(m => m.why === "rail"), sum = A => +A.reduce((a, m) => a + m.ft, 0).toFixed(2);
+  return {n: add.length, ft: sum(add), rail: rl.length, railFt: sum(rl)};
+}
+function missedSvg(){
+  const cur = S.rv && String(S.rv.cur || "").slice(2), k = curScale() || 0;
+  return missedHere().filter(m => !m.st).map(m => { const a = toScr(m.a), b = toScr(m.b), on = m.id === cur, w = Math.max(3, Math.min(14, m.t * k * S.view.s)), L = Math.hypot(b[0] - a[0], b[1] - a[1]), c = m.why === "rail" ? "#8793a5" : "#d9480f";
+    return `<g class="missw${on ? " on" : ""}" pointer-events="none"><line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${c}" stroke-width="${w.toFixed(1)}" stroke-opacity="${on ? 0.45 : 0.16}"/><line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="${c}" stroke-width="${on ? 3 : 1.8}" stroke-dasharray="7 5"/>` +
+      (on || (L >= 46 && m.why !== "rail") ? `<text x="${((a[0] + b[0]) / 2).toFixed(1)}" y="${((a[1] + b[1]) / 2 - w / 2 - 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${c}" stroke="#fff" stroke-width="3" paint-order="stroke">wall?</text>` : "") + "</g>"; }).join("");
+}
+function missedAt(sp){ if (S.hideMk || S.tool !== "select") return null; const p = toBase(sp[0], sp[1]), r = HIT_PX / S.view.s; let best = null; missedHere().forEach(m => { if (m.st) return; const d = distSeg(p, m.a, m.b); if (d <= Math.max(r, m.t * (curScale() || 0) / 2) && (!best || d < best.d)) best = {m, d}; }); return best && best.m; }
+/* the part of each condition's total not yet reviewed -> Map(cond id -> {n, net}); worked out once per change */
+function unreviewed(){
+  const key = P.proj.id + "|" + S.ver; if (unreviewed.key === key && S.ver) return unreviewed.map;
+  const M = new Map(); dedOnce(() => P.proj.items.forEach(it => { if (!needsReview(it)) return; const k = qScale(it); if (!k) return; const o = M.get(it.cond) || {n: 0, net: 0}; o.n++; rowsOf(it, k).forEach(r => { o.net += r.qty; }); M.set(it.cond, o); }));
+  unreviewed.key = key; return unreviewed.map = M;
+}
+const unrevHtml = (u, c) => u && u.n && Math.abs(u.net) > 1e-6 ? `<div class="ds unrev" title="${u.n} measurement${u.n > 1 ? "s" : ""} in this total not yet reviewed — the total stays whole">${fq(u.net, c.unit)} to review</div>` : "";
+function reviewQueue(f){   // f: {of: "" all | "missed" | a condition's id, here: this page only} -> the list, largest share first
+  f = f || {}; const tot = {}, L = [], C = new Map(P.proj.conds.map(c => [c.id, c])), fi = new Map(P.proj.files.map((x, i) => [x.id, i]));
+  dedOnce(() => P.proj.items.forEach((it, n) => { const c = C.get(it.cond); if (!c || c.hidden || !fi.has(it.file)) return; const k = qScale(it), R = k ? rowsOf(it, k) : [], q = R.reduce((a, r) => a + r.qty, 0), u = normU(c.unit); tot[u] = (tot[u] || 0) + Math.abs(q);
+    if (needsReview(it)) L.push({id: "i:" + it.id, it, c, q, u, n, file: it.file, page: it.page, name: it.label || kindName(it, c), why: !k ? "no scale on its page: not in the total" : it.det && it.det.flag ? it.det.flag : it.revFlag ? "the drawing changed here" : it.copied ? "copied from another page" : reviewStatus(it).why}); }));
+  const ref = blockRef();   // a "wall?" is worth what it would be as a wall: its block's own thickness, at the height of the block walls
+  missedOpen().forEach((m, n) => { const c = P.proj.conds.find(x => x.blockKey === m.type && x.type === "linear"), b = BLOCK_TYPES.find(x => x.key === m.type), h = +(c || ref || {}).h || 0, vol = h > 0 && !!b; L.push({id: "m:" + m.id, m, c, q: vol ? m.ft * b.t * h : m.ft, u: vol ? "cft" : "ft", n, file: m.file, page: m.page, name: "wall?", why: WALL_WHY[m.why] || "", last: m.why === "rail"}); });
+  const all = L.slice(); L.forEach(x => { x.share = tot[x.u] > 0 ? Math.min(1, Math.abs(x.q) / tot[x.u]) : x.m ? 0 : 1; });
+  const out = L.filter(x => (!f.here || (x.file === S.fileId && x.page === S.pageNo)) && (!f.of || (f.of === "missed" ? x.m : x.it && x.it.cond === f.of)));
+  out.sort((a, b) => !!a.last - !!b.last || b.share - a.share || fi.get(a.file) - fi.get(b.file) || a.page - b.page || a.n - b.n);
+  return Object.assign(out, {all});
+}
+let rvT = null; function reviewSoon(){ clearTimeout(rvT); rvT = setTimeout(renderReview, 30); }
+function reviewOpen(of, id){
+  if (!P.proj) return; S.rv = Object.assign(S.rv || {of: "", here: false, cur: ""}, of != null ? {of} : {}); if (id && !of) S.rv.of = S.rv.of === "missed" ? "missed" : ""; if (id) S.rv.here = false;
+  const L = reviewQueue(S.rv); S.rv.cur = id || (L.some(x => x.id === S.rv.cur) ? S.rv.cur : (L[0] || {}).id || ""); renderReview(); const b = $("rvBox"); if (b) b.focus({preventScroll: true});
+  document.querySelectorAll('[data-rv="list"]').forEach(b2 => b2.classList.add("on")); if (id) draw(); else if (S.rv.cur) return reviewGo(S.rv.cur);
+}
+function reviewClose(){ S.rv = null; const b = $("rvBox"); if (b) b.remove(); document.querySelectorAll('[data-rv="list"]').forEach(x => x.classList.remove("on")); draw(); }
+async function reviewGo(id){   // its page opened, the thing itself selected and shown with 10 ft round it
+  const x = reviewQueue(S.rv).find(z => z.id === id); if (!x || !S.rv) return; S.rv.cur = id;
+  if (x.file !== S.fileId || x.page !== S.pageNo) await gotoPage(x.file, x.page); if (!S.rv) return;
+  setTool("select"); setSel(x.it ? [x.it.id] : []); const pts = x.m ? [x.m.a, x.m.b] : itemPoly(x.it), k = curScale() || 0, pad = 10 * k, xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  zoomPts([[Math.min(...xs) - pad, Math.min(...ys) - pad], [Math.max(...xs) + pad, Math.max(...ys) + pad]]); reviewClear(); refresh(); renderReview();
+}
+function reviewClear(){   // the panel stands over the drawing: what it shows goes in the free part beside it
+  const B = $("rvBox"), st = stage(); if (!B || !st) return; const r = st.getBoundingClientRect(), b = B.getBoundingClientRect(), l = b.left - r.left, rt = r.right - b.right; if (b.right < r.left || b.left > r.right || b.bottom < r.top || b.top > r.bottom) return;
+  const right = rt >= l, w = right ? rt : l; if (w < 0.45 * r.width) return; const f = w / r.width, cx = right ? r.width - w / 2 : w / 2, v = S.view;   // the middle of the stage to the middle of the free part, smaller by as much as it is narrower
+  S.view = {s: v.s * f, tx: cx - (r.width / 2 - v.tx) * f, ty: r.height / 2 - (r.height / 2 - v.ty) * f}; applyView(); renderHi();
+}
+/* what is next after one is dealt with: the one that stood below it */
+async function reviewDone(ids, fn){
+  const L = reviewQueue(S.rv), gone = new Set(ids), at = Math.max(0, L.findIndex(x => gone.has(x.id))), nx = L.slice(at).concat(L.slice(0, at)).find(x => !gone.has(x.id));
+  if (await fn() === false) return; if (!S.rv) return; S.rv.cur = nx ? nx.id : ""; if (nx) return reviewGo(nx.id); setSel([]); refresh(); renderReview();
+}
+async function reviewAct(a, id){
+  const L = reviewQueue(S.rv), x = L.find(z => z.id === (id || S.rv.cur));
+  if (a === "close") return reviewClose();
+  if (a === "next" || a === "prev") { if (!L.length) return; const i = L.findIndex(z => z.id === S.rv.cur); return reviewGo(L[(i + (a === "next" ? 1 : -1) + L.length) % L.length].id); }
+  if (a === "norail") { const R = L.filter(z => z.last); return R.length && reviewDone(R.map(z => z.id), () => mutate(() => R.forEach(z => { z.m.st = "no"; }), "Ignore " + R.length + " railings")); }
+  if (a === "back") { const N = ((P.proj && P.proj.missed) || []).filter(m => m.st === "no" && !m.run); return N.length && mutate(() => N.forEach(m => { delete m.st; }), "Show the ignored walls again"); }
+  if (!x) return; if (x.id !== S.rv.cur) S.rv.cur = x.id;
+  if (a === "zoom") return reviewGo(x.id);
+  if (a === "fix") { await reviewGo(x.id); return toast(x.it ? "Drag its points or its sides on the drawing, then Accept" : "Accept it first, then drag its ends", 4000); }
+  if (a === "ok" && x.it) return reviewDone([x.id], async () => { const n = S.undo.length; await setQa([x.it], "checked"); return S.undo.length !== n; });   // (no name given: nothing changes)
+  if (a === "no" && x.it) { if (x.it.locked) return lockedMsg();
+    return reviewDone([x.id], () => mutate(() => { const it = x.it, k = qScale(it) || 0, go = new Set([it.id]);
+      if (it.blockAuto && it.kind === "shape" && k) { const leg = it.pts.slice(1).map((b, i) => [it.pts[i], b]), M = P.proj.missed = P.proj.missed || [];   // a wall: remembered, and the openings the agent put in it go with it
+        leg.forEach(([a2, b]) => M.push({id: uid("M"), file: it.file, page: it.page, a: a2.map(r3), b: b.map(r3), t: +(x.c.t) || 0.67, type: x.c.blockKey, why: "rejected", ft: r3(dist(a2, b) / k), st: "no", run: true}));
+        P.proj.items.forEach(o => { if (o.kind === "open" && o.blockAuto && !isTheirs(o) && o.cond === it.cond && o.file === it.file && o.page === it.page && o.pts.every(p => leg.some(([a2, b]) => distSeg(p, a2, b) <= 0.1 * k))) go.add(o.id); }); }
+      P.proj.items = P.proj.items.filter(o => !go.has(o.id)); }, "Reject " + x.name)); }
+  if (a === "no") return reviewDone([x.id], () => mutate(() => { x.m.st = "no"; }, "Ignore: not a wall"));
+  if (a === "ok") {   // a "wall?" taken: a run of the block it would be, checked by you
+    const b = BLOCK_TYPES.find(z => z.key === x.m.type) || BLOCK_TYPES[0], ref = blockRef(); if (!x.c && !ref) return toast("Run 🧱 Block masonry on this page first: it gives the wall its height", 4500);
+    const by = await askUser(); if (!by) return;
+    return reviewDone([x.id], () => mutate(() => { let c = x.c; if (!c) { c = blockCond(b, +ref.h); P.proj.conds.push(c); }
+      P.proj.items.push({id: uid("I"), cond: c.id, file: x.m.file, page: x.m.page, kind: "shape", pts: [x.m.a.slice(), x.m.b.slice()], nos: 1, wallAuto: true, blockAuto: true, label: "Wall added in review", qa: "checked", qaBy: by, qaAt: new Date().toISOString()});
+      P.proj.missed = P.proj.missed.filter(m => m !== x.m); }, "Take as a wall")); }
+}
+function renderReview(){
+  if (!S.rv || !P.proj) return; let B = $("rvBox");
+  if (!B) { B = document.createElement("div"); B.id = "rvBox"; B.className = "rvbox"; B.tabIndex = -1; B.setAttribute("role", "dialog"); B.setAttribute("aria-label", "Review list"); document.body.appendChild(B);
+    const r = stage().getBoundingClientRect(); B.style.left = Math.max(6, r.left + 10) + "px"; B.style.top = Math.max(6, r.top + 10) + "px";
+    B.addEventListener("click", e => { const b = e.target.closest("[data-ra]"), row = e.target.closest("[data-rid]"); if (b) return reviewAct(b.dataset.ra, row ? row.dataset.rid : null); if (row) reviewGo(row.dataset.rid); });
+    B.addEventListener("change", e => { if (e.target.id === "rvOf") S.rv.of = e.target.value; else if (e.target.id === "rvHere") S.rv.here = e.target.checked; else return; const L = reviewQueue(S.rv); S.rv.cur = (L[0] || {}).id || ""; renderReview(); if (S.rv.cur) reviewGo(S.rv.cur); });
+    B.addEventListener("keydown", e => { if (/^(SELECT|INPUT)$/.test(e.target.tagName) && e.key !== "Escape") return; const a = {a: "ok", r: "no", f: "fix", n: "next", p: "prev", ArrowDown: "next", ArrowUp: "prev", Escape: "close"}[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (!a || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); reviewAct(a); });
+    B.addEventListener("pointerdown", e => { const hd = e.target.closest(".rvh"); if (!hd || e.target.closest("button")) return; const q = B.getBoundingClientRect(), dx = e.clientX - q.left, dy = e.clientY - q.top; hd.setPointerCapture(e.pointerId);
+      const mv = v => { B.style.left = Math.max(0, Math.min(innerWidth - 80, v.clientX - dx)) + "px"; B.style.top = Math.max(0, Math.min(innerHeight - 40, v.clientY - dy)) + "px"; }; hd.onpointermove = mv; hd.onpointerup = () => { hd.onpointermove = null; }; }); }
+  const L = reviewQueue(S.rv), all = L.all, mi = all.filter(x => x.m).length, by = new Map(); all.forEach(x => { if (x.it) by.set(x.it.cond, (by.get(x.it.cond) || 0) + 1); });
+  let i = L.findIndex(x => x.id === S.rv.cur); if (i < 0) { i = 0; S.rv.cur = (L[0] || {}).id || ""; } const from = Math.max(0, i - 40), rows = L.slice(from, from + 160), ig = ((P.proj.missed) || []).filter(m => m.st === "no" && !m.run).length, rails = L.filter(x => x.last).length;
+  const uName = u => uL({cft: "cft", sft: "Sft", ft: "ft", nos: "Nos"}[u] || u);
+  const keep = document.activeElement && B.contains(document.activeElement);
+  B.innerHTML = `<div class="rvh"><b>To review</b><span class="small">${all.length - mi} measurement${all.length - mi === 1 ? "" : "s"}${mi ? " · " + mi + " “wall?”" : ""}</span><button class="btn sm" data-ra="close" title="Close (Esc)" aria-label="Close">✕</button></div>
+    <div class="rvf"><select id="rvOf" aria-label="Which ones"><option value="">All — largest first</option>${mi ? `<option value="missed"${S.rv.of === "missed" ? " selected" : ""}>Missed walls? (${mi})</option>` : ""}${P.proj.conds.filter(c => by.has(c.id)).map(c => `<option value="${esc(c.id)}"${S.rv.of === c.id ? " selected" : ""}>${esc(c.name)} (${by.get(c.id)})</option>`).join("")}</select><label><input type="checkbox" id="rvHere"${S.rv.here ? " checked" : ""}> this page</label></div>
+    <div class="rvl2">${rows.map(x => `<div class="rvr${x.id === S.rv.cur ? " on" : ""}${x.m ? " m" : ""}" data-rid="${esc(x.id)}"><div class="rvn"><b>${esc(x.name)}</b><span>${esc(x.c ? x.c.name : "")}</span><span class="why">${esc(x.why)}</span></div><div class="rvq">${fq(x.q, x.u)} ${esc(uName(x.u))}<span>${x.share >= 0.001 ? (100 * x.share).toFixed(1) + " %" : "< 0.1 %"} · ${esc(pageName(x))}</span></div></div>`).join("") || `<div class="empty">${all.length ? "Nothing here with this filter." : "Everything is reviewed ✓"}</div>`}${L.length > from + rows.length ? `<div class="small rvm">${L.length - from - rows.length} more below</div>` : ""}</div>
+    <div class="rvb"><button class="btn sm" data-ra="prev" title="Previous (P)">←</button><button class="btn sm ok" data-ra="ok" title="Right: checked by you, not listed again (A)"${L.length ? "" : " disabled"}>✓ Accept</button><button class="btn sm no" data-ra="no" title="Not one: taken off, and not offered again (R). Ctrl+Z brings it back"${L.length ? "" : " disabled"}>✕ ${L[i] && L[i].m ? "Ignore" : "Reject"}</button><button class="btn sm" data-ra="fix" title="Correct it on the drawing, then Accept (F)"${L.length ? "" : " disabled"}>✎ Fix</button><button class="btn sm" data-ra="next" title="Leave it, the next one (N)">Next →</button><span class="small">${L.length ? i + 1 + " of " + L.length : ""}</span></div>
+    ${rails > 1 || ig ? `<div class="rvx small">${rails > 1 ? `<button class="btn sm" data-ra="norail">Ignore the ${rails} that look like railings</button>` : ""}${ig ? `<button class="btn sm" data-ra="back">Show the ${ig} ignored again</button>` : ""}</div>` : ""}`;
+  const on = B.querySelector(".rvr.on"); if (on) { const l = B.querySelector(".rvl2"); l.scrollTop = Math.max(0, on.offsetTop - l.offsetTop - l.clientHeight / 2 + on.offsetHeight / 2); } if (keep) B.focus({preventScroll: true});
 }
 
 /* ------------------------------------------------------------------ rates from the ZD Rate Analysis library.
@@ -15466,9 +15582,10 @@ function wire(){
     const b = e.target.closest("[data-bact]"); if (b) return b.dataset.bact === "open" ? openingsDialog() : b.dataset.bact === "mat" ? matDialog() : revCompareDialog(); });
   $("bill").addEventListener("change", e => { if (e.target.id === "billGrp") { S.billGrp = e.target.value; renderBill(); } if (e.target.id === "billSplit") { S.billSplit = e.target.checked; pref("tkBillSplit", S.billSplit ? "1" : "0"); renderBill(); } });
   $("bSheet").onclick = () => P.proj && sheetInfoDialog();
+  $("aiLog").addEventListener("click", e => { const b = e.target.closest("[data-rvopen]"); if (b && P.proj) reviewOpen(b.dataset.rvopen); });
   $("qaBar").addEventListener("click", e => {
     const f = e.target.closest("[data-qf]"); if (f) { S.qaFilter = S.qaFilter === f.dataset.qf ? "" : f.dataset.qf; renderSheet(); renderQaBar(); return; }
-    const a = e.target.closest("[data-qact]"); if (a && a.dataset.qact === "next") return nextUnchecked(1); if (a && a.dataset.qact === "prev") return nextUnchecked(-1); if (a) setQa(P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.qa !== "checked"), "checked");
+    const a = e.target.closest("[data-qact]"); if (a && a.dataset.qact === "next") return nextUnchecked(1); if (a && a.dataset.qact === "prev") return nextUnchecked(-1); if (a && a.dataset.qact === "list") return reviewOpen(); if (a) setQa(P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && i.qa !== "checked"), "checked");
   });
   let findT = null; $("findIn").addEventListener("input", e => { clearTimeout(findT); findT = setTimeout(() => findText(e.target.value), 350); });
   $("findIn").addEventListener("keydown", e => { if (e.key === "Enter") { clearTimeout(findT); findText(e.target.value); } if (e.key === "Escape") { $("findRes").classList.remove("on"); e.target.blur(); } });
@@ -18326,6 +18443,7 @@ function wallThicknesses(rect){   // the wall thicknesses drawn here, most wall 
 }
 function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-line runs, page units
   const k = curScale(), ids = k && wallLineIds(rect, k), G = ids && faceLines(null, k, ids, 0, 0.2); if (!k || !G) return null;   // (short lines too: a nib at a door jamb)
+  const rej = [], turned = (g, o, t0, t1, why) => { if (t1 - t0 >= 1.5 * k) rej.push({a: [g.u[0] * t0 + g.n[0] * o, g.u[1] * t0 + g.n[1] * o], b: [g.u[0] * t1 + g.n[0] * o, g.u[1] * t1 + g.n[1] * o], why}); };   // pairs a wall's width apart that were not taken, and why (WALL_WHY): offered as "missed wall?"
   const tol = Math.max(0.04, 0.08 * T) * k, bridge = Math.max(1.6 * T, bridgeFt || 0) * k, runs = [], gg = S.geo[S.key], gaps = [];   // gaps: the openings bridged
   /* a gap is bridged (a door or window opening) only if no other line crosses the wall's band inside it: a cross wall,
      a corridor's partition — then the two pieces are separate walls with a room or passage between them */
@@ -18412,7 +18530,7 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
   G.forEach(g => {
     const C = [];   // centre lines of this direction
     facePairs(g, T * k - tol, T * k + tol, 0.2 * k, (d, o, t0, t1, F1, F2) => {
-      if (F1 && !onWallL && (claimed(g, F1, -1, t0, t1) || claimed(g, F2, 1, t0, t1))) return;   // (a drawing with wall layers has no furniture among these lines: a 4" wall built against a concrete one stays)
+      if (F1 && !onWallL && (claimed(g, F1, -1, t0, t1) || claimed(g, F2, 1, t0, t1))) return turned(g, o, t0, t1, "beside");   // (a drawing with wall layers has no furniture among these lines: a 4" wall built against a concrete one stays)
       if (pairInWall(g, k, F1, F2, t0, t1)) return;   // a window's glass (or frame) line inside a thicker wall and one of its faces: not a thinner wall
       // a third line of this direction between the two faces over half their length: not a wall's two faces (a window's
       // glass beside a bed, a cupboard against a wall) — a wall's hollow is empty but for its windows
@@ -18420,20 +18538,20 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
       // leaf or frame drawn in the wall's band runs on past one end only, into the opening: neither counts)
       const iv = []; near(g, o - d / 2 + 0.04 * k, o + d / 2 - 0.04 * k, l => { if (l.o > o - d / 2 + 0.04 * k && l.o < o + d / 2 - 0.04 * k && l.t0 < t0 - 0.5 * k && l.t1 > t1 + 0.5 * k) { const a = Math.max(t0, l.t0), b = Math.min(t1, l.t1); if (b > a) iv.push([a, b]); } });
       iv.sort((a, b) => a[0] - b[0]); let inside = 0, e = -Infinity; iv.forEach(([a, b]) => { if (b > e) { inside += b - Math.max(a, e); e = b; } });
-      if (inside > 0.5 * (t1 - t0)) return;
+      if (inside > 0.5 * (t1 - t0)) return turned(g, o, t0, t1, "between");
       // slats — a wardrobe's hangers drawn as thin boxes, its frame drawn double: each of the two "faces" has a twin line
       // beside it (within 0.12 ft) of the same length. A short wall's face has no such twin
       if (F1 && t1 - t0 < 2.5 * k) { const twin = F => { let hit = false;
           near(g, F.o - 0.12 * k, F.o + 0.12 * k, l => { const e = Math.abs(l.o - F.o); if (e > 0.015 * k && e <= 0.12 * k && Math.abs(l.t0 - F.t0) <= 0.12 * k && Math.abs(l.t1 - F.t1) <= 0.12 * k) { hit = true; return false; } });
           return hit; };
-        if (twin(F1) && twin(F2)) return; }
+        if (twin(F1) && twin(F2)) return turned(g, o, t0, t1, "set"); }
       // a comb — wardrobe hangers, shelves, stair treads, tile or hatch lines: three or more more lines of this direction
       // beside the pair (within 1.5 ft, clear of a face's finish line) over most of its length — not a wall's two faces.
       // But face lines running on well past the comb (0.75 ft or more at an end) are a wall's: the pier between two doors,
       // the wall behind a wardrobe — the hangers stop at the wardrobe's ends, the wall does not
       let comb = 0, c0 = Infinity, c1 = -Infinity; const len = t1 - t0;
       near(g, o - 1.5 * k, o + 1.5 * k, l => { const off = Math.abs(l.o - o); if (off <= d / 2 + 0.15 * k) return; if (Math.min(t1, l.t1) - Math.max(t0, l.t0) >= 0.6 * len) { comb++; c0 = Math.min(c0, l.t0); c1 = Math.max(c1, l.t1); } });
-      if (comb >= (onWallL ? 6 : 3) && !(F1 && [F1, F2].every(F => F.t0 < c0 - 0.75 * k || F.t1 > c1 + 0.75 * k))) return;   // (both faces: a wardrobe's back beside a wall's face stops with the wardrobe)
+      if (comb >= (onWallL ? 6 : 3) && !(F1 && [F1, F2].every(F => F.t0 < c0 - 0.75 * k || F.t1 > c1 + 0.75 * k))) return turned(g, o, t0, t1, "set");   // (both faces: a wardrobe's back beside a wall's face stops with the wardrobe)
       C.push({o, t0, t1}); });
     winRuns(g, C);
     C.sort((a, b) => a.o - b.o);
@@ -18495,7 +18613,7 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
      wardrobe, a symbol's ticks, are at odd angles; a wall stub follows the walls (of a rotated wing too) */
   const dirLen = new Map(); runs.forEach(r => { if (!r.loose) dirLen.set(r.u, (dirLen.get(r.u) || 0) + dist(r.a, r.b)); });
   const onGrid = A => (dirLen.get(A.u) || 0) >= 8 * k;
-  for (let i = runs.length - 1; i >= 0; i--) if ((runs[i].loose && !onGrid(runs[i])) || (runs[i].short && !attached(runs[i])) || (runs[i].loose && !runs[i].short && !attached(runs[i]) && !atFace(runs[i]))) runs.splice(i, 1);
+  for (let i = runs.length - 1; i >= 0; i--) if ((runs[i].loose && !onGrid(runs[i])) || (runs[i].short && !attached(runs[i])) || (runs[i].loose && !runs[i].short && !attached(runs[i]) && !atFace(runs[i]))) { const r = runs[i]; if (dist(r.a, r.b) >= 1.5 * k) rej.push({a: r.a, b: r.b, why: "alone"}); runs.splice(i, 1); }
   // L corners: two runs ending within ~T/2 of where their centre lines cross are both taken to that point
   for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length; j++) {
     const A = runs[i], B = runs[j], sn = sinOf(A, B); if (sn < SIN) continue;
@@ -18514,7 +18632,7 @@ function findWalls(T, rect, bridgeFt){   // -> [{a: [x, y], b: [x, y]}] centre-l
       if (!inA || !inB || dist(A.a, X) <= h + 0.05 * k || dist(X, A.b) <= h + 0.05 * k || dist(B.a, X) <= h || dist(X, B.b) <= h) continue;
       const v = [(A.b[0] - A.a[0]) / LA, (A.b[1] - A.a[1]) / LA];
       runs.splice(i, 1, Object.assign({}, A, {b: [X[0] - v[0] * h, X[1] - v[1] * h]}), Object.assign({}, A, {a: [X[0] + v[0] * h, X[1] + v[1] * h]})); changed = true; } }
-  const out = runs.filter(r => dist(r.a, r.b) >= (r.short ? 0.2 : 0.6) * k);
+  const out = runs.filter(r => dist(r.a, r.b) >= (r.short ? 0.2 : 0.6) * k); out.rej = rej; out.G = G;
   out.gaps = gaps.filter(gp => { const mid = [(gp.a[0] + gp.b[0]) / 2, (gp.a[1] + gp.b[1]) / 2]; return out.some(r => distSeg(mid, r.a, r.b) <= 0.15 * k); });   // (on a wall kept)
   /* a window drawn with the wall's faces running through it: its glass (and frame) lines inside the wall's band, along it, 1 ft or
      longer and shorter than the wall — each such stretch (lines at several offsets taken together) is a window opening */
@@ -19385,10 +19503,10 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
   if (!WL) return null;   // (walls.js still loading)
   /* the thicknesses drawn here, the main ones first, then the block sizes that are only a little of the plan (6" ducts and shafts on a floor of 4" and
      8" walls: under the 4 % that makes a main one) — these only where no main wall is: a face is used once */
-  const ths = wallThicknesses(rect).filter(w => w.len > 10), thick = [], gaps = []; let runs = [];   // gaps: the openings the runs are carried through
+  const ths = wallThicknesses(rect).filter(w => w.len > 10), thick = [], gaps = [], no = []; let runs = [], G = null;   // gaps: the openings the runs are carried through
   [4, 6, 8].forEach(b => { if (ths.length && !ths.some(w => Math.abs(w.t * 12 - b) <= 0.75)) ths.push({t: b / 12, len: 0, few: true}); });
-  ths.forEach(({t, few}) => { if (t < 0.25 || t > 1.6) return; const F = findWalls(t, rect, 6) || []; if (t <= 0.85) (F.gaps || []).forEach(q => gaps.push({t, a: q.a, b: q.b, win: !!q.win})); F.forEach(r => { if (few && dist(r.a, r.b) < 2 * k) return; if (t <= 0.85) runs.push({t, a: r.a, b: r.b}); else if (dist(r.a, r.b) >= 3 * k) thick.push({t, a: r.a, b: r.b}); }); });
-  { const all = WL.oneFaceOnce(runs.concat(thick), k); runs = all.filter(r => r.t <= 0.85); thick.splice(0, thick.length, ...all.filter(r => r.t > 0.85 && dist(r.a, r.b) >= 3 * k)); }
+  ths.forEach(({t, few}) => { if (t < 0.25 || t > 1.6) return; const F = findWalls(t, rect, 6) || []; G = G || F.G; if (t <= 0.85) (F.gaps || []).forEach(q => gaps.push({t, a: q.a, b: q.b, win: !!q.win})); if (t <= 0.85) (F.rej || []).forEach(q => no.push(Object.assign({t}, q))); F.forEach(r => { if (few && dist(r.a, r.b) < 2 * k) return; if (t <= 0.85) runs.push({t, a: r.a, b: r.b}); else if (dist(r.a, r.b) >= 3 * k) thick.push({t, a: r.a, b: r.b}); }); });
+  { const cand = runs.concat(thick), all = WL.oneFaceOnce(cand, k); cand.forEach(r => { if (r.t <= 0.85 && !all.includes(r)) no.push({t: r.t, a: r.a, b: r.b, why: "face"}); }); runs = all.filter(r => r.t <= 0.85); thick.splice(0, thick.length, ...all.filter(r => r.t > 0.85 && dist(r.a, r.b) >= 3 * k)); }
   const dirOf = r => { const L = dist(r.a, r.b) || 1; return [(r.b[0] - r.a[0]) / L, (r.b[1] - r.a[1]) / L]; }, onLine = (p, r) => { const u = dirOf(r); return Math.abs((p[1] - r.a[1]) * u[0] - (p[0] - r.a[0]) * u[1]); };
   /* walls thicker than a block (12", 13.5"): not block work, and said so — but they close the rooms as much as any other wall does (without
      them every room inside was taken for the open, and its walls left out). Two lines beside a thinner wall (a plinth, a cladding line) are that wall */
@@ -19419,8 +19537,7 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
   let bx0 = W, by0 = H, bx1 = 0, by1 = 0; for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) if (st[i] === 1 || st[i] === 3) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
   LN.info.forEach(o => { const bw = o.x1 - o.x0 + 1, bh = o.y1 - o.y0 + 1; o.outside = (o.diag || 0) >= 2 || ((bw >= 0.35 * (bx1 - bx0) || bh >= 0.35 * (by1 - by0)) && (o.n < 0.3 * bw * bh || Math.max(bw, bh) >= 6 * Math.min(bw, bh))); });
   const out = [], bare = [];
-  runs.forEach(r => {
-    const L = dist(r.a, r.b), ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, nx = -uy, ny = ux;
+  const sideOf = (r, nx, ny) => {
     // each side, sampled every 2 ft: walking out from the face, the first open space decides — and a narrow strip (a balcony)
     // behind a thin barrier (its parapet), with outside beyond it within 6 ft, is outside too
     const side = (P, sg) => { let state = 0, b0 = 0, open = false;   // 1 outside, 0 inside, -1 nothing open there (another wall)
@@ -19430,6 +19547,9 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
         else if (state === 1 && q === 0) { if (d > 6) return 0; state = 2; b0 = d; }
         if (state === 2 && q === 0 && d - b0 > 1.2) return 0; }
       return open ? 0 : -1; };
+    return side; };
+  runs.forEach(r => {
+    const L = dist(r.a, r.b), ux = (r.b[0] - r.a[0]) / L, uy = (r.b[1] - r.a[1]) / L, side = sideOf(r, -uy, ux);
     /* foot by foot: one wall is external along the balcony and internal beyond it, so the run is cut where that changes */
     const n = Math.max(1, Math.round(L / k)), S1 = [], S2 = []; for (let i = 0; i < n; i++) { const t = (i + 0.5) * L / n, P = [r.a[0] + ux * t, r.a[1] + uy * t]; S1.push(side(P, 1)); S2.push(side(P, -1)); }
     const cls = S1.map((a, i) => a < 0 || S2[i] < 0 ? null : a && S2[i] ? 2 : a || S2[i] ? 1 : 0); if (cls.filter(c => c === null).length > n / 2) cls.forEach((c, i) => { if (c === null) cls[i] = Math.max(S1[i], S2[i], 0); });
@@ -19447,9 +19567,11 @@ function blockRuns(rect){   // -> [{type: "4" | "8i" | "8e", t, a, b}] on this p
     const solid = [], rail = []; bare.forEach(r => (between(r) ? rail : solid).push(r));
     const O = WL.openWalls(solid, walls.filter(w => !bare.some(q => q.of === w)), k, byColumn);
     O.walls.forEach(r => put(r, r.t < 0.475 ? "4" : r.t < 0.56 ? "6" : "8i")); O.parapets.forEach(r => put(r, r.t < 0.5 ? "p4" : "p8"));
-    bare.splice(0, bare.length, ...rail);
+    bare.splice(0, bare.length, ...rail); rail.forEach(r => no.push({t: r.t, a: r.a, b: r.b, why: "rail"}));
     done(out); const by = new Map(); bare.forEach(r => { const kk = Math.round(r.t * 24) / 2; by.set(kk, (by.get(kk) || 0) + dist(r.a, r.b) / k); }); out.left = [...by.entries()].map(([t_in, ft]) => ({t_in, ft: +ft.toFixed(2)})); }
   /* the openings on the walls kept: the middle of each on a run of its own thickness */
+  out.missed = WL.missedWalls(no.concat(G ? WL.loosePairs(G, k) : []), out.concat(thick), k);
+  out.missed.forEach(m => { const L = dist(m.a, m.b), side = sideOf(m, -(m.b[1] - m.a[1]) / L, (m.b[0] - m.a[0]) / L), c = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2]; m.type = m.t < 0.42 ? "4" : m.t < 0.585 ? "6" : side(c, 1) === 1 || side(c, -1) === 1 ? "8e" : "8i"; });   // (the block it would be)
   out.gaps = gaps.filter((q, i) => { const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]; return out.some(r => r.t === q.t && !/^p/.test(r.type) && distSeg(m, r.a, r.b) <= 0.15 * k) && !gaps.some((z, j) => j < i && Math.abs(z.t - q.t) < 0.2 && distSeg(m, z.a, z.b) <= 0.3 * k); });
   return out;
   function between(r){   // a line along the wall between its two faces, half its length or more
@@ -19513,7 +19635,9 @@ function blockMasonryAgent(o){
   const rect = o.page ? null : viewRect(), pieces = blockRuns(rect);
   if (!pieces || !pieces.length) return {error: "No 4\" or 8\" walls found " + (o.page ? "on this page" : "in this view") + "." + (pieces ? blockLeftSay(pieces) : "")};
   const bx = runBox(), lim = rect || bx;
-  if (bx) { const L = pieces.splice(0); L.forEach(q => { const c = clipSeg(q.a, q.b, bx); if (c && dist(c[0], c[1]) > 0.5) pieces.push(Object.assign({}, q, {a: c[0], b: c[1]})); }); if (!pieces.length) return {error: "No 4\" or 8\" walls found inside the boxed area."}; }
+  if (bx) { const L = pieces.splice(0, pieces.length); L.forEach(q => { const c = clipSeg(q.a, q.b, bx); if (c && dist(c[0], c[1]) > 0.5) pieces.push(Object.assign({}, q, {a: c[0], b: c[1]})); }); if (!pieces.length) return {error: "No 4\" or 8\" walls found inside the boxed area."}; }
+  { const no = missedHere().filter(m => m.st === "no" && m.run).map(m => [m.a, m.b]);   // a run you rejected is not drawn again
+    if (no.length) pieces.splice(0, pieces.length, ...pieces.flatMap(q => runClear([q.a, q.b], no, k, 0.33).map(p => Object.assign({}, q, {a: p[0], b: p[p.length - 1]})))); }
   const learnt = (P.proj.blockLearn || []).filter(l => l.file === S.fileId && l.page === S.pageNo);   // the user's corrections on this page
   if (learnt.length) pieces.forEach(q => { const mid = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2], l = learnt.find(l => l.pts.some((a, i) => i && distSeg(mid, l.pts[i - 1], a) <= 0.6 * k)); if (l) q.type = l.to; });
   const H = r3(o.floor - o.slab / 12), conds = {}, TY = BLOCK_TYPES.filter(b => !b.own || pieces.some(p => p.type === b.key) || P.proj.conds.some(c => c.blockKey === b.key));
@@ -19526,7 +19650,7 @@ function blockMasonryAgent(o){
     if (!c) c = blockCond(b, H);
     Object.assign(c, {unit: "cft", t: b.t, h: H, agentWall: true, blockKey: b.key}); conds[b.key] = c; });
   const ids = Object.values(conds).map(c => c.id), inR = it => !rect || it.pts.every(q => q[0] >= rect[0] && q[0] <= rect[2] && q[1] >= rect[1] && q[1] <= rect[3]);
-  const sum = {}, lost = {}, ops = {tag: 0, door: 0, win: 0, noH: 0, ft: 0, near: {}}; let nKept = 0;   // ops: the openings deducted, and how each was placed
+  const sum = {}, lost = {}, ops = {tag: 0, door: 0, win: 0, noH: 0, ft: 0, near: {}}; let nKept = 0, miss = null;   // ops: the openings deducted, and how each was placed
   mutate(() => {
     Object.values(conds).forEach(c => { if (!P.proj.conds.includes(c)) P.proj.conds.push(c); });
     const fam = {}; TY.forEach(b => { fam[b.key] = famIds(conds[b.key]); P.proj.conds.forEach(c => { if (c.blockKey === b.key) famIds(c).forEach(id => fam[b.key].add(id)); }); }); const mine = i => TY.some(b => fam[b.key].has(i.cond));   // (at any height)
@@ -19557,12 +19681,13 @@ function blockMasonryAgent(o){
     // beams over the walls: a row each, length × depth below the slab (from the beam plan — given, not found)
     TY.forEach(b => { const L = +((o.beam || {})[b.key]) || 0; if (!(L > 0) || !(o.beamD > o.slab)) return; const q = pieces.find(p => p.type === b.key); if (!q || kept.some(i => i.label === "Beam D/d" && fam[b.key].has(i.cond))) return;
       P.proj.items.push({id: uid("I"), cond: conds[b.key].id, file: S.fileId, page: S.pageNo, kind: "open", pts: [q.a.slice(), [q.a[0] + (q.b[0] - q.a[0]) * 0.01, q.a[1] + (q.b[1] - q.a[1]) * 0.01]], nos: 1, ai: true, blockAuto: true, label: "Beam D/d", ow: r3(L), oh: r3((o.beamD - o.slab) / 12)}); });
+    miss = missedKeep(pieces.missed || [], lim, k, placesOf(on));
   });
   refresh();
   const parapets = TY.filter(b => b.par && sum[b.key] > 0).map(b => ({type: conds[b.key].name, t_in: Math.round(b.t * 12), run_ft: +sum[b.key].toFixed(1)}));
   const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null}; });
   const asB = new Map(); pieces.forEach(p => { const b = BLOCK_TYPES.find(x => x.key === p.type); if (Math.abs(p.t - b.t) <= 0.06) return; const kk = Math.round(p.t * 24) / 2 + "|" + b.key; asB.set(kk, (asB.get(kk) || 0) + dist(p.a, p.b) / k); });
-  return {height_ft: H, rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
+  return {height_ft: H, rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, missed: miss, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
 }
 function blockLeftSay(r){   // what the block agent saw and did not take, or took for something near it
   const L = [], w = x => `${x.t_in}" walls, ${uLenT(x.ft)}`;
@@ -19576,6 +19701,7 @@ function blockLeftSay(r){   // what the block agent saw and did not take, or too
   if (o && o.tag + noTag) L.push(`Openings the walls run through: <b>${o.tag + noTag}</b> — ${o.tag} by the tag beside them` + (noTag ? `, <b>${noTag} with no tag</b> (${o.door} doorways, ${o.win} windows) at the width drawn` + (o.noH ? `: <b>${o.noH} have no height and are not deducted</b> — give it in Bill → Opening schedule` : `, ${[o.door ? "doorways " + uLenT(o.dh) : "", o.win ? "windows " + uLenT(o.wh) : ""].filter(Boolean).join(" and ")} high: check these heights`) : ""));
   if (o && Object.keys(o.near).length) L.push("Tags with no opening drawn by them, put on the nearest wall: <b>check</b> " + marks(o.near));
   if (r.lost && Object.keys(r.lost).length) L.push("No opening or wall found for these tags, <b>not deducted</b>: " + Object.entries(r.lost).map(([m, n]) => esc(m) + " × " + n).join(", "));
+  if (r.missed && r.missed.n) L.push(`<b>${r.missed.n}</b> place${r.missed.n > 1 ? "s" : ""} (${uLenT(r.missed.ft)}) drawn as two lines a wall apart, not taken: dashed on the drawing as <b>“wall?”</b>` + (r.missed.rail ? ` — ${uLenT(r.missed.railFt)} of it look like railings` : "") + ` <button class="btn sm" data-rvopen="missed">Look at them</button>`);
   return (L.length ? "<br>" + L.join("<br>") : "") + asideSay(curScale(), r.scope === "view" ? viewRect() : null);
 }
 async function blockMasonryDialog(){
@@ -22444,7 +22570,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   try { DB = await openDB(); } catch (e) { $("drop").innerHTML = '<div class="box">This browser blocks local storage (private window?) — projects cannot be saved here.</div>'; return; }
   trashPurge().catch(() => {});   // drawings of projects deleted more than 30 days ago
   if (location.protocol !== "file:") learnSeedLoad().finally(() => learnTeamLoad());   // the reference method, then the team's learned method, added to this browser's
-  window.zdTakeoff = {beamsDialog, slabsDialog, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
+  window.zdTakeoff = {reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
     cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
