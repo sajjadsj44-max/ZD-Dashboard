@@ -663,7 +663,7 @@ function pruneCaches(prev){
   if (prev && prev.files && prev.files.reduce((a, f) => a + (+f.size || 0) * (f.cad ? 10 : 1), 0) <= WARM_MB * 1048576) prev.files.forEach(f => keep.add(f.id));   // (an AutoCAD drawing, held as its scene, takes some ten times its file)
   const fid = k => String(k).split(":")[0];
   Object.keys(S.docs || {}).forEach(id => { if (!keep.has(id)) { const d = S.docs[id]; if (d && d.destroy) d.destroy(); delete S.docs[id]; } }); rcDrop(id => keep.has(id));
-  ["geo", "texts", "sizes", "thumbs", "ocgs", "ocBound", "ocBoundW", "cadSc", "cadP", "cedCache"].forEach(n => { const o = S[n]; if (o) Object.keys(o).forEach(k => { if (!keep.has(fid(k))) delete o[k]; }); });
+  ["geo", "texts", "sizes", "thumbs", "ocgs", "ocBound", "ocBoundW", "cadSc", "cadP", "cedCache", "cleanC"].forEach(n => { const o = S[n]; if (o) Object.keys(o).forEach(k => { if (!keep.has(fid(k))) delete o[k]; }); });
   S.thumbQ = []; rotSync(P.proj);
 }
 async function openProject(id){
@@ -1144,7 +1144,7 @@ function renderLayers(){
   const sw = l => l ? `<span class="lsw" style="background:${l.c === -1 ? (dark ? "#ffffff" : "#000000") : "#" + (l.c & 0xffffff).toString(16).padStart(6, "0")}" title="${l.aci ? "Colour " + l.aci : "True colour"}"></span>` : "";
   el.innerHTML = mkLayersHtml() + (cm ? `<div class="lyrbar"><b style="flex:1;color:var(--navy)">AutoCAD layers · ${G.length}</b><button class="btn sm" data-cadq="1" title="Quantities from the drawing's own objects: lengths and areas by layer, blocks by name">CAD quantities…</button></div>` : "") +
     `<div class="lyrbar"><button class="btn sm" data-lall="1">All on</button><button class="btn sm" data-lall="0">All off</button><input type="search" id="lyrQ" placeholder="Filter layers"></div>
-    <div class="lyrbar"><span class="small" style="width:100%">Clean the drawing:</span><button class="btn sm pri" data-lpre="clean" title="Only walls, doors / windows, columns and railings">Walls & openings only</button><button class="btn sm" data-lpre="text" title="Text, dimensions, grid, titles, clouds">Text off</button><button class="btn sm" data-lpre="fixture" title="Furniture, sanitary, kitchen, MEP, electrical">Fixtures off</button><button class="btn sm" data-lpre="hatch">Hatch off</button></div>` +
+    <div class="lyrbar"><button class="btn sm pri" data-lclean="1" title="Hide what is in the way — grid lines, dimensions, section marks, clouds, electrical, furniture, hatch — by what each object is, not only by its layer">Clean drawing…</button><span class="small" style="width:100%">Or by layer name only:</span><button class="btn sm" data-lpre="clean" title="Only walls, doors / windows, columns and railings">Walls & openings only</button><button class="btn sm" data-lpre="text" title="Text, dimensions, grid, titles, clouds">Text off</button><button class="btn sm" data-lpre="fixture" title="Furniture, sanitary, kitchen, MEP, electrical">Fixtures off</button><button class="btn sm" data-lpre="hatch">Hatch off</button></div>` +
     G.map(([id, g]) => { const r = layerRole(g.name), l = CL && CL.get(g.name);
       return `<label class="lyr" data-name="${esc(g.name.toLowerCase())}"><input type="checkbox" data-lid="${esc(id)}"${ocOn(cfg, id) ? " checked" : ""}> ${sw(l)}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis" title="${l ? esc(g.name + " · linetype " + l.lt.toLowerCase() + (l.frozen ? " · frozen in the drawing" : l.off ? " · off in the drawing" : "") + (l.plot ? "" : " · not plotted")) : esc(g.name)}">${esc(g.name)}</span>${RN[r] ? `<span class="tag ${BOUND.has(r) ? "g" : "a"}" title="${BOUND.has(r) ? "Bounds rooms for auto area" : "Ignored by auto area"}">${RN[r]}</span>` : ""}${cm ? `<button type="button" class="lyiso${S.iso === id ? " on" : ""}" data-liso="${esc(id)}" title="Only this layer (AutoCAD's LAYISO) — again: every layer back">&#9678;</button>` : ""}</label>`; }).join("") +
     '<div class="small" style="padding:8px 12px">Green roles bound rooms for <b>Auto area</b> and the agents (setting ⚙ “Use the PDF\'s layers”). Layers switched off here are left out of snapping, auto area and the agents too.' + (cm ? " Right-click an object on the drawing to take it off, or isolate its layer." : "") + "</div>";
@@ -1560,11 +1560,11 @@ const app = (M, x, y) => [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]
 async function indexPage(){
   const key = S.key, page = S.page, base = S.base, file = S.fileId, pageNo = S.pageNo, cpg = cadPage();
   if (cpg && !S.geo[key]) {   // an AutoCAD drawing: its lines and text come straight from its scene — no PDF to parse
-    const ed = cedC(file, cpg), ix = CAD.cadIndex(cpg, LIM.lines, ed), sc = S.cadSc[file], cfg = S.ocgs && S.ocgs[file], byName = new Map(), cell = 24, grid = new Map();
+    const e0 = cedE(file, cpg), ed = ALLN ? e0 : cedC(file, cpg), ix = CAD.cadIndex(cpg, LIM.lines, ed === e0 ? e0 : Object.assign({}, ed, {ht: e0 ? e0.ht : null})), sc = S.cadSc[file], cfg = S.ocgs && S.ocgs[file], byName = new Map(), cell = 24, grid = new Map();
     if (cfg) Object.entries(cfg.getGroups()).forEach(([id, g]) => byName.set(g.name, id));
     ix.segs.forEach((s2, i) => { const x0 = Math.floor(Math.min(s2[0], s2[2]) / cell), x1 = Math.floor(Math.max(s2[0], s2[2]) / cell), y0 = Math.floor(Math.min(s2[1], s2[3]) / cell), y1 = Math.floor(Math.max(s2[1], s2[3]) / cell);
       if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4000) return; for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k = x + "," + y; let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); } });
-    S.geo[key] = {segs: ix.segs, cut: ix.cut || 0, grid, cell, images: 0, styles: ix.styles, layerIds: sc.layers.map(l => byName.get(l.name) || null), file, cad: true, edv: cedV(file, P.proj), addIds: ed ? ed.ids : []};
+    S.geo[key] = {segs: ix.segs, cut: ix.cut || 0, grid, cell, images: 0, styles: ix.styles, layerIds: sc.layers.map(l => byName.get(l.name) || null), file, cad: true, edv: geoV(file), all: cpg.n, addIds: ed ? ed.ids : []};
     if (!S.texts[key]) S.texts[key] = withOcr(key, ix.texts.map(t => ({s: normQ(t.s), x: t.x, y: t.y, w: t.w, h: t.h, r: t.r || 0})));
   }
   if (!S.geo[key]) {
@@ -2333,7 +2333,8 @@ function segsIn(g, x0, y0, x1, y1){   // lines in a box — not those on PDF lay
 }
 function layerOffIx(g){   // layer indexes (of this page's lines) switched off by the user
   const cfg = g && g.file && S.ocgs && S.ocgs[g.file]; if (!cfg || !g.layerIds || !g.layerIds.length) return null;
-  const off = new Set(); g.layerIds.forEach((id, i) => { try { if (!ocOn(cfg, id)) off.add(i); } catch (e) {} }); return off.size ? off : null;
+  const own = ALLN && cleanOn(g.file) ? new Set(cleanOf(g.file).own || []) : null, G = own && own.size ? cfg.getGroups() : null;   // (an agent reads the layers Clean drawing put off too)
+  const off = new Set(); g.layerIds.forEach((id, i) => { try { if (!ocOn(cfg, id) && !(G && G[id] && own.has(G[id].name))) off.add(i); } catch (e) {} }); return off.size ? off : null;
 }
 function doorSymbols(g, ids, k){   // -> Set of segment ids that are door swings or door leaves
   const skip = new Set(), arcs = [], G = g.segs, len = i => Math.hypot(G[i][2] - G[i][0], G[i][3] - G[i][1]);
@@ -3338,7 +3339,7 @@ async function traceInput(key, box){   // box: only what is in it (one plan of a
   if (g.cad) {   // an AutoCAD drawing: its own layers by name, and its hatches too (a wall's poché tells a 9" wall from a 9" gap, a column from a pocket)
     const sc = S.cadSc && S.cadSc[fid], cp = sc && sc.pages[0]; if (!cp || !CAD) return null;
     layers = sc.layers.map(l => ({name: l.name, role: layerRole(l.name)}));
-    const tk = key + "|" + (g.edv || ""); let ix = TIX.get(tk); if (!ix) { TIX.clear(); ix = CAD.cadIndex(cp, 0, cedC(fid, cp), {hatch: true}); TIX.set(tk, ix); } src = ix.segs;
+    const tk = key + "|" + cedV0(fid, P.proj); let ix = TIX.get(tk); if (!ix) { TIX.clear(); ix = CAD.cadIndex(cp, 0, cedE(fid, cp), {hatch: true}); TIX.set(tk, ix); } src = ix.segs;
   } else { const L = layerInfo(g.file || fid) || {}; layers = (g.layerIds || []).map(id => id && L[id] ? {name: L[id].name, role: L[id].role} : {name: "", role: ""}); }
   for (const s of src) { if (off && off.has(s[7])) continue; if (inB && !inB(s[0], s[1]) && !inB(s[2], s[3])) continue; segs.push([s[0], s[1], s[2], s[3], s[4], s[7], s[5]]); }   // (layers switched off are left out, as everywhere; s[5]: the subpath — a fill's outline is one)
   let lines = textLines(await pageTexts(fid, pg)).map(l => ({s: l.s, x: l.x, y: l.y, w: l.w, h: l.h, r: l.r || 0, cx: l.cx, cy: l.cy}));
@@ -3361,7 +3362,7 @@ async function traceGet(key, quiet, at){   // -> the page's trace, or null (no l
    in, the ones in a scanned window, the one on screen for "Trace the whole floor" — then kept */
 const TRB = {};   // AutoCAD page key -> {sig, boxes, T}
 async function trbGet(key, k){   // an AutoCAD page's plan boxes (found once, again when its lines, text, layers or scale change) -> {sig, boxes, T} | null
-  const g = S.geo[key], off = layerOffIx(g), sig = [TRACE_SIG, g.segs.length, k.toFixed(5), off ? [...off].sort((a, b) => a - b).join(".") : "", (S.texts[key] || []).length, g.edv || ""].join("|");
+  const g = S.geo[key], off = layerOffIx(g), sig = [TRACE_SIG, g.cad ? g.all : g.segs.length, k.toFixed(5), off ? [...off].sort((a, b) => a - b).join(".") : "", (S.texts[key] || []).length, g.cad ? cedV0(fileOfKey(key), P.proj) : g.edv || ""].join("|");
   let B = TRB[key];
   if (!B || B.sig !== sig) { const inp = await traceInput(key); if (!inp) return null; inp.k = k; const T = await import("./trace.js" + CADV); B = TRB[key] = {sig, boxes: T.planBoxes(inp), T}; }
   return B;
@@ -6863,10 +6864,10 @@ function refreshSheetSoon(){ clearTimeout(sheetT); sheetT = setTimeout(() => { r
 function renderScaleChip(){
   const uc = $("unitChip"); if (uc) { uc.style.display = P.proj ? "" : "none"; uc.lastElementChild.textContent = isM() ? "m · m² · m³" : "ft · Sft · cft"; uc.classList.toggle("on", isM()); }
   const ch = $("scaleChip"), sc = P.proj && P.proj.scales[S.key];
-  if (!S.page) { ch.className = "chip bad"; ch.lastElementChild.textContent = "No page"; return; }
+  if (!S.page) { ch.className = "chip bad"; ch.lastElementChild.textContent = "No page"; cleanMark(); return; }
   if (!sc) { ch.className = "chip bad"; ch.lastElementChild.textContent = "Scale not set — press K"; }
   else { ch.className = "chip " + scaleState(sc).k; ch.lastElementChild.textContent = (sc.how === "note" ? scaleLabel(sc) + " · from note" : sc.how === "pdf" ? sc.text + " · saved in the PDF" : sc.how === "cad" ? sc.text + " · from the drawing" : sc.how === "dims" ? sc.text + " · from dimension strings" : sc.how === "manual" ? sc.text + " · chosen" : sc.how === "inherited" ? ptPerTxt(sc.ptPerFt, 3) + " · inherited from " + keyName(sc.from) : ptPerTxt(sc.ptPerFt, 3) + " · calibrated") + (sc.verified ? " · verified" : realDoubt(sc) ? " · doubtful" : " · not verified"); ch.title = "Page scale: " + scaleState(sc).t + " · " + scaleBoth(sc.ptPerFt) + " — click to set or check"; }
-  markPageSel();
+  markPageSel(); cleanMark();
 }
 /* a page's scale status: Verified / Calibrated (both checked against a known length), Inherited (copied from another page,
    not yet checked), From note (read from the drawing's note, not yet checked), Unknown */
@@ -6979,7 +6980,7 @@ async function removePdf(fid, moved){
   ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) delete pr[n][k]; })); ["pageOrder", "pageHide", "flShare"].forEach(n => { if (pr[n]) pr[n] = pr[n].filter(k => !mine(k)); });
   ["cadEd", "bbImp"].forEach(n => { if (pr[n]) delete pr[n][fid]; }); if (pr.levels) pr.levels = pr.levels.filter(l => l.file !== fid);   // (its AutoCAD edits, Bluebeam import and spot levels: nothing left of it in the project)
   if (pr.pins) pr.pins = pr.pins.filter(k => !mine(k)); if (S.pgSel) [...S.pgSel].forEach(k => { if (mine(k)) S.pgSel.delete(k); });
-  if (pr.layersOff) delete pr.layersOff[fid]; if (pr.last && pr.last.file === fid) pr.last = {};
+  if (pr.layersOff) delete pr.layersOff[fid]; if (pr.clean) delete pr.clean[fid]; if (pr.last && pr.last.file === fid) pr.last = {};
   S.undo = []; S.redo = []; S.multi.clear(); S.sel = null; S.selMark = null; Object.keys(S.thumbs || {}).forEach(k => { if (mine(k)) delete S.thumbs[k]; });
   if (S.docs[fid]) { try { S.docs[fid].destroy(); } catch (e) {} delete S.docs[fid]; }
   const others = (await dbAll("projects")).filter(x => x.id !== pr.id);
@@ -7023,7 +7024,7 @@ async function moveFolder(fid){
     mks.forEach(m => { const n = JSON.parse(JSON.stringify(m)); if (Array.isArray(n.conds)) n.conds = n.conds.map(id => cmap[id]).filter(Boolean); if (n.layer != null) { if (lmap[n.layer]) n.layer = lmap[n.layer]; else delete n.layer; } (tp.marks = tp.marks || []).push(n); });
     ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) { (tp[n] = tp[n] || {})[k] = JSON.parse(JSON.stringify(pr[n][k])); } }));   // (its scan lines too)
     ["pageOrder", "pageHide", "flShare", "pins"].forEach(n => { const L = (pr[n] || []).filter(mine); if (L.length) tp[n] = (tp[n] || []).concat(L); });
-    ["layersOff", "bbImp", "cadEd"].forEach(n => { if (pr[n] && pr[n][fid]) (tp[n] = tp[n] || {})[fid] = JSON.parse(JSON.stringify(pr[n][fid])); });
+    ["layersOff", "clean", "bbImp", "cadEd"].forEach(n => { if (pr[n] && pr[n][fid]) (tp[n] = tp[n] || {})[fid] = JSON.parse(JSON.stringify(pr[n][fid])); });
     if (pr.levels) { const L = pr.levels.filter(l => l.file === fid); if (L.length) tp.levels = (tp.levels || []).concat(JSON.parse(JSON.stringify(L))); }
     if (v.to) await backupNow("before " + f.name + " was moved in", tp).catch(() => {});
     tp.updated = new Date().toISOString(); migrate(tp, []);
@@ -14115,7 +14116,7 @@ async function importProject(text, pre){
     add(n, cnt(o[k]), cnt(back[k]), o[k] === undefined || (same(k) && cnt(o[k]) === cnt(back[k])) ? "PASS" : "FAIL", o[k] === undefined ? "not in this file (older version) — empty" : cnt(o[k]) !== cnt(back[k]) ? "the file holds entries that could not be read — see Repaired below" : ""));
   repairs.forEach(r => add("Repaired", "", "", /left out|removed/.test(r) ? "FAIL" : "WARNING", r));
   ["auto", "layersOff", "last"].forEach(k => { if (o[k] !== undefined) add({auto: "Auto area settings", layersOff: "PDF layers off", last: "Last page"}[k], "kept", same(k) ? "kept" : "changed", same(k) ? "PASS" : "FAIL", ""); });
-  const known = new Set(["format", "exported", "id", "name", "created", "updated", "v", "files", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "cols", "auto", "layersOff", "last"]);
+  const known = new Set(["format", "exported", "id", "name", "created", "updated", "v", "files", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "cols", "auto", "layersOff", "clean", "last"]);
   Object.keys(o).filter(k => !known.has(k)).forEach(k => add("Other: " + k, "kept", same(k) ? "kept" : "changed", same(k) ? "PASS" : "FAIL", "kept as it was"));
   const orphanC = back.items.filter(i => !back.conds.some(c => c.id === i.cond)).length, orphanF = back.items.filter(i => !back.files.some(f => f.id === i.file)).length;
   add("Measurements → condition", back.items.length, back.items.length - orphanC, orphanC ? "FAIL" : "PASS", orphanC ? orphanC + " point to a condition that is not in the file" : "");
@@ -14675,6 +14676,8 @@ function paletteCmds(){
   if (S.page && !cadMeta(S.fileId)) { add("Bluebeam: import this PDF's markups — measurements become conditions", () => bbImport(S.fileId), "Page");
     const bf = (P.proj.bbImp || {})[S.fileId]; if (bf && bf.off) add("Bluebeam: show the PDF's own markups (as printed by Bluebeam)", () => bbShowPdf(S.fileId, true), "View", "", "bbshow"); else if (bf) add("Bluebeam: hide the PDF's own markups", () => bbShowPdf(S.fileId, false), "View", "", "bbshow"); } add("Import measurements into this project (.json or .zdtakeoff)…", mergeFile, "Project");
   if (S.page) add("Plot / print — a window, the view or the page, at a scale", plotDialog, "Export", "Ctrl+P", "plot");
+  if (S.page && CLN) { CLN.USES.forEach(u => add("Clean drawing: " + u.name.toLowerCase() + " — hide the grid, dimensions, electrical, furniture, hatch …", () => cleanSet({on: true, use: u.id, off: null}), "View", "", "clean" + u.id));
+    if (cleanOn()) add("Clean drawing: show all (as drawn)", () => cleanSet({on: false}), "View", "", "cleanoff"); }
   if (S.page && cadMeta(S.fileId)) add("AutoCAD quantities — lengths, areas and blocks from the drawing", () => cadQtyDialog(), "Page");
   add("Background: black, as AutoCAD's model space", () => setBg("black"), "View"); add("Background: white", () => setBg("white"), "View"); add("Background: auto — black for AutoCAD drawings, white for PDFs", () => setBg("auto"), "View");
   add("Monochrome view on / off", () => setMono(!S.mono), "View");
@@ -15647,7 +15650,7 @@ function wire(){
   $("layerList").addEventListener("click", e => {
     const mkl = e.target.closest("[data-mkl],[data-mklr],[data-mkld]"); if (mkl) { e.preventDefault(); e.stopPropagation(); return mkLayerAct(mkl); }
     const iso = e.target.closest("[data-liso]"); if (iso) { e.preventDefault(); e.stopPropagation(); return cadIsolateId(iso.dataset.liso); }
-    if (e.target.closest("[data-cadq]")) return cadQtyDialog();
+    if (e.target.closest("[data-cadq]")) return cadQtyDialog(); if (e.target.closest("[data-lclean]")) return cleanPop(true);
     const pr = e.target.closest("[data-lpre]");
     if (pr) { const cfg = S.ocgs && S.ocgs[S.fileId]; if (!cfg) return; const G = Object.entries(cfg.getGroups()), t = pr.dataset.lpre;
       if (t === "clean") { setLayer(G.map(([id]) => id), true); setLayer(G.filter(([, g]) => !BOUND.has(layerRole(g.name))).map(([id]) => id), false); }
@@ -15717,7 +15720,7 @@ function wire(){
   $("bUndo").onclick = undoAny; $("bRedo").onclick = redoAny;
   $("bExport").onclick = exportMenu;
   $("bContact").onclick = () => contactPop();
-  $("scaleChip").onclick = scaleDialog;
+  $("scaleChip").onclick = scaleDialog; $("bClean").onclick = () => cleanOn() ? cleanPop() : cleanToggle(); $("rbClean").onclick = () => cleanToggle();
   if ($("unitChip")) $("unitChip").onclick = () => setUnits(isM() ? "ft" : "m");
   $("bNewCond").onclick = () => P.proj && editCond(null); $("bCols").onclick = () => P.proj && colsDialog();
   $("bProjects").onclick = showStart;
@@ -19300,7 +19303,7 @@ async function beamsDialog(){
   if (!P.proj || !S.page) return aiLog("err", "Open a drawing page first.");
   if (!curScale()) return aiLog("err", "Set the page scale first (K).");
   if (!(await scanLinesFirst("beams agent"))) return;
-  const g = S.geo[S.key], Ly = g && beamLayers(g), scan = !!(g && g.vec), Li = g && g.layerIds && g.layerIds.length && g.file && layerInfo(g.file), cnt = new Map();
+  const g = readAll(() => S.geo[S.key])(), Ly = g && beamLayers(g), scan = !!(g && g.vec), Li = g && g.layerIds && g.layerIds.length && g.file && layerInfo(g.file), cnt = new Map();
   if (Li) g.segs.forEach(s => { if (s[7] < 0 || (s[4] & 9)) return; const n = (Li[g.layerIds[s[7]]] || {}).name; if (n) cnt.set(n, (cnt.get(n) || 0) + 1); });   // the page's layers with lines on it
   const lys = [...cnt.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, {numeric: true})), prev = (S.beamFrom || {})[S.fileId] || "";
   const pic = !!g && (g.images > 0 || !g.segs.length), sel = v => prev === v ? " selected" : "";
@@ -21418,7 +21421,8 @@ function cadCtxItems(q){   // right-click: the AutoCAD object under the cursor (
   const lname = (sc.layers[r.L] || {}).name || "0", blk = cadInBlock(pg, r), L = [{h: "AutoCAD: " + (r.t === "INSERT" ? "block " + (r.n || "") : r.t.toLowerCase()) + " · " + lname + (blk ? " · in block " + blk : ""), s: [r.area ? uArea2(r.area) : "", r.len ? uLen2(r.len) : "", r.att && r.att.length ? r.att.map(a => a.join(" ")).join(", ") : ""].filter(Boolean).join(" · ")}];
   if (r.t === "INSERT") { const hid = cadHidden(S.fileId, sc), same = pg.ents.concat(pg.subs || []).filter(x => x && x.t === "INSERT" && x.n === r.n && x.L >= 0 && !hid[x.L]).length; L.push({t: "Count this " + (r.n || "block"), fn: () => cadPick(ei, "count")}, {t: "Count every " + (r.n || "block") + " (" + same + ")…", fn: () => cadQtyDialog({B: r.n})}); }
   else { if (r.cl && r.area > 0) L.push({t: "Take off its area — " + uArea2(r.area), fn: () => cadPick(ei, "area")}); if (r.len > 0) L.push({t: "Take off its length — " + uLen2(r.len), fn: () => cadPick(ei, "line")}); }
-  L.push({t: "Quantities on layer " + lname + "…", fn: () => cadQtyDialog({L: r.L})}, {t: "Isolate layer " + lname + " (LAYISO)", fn: () => cadIsolate(lname)}, {t: "Layer " + lname + " off (LAYOFF)", fn: () => cadLayersOnOff([lname], false)}, {sep: 1},
+  L.push({t: "Quantities on layer " + lname + "…", fn: () => cadQtyDialog({L: r.L})}, {t: "Isolate layer " + lname + " (LAYISO)", fn: () => cadIsolate(lname)}, {t: "Layer " + lname + " off (LAYOFF)", fn: () => cadLayersOnOff([lname], false)},
+    {t: "Clean drawing", sub: [{t: "Always hide layer " + lname, fn: () => cleanFix("L:" + lname, "hide")}, {t: "Always show layer " + lname, fn: () => cleanFix("L:" + lname, "show")}, ...(blk || r.t === "INSERT" ? [{t: "Always hide block " + (blk || r.n), fn: () => cleanFix("B:" + (blk || r.n), "hide")}, {t: "Always show block " + (blk || r.n), fn: () => cleanFix("B:" + (blk || r.n), "show")}] : []), {t: "Clean drawing panel…", fn: () => cleanPop(true)}]}, {sep: 1},
     {t: "Select this object", k: "Shift+V", fn: () => { setTool("cadsel"); cadSelSet([ei]); }}, {t: "Select similar (same type and layer" + (r.t === "INSERT" ? ", same block" : "") + ")", fn: () => { setTool("cadsel"); cadSelSet([ei]); cadSelAct("similar"); }});
   const up = cadUp(pg, ei); if (up >= 0) L.push({t: "Select the block it is in (" + (CAD.cadRec(pg, up).n || blk) + ")", fn: () => { setTool("cadsel"); cadSelSet([up]); }});
   L.push({sep: 1});
@@ -21642,7 +21646,12 @@ function cedRec(fid = S.fileId, make){
   return r || null;
 }
 const plBox = Q => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; Q.forEach(p => { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }); return [x0, y0, x1, y1]; };
-function cedC(fid, pg, proj = P.proj){   // the edits as cad.js draws them {hp, ht, add (with boxes)}, made again only when they change
+function cedC(fid, pg, proj = P.proj){   // what is taken out of (and put into) the drawing as it is seen: the edits, and what Clean drawing hides
+  const e = cedE(fid, pg, proj), c = cleanMask(fid, pg, proj); if (!c) return e;
+  if (!c.o || c.e !== e) { const or = (a, b) => { if (!b) return a; const o = Uint8Array.from(a); for (let i = 0; i < o.length; i++) if (b[i]) o[i] = 1; return o; }; c.e = e; c.o = Object.assign({ids: [], add: [], cp: []}, e, {hp: or(c.hp, e && e.hp), ht: or(c.ht, e && e.ht)}); }
+  return c.o;
+}
+function cedE(fid, pg, proj = P.proj){   // the edits as cad.js draws them {hp, ht, add (with boxes)}, made again only when they change
   const r = proj && proj.cadEd && proj.cadEd[fid]; if (!r || !pg) return null;
   const c = (S.cedCache = S.cedCache || {})[fid]; if (c && c.r === r && c.v === r.v && c.pg === pg) return c.o;
   const same = r.n === pg.n && r.tn === pg.tn, hp = new Uint8Array(pg.n), ht = new Uint8Array(pg.tn);   // (a drawing read again by a newer reader: what was taken out cannot be found by number)
@@ -21650,11 +21659,107 @@ function cedC(fid, pg, proj = P.proj){   // the edits as cad.js draws them {hp, 
   const A = r.add.filter(a => a.pts && a.pts.length >= 2), cp = cedInsts(fid, r, pg), o = {hp, ht, ids: A.map(a => a.id).concat(cp.map(ci => ci.cid)), add: A.map(a => ({li: a.li, si: a.si, pts: a.pts, cl: !!a.cl, cv: a.cv, b: plBox(a.pts)})), cp};
   S.cedCache[fid] = {r, v: r.v, pg, o}; return o;
 }
-const cedV = (fid, proj) => { const r = proj && proj.cadEd && proj.cadEd[fid]; return r ? r.v : ""; };
+const cedV0 = (fid, proj) => { const r = proj && proj.cadEd && proj.cadEd[fid]; return r ? r.v : ""; };
+const cedV = (fid, proj) => cedV0(fid, proj) + cleanV(fid, proj);
 function cedSync(){   // after an edit, undo or redo: the snapping lines read again, every window drawn again
   const key = S.key, g = S.geo && S.geo[key];
-  if (g && g.cad && g.edv !== cedV(S.fileId, P.proj)) { delete S.geo[key]; if (cadPage()) indexPage(); }
+  if (g && g.cad) geoTurn(key);
   renderAll(); draw();
+}
+/* ------------------------------------------------------------------ Clean drawing
+   One button hides what is in the way — grid, dimensions, section marks, clouds, electrical, pipes, furniture, hatch, notes — and keeps what the job
+   needs (Floor area, Doors & windows, Masonry, Structure). clean.js says what each object is; the masks go with the AutoCAD-mode edits (cedC), so the
+   screen, snapping, picks and plots follow. The drawing is not changed, and nothing is lost: the agents, the room trace and the texts read all of it.
+   P.proj.clean[file] = {on, use, off (the kinds hidden, when chosen by hand), fix {"L:layer" | "B:block": "show" | "hide"}, own (a PDF's layers put off by it), v} */
+let CLN = null; import("./clean.js" + CADV).then(m => { CLN = m; if (P.proj && P.proj.clean && S.page) { cedSync(); cleanMark(); } }).catch(() => null);
+const cleanOf = (fid = S.fileId, proj = P.proj) => (proj && proj.clean && proj.clean[fid]) || null, cleanOn = (fid, proj) => { const c = cleanOf(fid, proj); return !!(c && c.on); };
+const cleanHide = c => c.off || (CLN.USES.find(u => u.id === c.use) || CLN.USES[0]).hide;
+const cleanV = (fid, proj) => { const c = CLN && cleanOf(fid, proj); return c && c.on && cadMeta(fid, proj) ? "|clean:" + c.v : ""; };
+function cleanKinds(fid, pg){   // what every object of the drawing is, worked out once
+  S.cleanC = S.cleanC || {}; let e = S.cleanC[fid]; const sc = S.cadSc && S.cadSc[fid]; if (!sc || !pg || !CLN) return null;
+  if (!e || e.pg !== pg) { e = S.cleanC[fid] = {pg, C: null, m: null}; try { e.C = CLN.classify(pg, sc.layers); } catch (er) { console.warn("Clean drawing", er); } }
+  return e.C ? e : null;
+}
+function cleanMask(fid, pg, proj){
+  const c = CLN && cleanOf(fid, proj); if (!c || !c.on || !pg) return null; const e = cleanKinds(fid, pg); if (!e) return null;
+  if (!e.m || e.m.v !== c.v) e.m = Object.assign({v: c.v}, CLN.masks(e.C, cleanHide(c), pg, S.cadSc[fid].layers, c.fix)); return e.m;
+}
+/* the page's lines come in two readings: as it is seen (snapping, picks, Auto area's own look) and whole (the agents). Both are kept, and turned over */
+let ALLN = 0;
+const geoV = fid => ALLN ? cedV0(fid, P.proj) : cedV(fid, P.proj);
+function geoTurn(key){
+  const g = S.geo[key]; if (!g || !g.cad) return; const fid = fileOfKey(key), want = geoV(fid); if (g.edv === want) return;
+  const L = [g, g.alt].filter(Boolean), raw = cedV0(fid, P.proj), o = L.find(x => x.edv === want); L.forEach(x => { x.alt = null; });
+  if (o) S.geo[key] = o; else { delete S.geo[key]; if (key === S.key && cadPage()) indexPage(); }
+  const n = S.geo[key], w = L.find(x => x !== n && x.edv === (want === raw ? cedV(fid, P.proj) : raw)); if (n && w) n.alt = w;
+}
+function readAll(fn){   // an agent reads the whole drawing, whatever Clean drawing hides from the screen
+  return function(...a){
+    if (!P.proj || !CLN || !P.proj.clean || !Object.values(P.proj.clean).some(c => c && c.on)) return fn.apply(this, a);
+    const turn = () => { if (S.geo) Object.keys(S.geo).forEach(k => { if (P.proj && P.proj.files.some(f => f.id === fileOfKey(k))) geoTurn(k); }); }; let done = false; if (!ALLN++) turn();
+    const end = () => { if (done) return; done = true; if (!--ALLN) turn(); }; let r;
+    try { r = fn.apply(this, a); } catch (e) { end(); throw e; }
+    if (r && typeof r.then === "function") return r.then(v => { end(); return v; }, e => { end(); throw e; });
+    end(); return r;
+  };
+}
+agentRun = readAll(agentRun); wallsAgent = readAll(wallsAgent); findWalls = readAll(findWalls); wallThicknesses = readAll(wallThicknesses); findBeams = readAll(findBeams); beamsAgent = readAll(beamsAgent); slabsAgent = readAll(slabsAgent);
+blockMasonryAgent = readAll(blockMasonryAgent); masonryHere = readAll(masonryHere); doorLines = readAll(doorLines); finishesRun = readAll(finishesRun); fullTakeoff = readAll(fullTakeoff); unmGeo = readAll(unmGeo); scaleFromRooms = readAll(scaleFromRooms);
+
+function cleanSet(o, fid = S.fileId){   // {on, use, off, fix}: only what is given changes
+  if (!P.proj || !S.page || !fid) { toast("Open a drawing first", 2000); return false; } if (!CLN) { toast("Clean drawing is still loading — try again in a moment", 2500); return false; }
+  const cad = !!cadMeta(fid), cfg = S.ocgs && S.ocgs[fid]; if (!cad && !cfg) { toast("This PDF has no layers, so a grid line cannot be told from a wall. Add the DWG itself with + PDF, or plot the PDF with “Include layer information” ticked", 7000); return false; }
+  P.proj.clean = P.proj.clean || {}; const was = P.proj.clean[fid] || {}, c = P.proj.clean[fid] = Object.assign({on: false, use: "area", off: null, fix: {}}, was, o);
+  c.v = c.use + ":" + (c.off || []).join(",") + ":" + JSON.stringify(c.fix || {}); if (c.on) pref("zdTakeoffClean", c.use);
+  if (cad) { save(); if (fid === S.fileId) cedSync(); else renderAll(); }
+  else { const G = Object.entries(cfg.getGroups()), ids = n => { const s = new Set(n); return G.filter(([, g]) => s.has(g.name)).map(([id]) => id); };   // a PDF: its layers, by their names
+    if ((c.own || []).length) setLayer(ids(c.own), true); c.own = c.on ? CLN.layersHidden(G.filter(([id]) => ocOn(cfg, id)).map(([, g]) => g.name), cleanHide(c), c.fix) : [];
+    if (c.own.length) setLayer(ids(c.own), false); save(); draw(); }
+  renderLayers(); cleanMark(); cleanFill(); return true;
+}
+function cleanFix(key, how){   // a layer or a block always shown / always hidden; the same again: back to what it is taken for
+  const c = cleanOf() || {}, f = Object.assign({}, c.fix); if (f[key] === how) delete f[key]; else f[key] = how;
+  if (cleanSet({on: true, use: c.use || pref("zdTakeoffClean") || "area", fix: f})) toast("Clean drawing: " + (key[0] === "B" ? "block " : "layer ") + key.slice(2) + (f[key] ? " always " + (how === "hide" ? "hidden" : "shown") : " by what it is"), 2500);
+}
+function cleanToggle(){
+  if (cleanOn()) { cleanPop(false); if (cleanSet({on: false})) toast("Everything on the drawing is shown again", 1800); return; }
+  const c = cleanOf(); if (cleanSet({on: true, use: (c && c.use) || pref("zdTakeoffClean") || "area"})) cleanPop(true);
+}
+function cleanInfo(fid = S.fileId){   // -> {name, objects hidden and all, kinds [{k, name, tip, n, shown, by}]} of the drawing on screen
+  const c = cleanOf(fid) || {use: "area"}; if (!CLN) return null; const hide = new Set(cleanHide(c)), u = CLN.USES.find(x => x.id === c.use) || CLN.USES[0], pg = cadMeta(fid) && cadPage(); let n = {}, by = {};
+  if (pg) { const e = cleanKinds(fid, pg); if (!e) return null; n = e.C.n; by = e.C.by; }
+  else { const cfg = S.ocgs && S.ocgs[fid]; if (!cfg) return null; Object.values(cfg.getGroups()).forEach(g => { const k = CLN.layerKind(g.name); n[k] = (n[k] || 0) + 1; (by[k] = by[k] || new Map()).set(g.name, 0); }); }
+  const kinds = CLN.KINDS.filter(([k]) => n[k]).map(([k, name, tip]) => ({k, name, tip, n: n[k], shown: !hide.has(k), by: [...by[k]].sort((a, b) => b[1] - a[1])}));
+  return {name: c.off ? "my choice" : u.name, use: c.off ? "" : u.id, on: !!c.on, cad: !!pg, fix: c.fix || {}, hidden: kinds.reduce((a, x) => a + (x.shown ? 0 : x.n), 0), all: kinds.reduce((a, x) => a + x.n, 0), other: n.other || 0, kinds};
+}
+const CLEAN_TIP = "Clean drawing — hide what is in the way (grid lines and numbers, dimensions, section marks, clouds, electrical, furniture, hatch) and keep what you measure";
+function cleanMark(){   // the buttons say it is on, and for what: nothing is hidden without a word
+  const on = !!(S.page && cleanOn()), b = $("bClean"); document.querySelectorAll('#rbClean,#bClean,[data-vpx="rbClean"]').forEach(x => x.classList.toggle("on", on));
+  const c = on && cleanOf(), u = c && CLN && CLN.USES.find(x => x.id === c.use); b.lastElementChild.textContent = on ? "Clean: " + (c.off ? "my choice" : u ? u.name : "on") : "Clean drawing"; b.title = on ? "Clean drawing is on: part of the drawing is hidden — click to choose what is shown, or show all" : CLEAN_TIP;
+  if (!S.page) cleanPop(false);
+}
+function cleanPop(show){
+  let p = $("cleanPop"); const on = !!p && p.classList.contains("on"); if (show === false || (show == null && on)) { if (p) p.classList.remove("on"); return; }
+  if (!p) {
+    p = document.createElement("div"); p.id = "cleanPop"; p.className = "cpop"; p.setAttribute("role", "dialog"); p.setAttribute("aria-label", "Clean drawing"); document.body.appendChild(p);
+    p.addEventListener("click", e => { const b = e.target.closest("[data-clu],[data-cla],[data-clx],[data-clf]"); if (!b) return; const d = b.dataset, c = cleanOf() || {};
+      if (d.clu) return cleanSet({on: true, use: d.clu, off: null}); if (d.cla === "x") return cleanPop(false); if (d.cla === "all") return cleanSet({on: false}); if (d.cla === "fix0") return cleanSet({fix: {}});
+      if (d.clx) { S.cleanX = S.cleanX === d.clx ? null : d.clx; return cleanFill(); } if (d.clf) { const f = Object.assign({}, c.fix), k = "L:" + d.clf; if (f[k] === d.how) delete f[k]; else f[k] = d.how; cleanSet({on: true, fix: f}); } });
+    p.addEventListener("change", e => { const k = e.target.dataset.clk; if (!k) return; const c = cleanOf() || {}, h = new Set(c.on ? cleanHide(c) : []); if (e.target.checked) h.delete(k); else h.add(k); cleanSet({on: true, off: [...h]}); });
+    document.addEventListener("pointerdown", e => { if (p.classList.contains("on") && !p.contains(e.target) && !e.target.closest('#rbClean,#bClean,[data-vpx="rbClean"],#stage,#ctx')) cleanPop(false); }, true);
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && p.classList.contains("on")) { cleanPop(false); e.stopPropagation(); } }, true);
+  }
+  p.classList.add("on"); cleanFill(); const st = $("stage").getBoundingClientRect(); p.style.left = Math.max(6, Math.min(st.right - p.offsetWidth - 14, innerWidth - p.offsetWidth - 6)) + "px"; p.style.top = st.top + 10 + "px"; p.style.maxHeight = Math.max(240, st.height - 24) + "px";
+}
+function cleanFill(){
+  const p = $("cleanPop"); if (!p || !p.classList.contains("on")) return; const I = cleanInfo(); if (!I) { p.classList.remove("on"); return; } const top = (p.querySelector(".cpl") || {}).scrollTop || 0, nf = Object.keys(I.fix).length, num = v => v.toLocaleString();
+  p.innerHTML = `<div class="cph clh"><b>Clean drawing</b><button type="button" class="btn sm" data-cla="all"${I.on ? "" : " disabled"} title="Everything on the drawing back, as it was drawn">Show all</button><button type="button" class="btn sm" data-cla="x" aria-label="Close">✕</button></div>
+    <div class="clu" role="group" aria-label="What are you measuring?">${CLN.USES.map(u => `<button type="button" class="btn sm${I.on && I.use === u.id ? " on" : ""}" data-clu="${u.id}" aria-pressed="${I.on && I.use === u.id}" title="${esc(u.tip)}">${esc(u.name)}</button>`).join("")}</div>
+    <div class="cpl"><div class="cpgh">Shown on the drawing <span>${I.cad ? "objects" : "layers"}</span></div>${I.kinds.map(x => { const vis = !I.on || x.shown;
+      return `<div class="cpi${vis ? "" : " no"}"><label title="${esc(x.tip)}"><input type="checkbox" data-clk="${x.k}"${vis ? " checked" : ""}><span class="cpn">${esc(x.name)}</span></label><span class="cpq">${num(x.n)}</span><button type="button" class="clx" data-clx="${x.k}" aria-expanded="${S.cleanX === x.k}" title="The layers these are on">${S.cleanX === x.k ? "▾" : "▸"}</button></div>`
+        + (S.cleanX === x.k ? x.by.slice(0, 40).map(([n, m]) => `<div class="cly"><span title="${esc(n)}">${esc(n)}</span>${m ? `<span class="cpq">${num(m)}</span>` : ""}${["show", "hide"].map(h => `<button type="button" class="clx${I.fix["L:" + n] === h ? " on" : ""}" data-clf="${esc(n)}" data-how="${h}" title="Layer ${esc(n)}: always ${h === "show" ? "shown" : "hidden"} — click again to undo">${h}</button>`).join("")}</div>`).join("") + (x.by.length > 40 ? `<div class="cly"><span>and ${x.by.length - 40} more layers</span></div>` : "") : ""); }).join("")}</div>
+    <div class="clf">${I.on ? `${num(I.hidden)} of ${num(I.all)} ${I.cad ? "objects" : "layers"} hidden.` : "Everything is shown."}${I.other ? ` ${num(I.other)} not recognised, left on.` : ""}${nf ? ` ${nf} layer${nf > 1 ? "s" : ""} / block${nf > 1 ? "s" : ""} set by you — <a href="#" data-cla="fix0">reset</a>.` : ""} The drawing is not changed, and the agents still read all of it. ${I.cad ? "Right-click an object to always hide or show its layer." : ""}</div>`;
+  p.querySelector(".cpl").scrollTop = top; const a = p.querySelector(".clf a"); if (a) a.onclick = e => e.preventDefault();
 }
 /* a change to the drawing: one step of Ctrl+Z. fn(rec) returns a message when it could not be done — then nothing is changed */
 function cedMut(label, fn){
@@ -22741,7 +22846,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
   window.zdTakeoff = {wpAt, wpClick, lintelOps, lintelsDialog, reviewQueue, reviewOpen, reviewAct, reviewClose, unreviewed, missedAt, beamsDialog, slabsDialog, whereSel, clipOut, boxHas, fullTakeoffDialog, wallsDialog, finishesDialog, areaRun, LIM, countTwins, ribFit, ribFitSoon, setPanels, panAuto, panHide, panDock, wbEdge, wbVerify, pcSave, pcPref, boqMod, boqApi, openBoq, boqXls, measLines, compressPdf, cmpRun, cmpDb: dbGetRaw, cmpSet: setSave, slabsAgent, slabCore, slabLayers, beamsAgent, findBeams, beamCore, beamLayers, beamSource, beamShapes, beamPixLines, beamPicture, beamSnapW, legendSvg, legVal, legAsk, legSmart, legTable, legendCols, editLegend, roomType, learnSkills, learnStore, learnSeedLoad, addToLegend, legendRows, moveFolder, setUnits, matFor, matGroups, matItem, matWorkbook, renderMatView, matShow, matSetupDialog, matDefDialog, matDef, matJoint, matWallT, rView, exportMatExcel, sheetGo, uDim, markSvg, isM, uParse, uV, uL, uR, scaleBoth, ptPerTxt, renderBill, renderSheet, agentDo, agentStop, qsExec, qsParse, QS_COMMANDS, qsChecks, reviewStatus, undoAgentRun, rejectItems, agentRun, roomPhrases, qtyOf, scaleAt, itemScale, qScale, viewportAt, get MEAS(){ return MEAS; }, measReady, finishDraft: finish, boostInk, legendRows, legSym, legAp, legendSvg0, createLegend, loadLbl, traceGet, traceAt, traceWindow, traceFloorTakeoff, agentTraceFloor, TRACE_LAYERS, segRows, exportSegmentsCsv, sizeMismatch, verOf, verOk, VER_NAMES, qaMoved, mergeProjectOpt: (t, o) => mergeProject(t, undefined, o), bbRead, bbImport, bbQty, bbShowPdf, inkSnap, houseRule, blockFix, renderProps, blockRuns, blockMasonryAgent, blockMasonryDialog, scanTags, kpiLog, kpiAll, kpiDialog, kbSearch, kbDocs, kbDialog, autoAreaPage, aiRunTool3, autoRoomGuarded, autoRoom, scaleState, textLines, agentCount, LOC, locHealth, locSetup, aiSendLocal, aiEngine, locCalls, toolArgsCheck, aiRunTool, aiRunTool2, rulesActive, rulesOf, rulesPut, ruleTeach, ruleConflicts, ruleEffects, rulesDialog, autoPreview, detEdited, autoAt, locBenchmark, AI_TOOLS_ALL, aiSend, invertSel, quickSelect, qsHit, polyPts, polySides, cmdRun, cmdFind, boqMatches, boqGroups, raLib, raConnect, raFresh, editCond, areaOf, areaClip, areaSnap, clipRun, askArea, boxArea, areaThen, editCond, wheelPx, grayPixels, canvasFilterOk, expLegendSvg, legendRows, legendWidths, matCalc, matOf, matPriced, matSummary, condView, snapAt, curveChain, curveCentres, revisionDiff, diffCells, bandCells, flagByChange, dimEstimates, scaleFromDims, detectDrawingType, dtypeCondSpecs, typeDialog, curveTangent, curveCentre, refresh, rotateBy, scaleBy, dxfBuild, stretchOf, setXh, trimRun, extendRun, palTyped, palScore, PANES, SPLIT, activate, splitOpen, splitClose, paneOpenProject, get ACT(){ return ACT; }, snapKinds, dupFind, floorGaps, pdfVpRead, pdfScalesOn, applyPdfScales, fullTakeoff, finishesRun, agentCheck, agentCmd, agentAnswer, cmdSteps, nameLike, doorLines, overlapSft, save, pageOverlaySvg, mkBlend, svgOnto, svgBlendSplit, applyView, renderHi, pageDraw, viewOps, hiFromLow, lblPS, lblPsZ, psQty, lenLblOff, legPS, legendPsInit, legendPsSvg, editLegend, inPerFtOf, selfCross, fitWidth, removePdf, flushSave, fq, renderPages, P, S, rowsOf, condTotals, parseFt, scaleCandidates, rectilinear, triangles, gotoPage, openProject, segsIn, doorSymbols, barrierIds, autoRoom, evalFormula, autoRoomGuarded, deTab, drawingFacts, textLines, pageTexts, freeV: () => AI.freeView, migrate, importProject, condVars, billLines, doorsOn, validation, raPrice, rateOf, revRows, backupNow, backupsOf, simT, typCommit, scaleState, locOf, setQa, qaCounts, wallsAgent, unitsOf, agentUnit, wallThicknesses, findWalls, wallLineIds, faceLines, layerInfo, segRoleFilter, scaleFromRooms, checkScale, roomNameAt, viewRect, capLines, delSelected, agentMeasure, agentCount, setTool, setSel, selIds, copySel, pasteClip, duplicateSel, breakRun, delSegment, cutGap, joinRuns, addPoint, delPoint, toRun, toArea, transformSel, lockSel, orderSel, arcPts, undoAny, redoAny, ctxOpen, ctxClose, selectSimilar, placeClip, clipOf, tagsOf, tagParse, sizePair, doorSwings, scanTags, doorWinDialog, agentSwings, keysDialog, indexPage, findSimilar, nextUnchecked, openPalette, paletteCmds, explodeRun, closeRun, offsetItem, offsetRun, typedPoint,
     pagesShown, pagesWithTakeoff, pgTick, pinPages, pageSeq, pageMove, pageHideSet, rotatePage, rotPt, xRot, stitchDialog, stitchPages, stitchLayout, exportPagesDialog, runExport, zipBlob, crc32, parseRange, rangeText, importDialog, subsetPdf, imagesToPdf, imgDpi, sheetGuess, autoSheetDialog,
     ocrDialog, ocrPages, vecSegs, vecPage, vecPack, vecUnpack, vecToggle, vecSvg, scanLinesFirst, smallBoxes, beamLinesAny, withOcr, sheetRefsNear, sheetIndex, cutTargets, cutOutOf, overlapPoly, clipPoly, wsLayout, wsSet, wsPref, miniUpdate, reportPrint, allPages, keyName, pickTitleBlock, dragBox, importMenu, wsMenu,
-    cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
+    cadLoad, cadMod, cadWorker, cadPage, cadOn, cadHidden, openWb, wbMod, wbApi, condQ, billQ, billQty, setEdMode, cedRec, cedRestore, cedC, cedE, cleanSet, cleanFix, cleanOf, cleanToggle, cleanPop, cleanInfo, readAll, cedPick, cadQtyDialog, cadTakeoff, cadPick, cadCtxItems, cadIsolate, cadSelSet, cadSelIds, cadSelAct, cadSelXs, cadEditAct, cadErase, cadXfStart, cadXfClick, cadXfDo, cadXfQuick, cadCopyClip, cadPasteStart, cadSelParts, cadXPick, cadSelSum, cadQuickSelect, cadLayersOnOff, cadUnitsCheck, plotDialog, plotPdf, plotPng, plotPngDpi, plotWin, plotLayout, pickWindow, printPdf, ocFix, setBg, setMono, darkNow, inkMap, addFiles, cadMeta: fid => cadMeta(fid),
     mkStyle, mkClean, mkSanitize, mkFit, mkWrap, stampSub, assetRec, mkAssetsFor, mkMenu, exportPdf, exportBundle, importBundle, exportAll, exportAllDialog, importAll, bundleHead, bundleStore, migrate, mlToggle, mlRows, mkLayers, mkSpaceOf, mlSummary, recoverDialog, orphanBackups, backupPids, squareToWalls, squareUpSel, autoAreaWindow, rasterRooms, parsePitch, pitchOf, slopeF, pitchIn, pitchText, dimText, rowDesc, measText, cornerDeg, exportExcel, exportCsv, itemTotalsList, condTotalsList, backupsDialog, showStart, dmyHm, mergeFile, mergeBuf, mergeProject, bundleUnpack, verCheck, verReload, autoUpd, APP_V, trashProject, trashBack, trashPurge, liveKeys, TRASH_DAYS, unmeasured, unmToggle, unmHit, roomKind, kindNamer, nameRooms, colVals, colsDialog, colXl, colKey, colsOf, copyToPagesDialog, dupOnPage, polyBool, boolArea, floorFin, overlapCheck, overlapFix, overlapDialog, combineAreas, unmergeAreas, zoomTo, pdfPreview, prevAlways, pdfMerge, expSave, plotTkOpts, plotShow, plotInfo, PLOT_LBL, plotPref, reportBuild, reportHtml, reportDialog, reportExcel, reportCsv, repPref, xlCol, setMag, magDraw, MAG, rotSync, rotOf, vpOf, ovPlan, unmAuto, unmAt, unmGeo, pvSig,
     settingsDialog, setPages, setPref, setSave, setKeys, keyCombo, keyOk, keyCmd, ribHome, ribShow, ribFollow, AUTO_RUN, TB_MOVED, tbMigrate, tbAll, uiZoom, levelsMenu,
     cmdSpy: (f, pass) => { CMD_SPY = typeof f === "function" ? f : null; CMD_SPY_PASS = !!pass; }, cmdSuggest, cmdName, cmdPick, cmdTypeHere, keyScheme, keyChip, palHead, PAL_ALIAS, aliasDialog, aliasAdd, aliasUser, aliasRemove, cmdLayer, cmdLayers, cmdErase, cmdProps, cmdRegen,
