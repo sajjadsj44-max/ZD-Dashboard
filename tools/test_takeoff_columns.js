@@ -1,89 +1,186 @@
 #!/usr/bin/env node
-/* Browser test: the columns agent (▮ Columns) — columns by size, RCC walls on their centre lines, the caps up to the slab. On a DXF written here (inches):
-     C1: three 24 × 24 columns, one of them four loose lines · C2: one 18 × 36 turned 30° · a round one, 24 dia · a lift core 14 × 10 ft with 12" walls (SW1) ·
-     an L wall 9" thick, 10 ft and 6 ft outside · a 12" wall drawn open at the end where it meets a column, 5 ft clear
-   floor to floor 11 ft, beam 21", slab 7": columns 9.25 ft high, caps 14" (1.1667 ft).
-     python -m http.server 8765 --bind 127.0.0.1 ; TK_LIBS=/path/with/node_modules node tools/test_takeoff_columns.js   (TK_URL for another port) */
-const path = require("path"), fs = require("fs"), pw = require("playwright");
+/* Browser tests for the PDF Takeoff custom columns and Apply to pages / typical floors:
+     - custom columns (Bluebeam custom columns, OST extended properties): made in the Custom columns dialog (name, unit, formula
+       of Q A P PD D L N H T and the other columns), checked there (a reserved name, a loop), worked out per condition, shown in
+       the conditions list tooltip, the card, the measurement sheet's condition header and Properties; switched off per
+       condition (Edit condition, and the dialog's grid); a formula that fails is #ERR with its message, never a broken page;
+       one undo step; garbage sanitized by migrate(); the Excel Summary and Bill sheets carry them as live formulas on the
+       quantity cell (the Excel form checked against the app's own figure for a set of formulas)
+     - Apply to pages: from a condition's right-click menu and from a selection; the page picks (same sheet size, Typical);
+       the same points at the same scale, the same real size on a page at another scale; what a page already has is skipped
+       (also by the Typical copy); a count; one undo step; the palette has both commands
+
+     python3 -m http.server 8765 &            # from the repo root
+     TK_LIBS=<dir with pdfjs-dist/ and exceljs/> node tools/test_takeoff_columns.js
+*/
+const path = require("path"), os = require("os");
+let pw; try { pw = require("playwright"); } catch (e) { pw = require("/opt/node22/lib/node_modules/playwright"); }
+const {makePdf, GEOM: G} = require("./takeoff_fixture.js");
 const URL = process.env.TK_URL || "http://127.0.0.1:8765/takeoff/", LIBS = process.env.TK_LIBS || "";
-let fails = 0, n = 0; const ok = (c, m) => { n++; console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fails++; };
-const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 0.02 : t);
-const L = (lay, x0, y0, x1, y1) => ["0", "LINE", "8", lay, "10", String(x0), "20", String(y0), "30", "0", "11", String(x1), "21", String(y1), "31", "0"];
-const TX = (lay, x, y, h, s) => ["0", "TEXT", "8", lay, "10", String(x), "20", String(y), "30", "0", "40", String(h), "1", s];
-const PL = (lay, P) => ["0", "LWPOLYLINE", "8", lay, "90", String(P.length), "70", "1", ...P.flatMap(p => ["10", String(p[0]), "20", String(p[1])])];
-const R = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], box = (lay, x, y, w, h) => [0, 1, 2, 3].flatMap(i => { const q = R(x, y, w, h); return L(lay, ...q[i], ...q[(i + 1) % 4]); });
-const turn = (P, cx, cy, a) => P.map(p => [cx + (p[0] - cx) * Math.cos(a) - (p[1] - cy) * Math.sin(a), cy + (p[0] - cx) * Math.sin(a) + (p[1] - cy) * Math.cos(a)]);
-const dxfOf = ents => ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9", "$INSUNITS", "70", "1", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES", ...ents, "0", "ENDSEC", "0", "EOF"].join("\n");
-const A = [...PL("COLUMNS", R(0, 0, 24, 24)), ...box("COLUMNS", 300, 0, 24, 24), ...PL("COLUMNS", R(600, 0, 24, 24)), ...PL("COLUMNS", turn(R(900, 0, 18, 36), 909, 18, Math.PI / 6)), "0", "CIRCLE", "8", "COLUMNS", "10", "1212", "20", "12", "30", "0", "40", "12",
-  ...PL("SHEAR WALLS", R(0, 200, 168, 120)), ...PL("SHEAR WALLS", R(12, 212, 144, 96)), ...PL("SHEAR WALLS", [[300, 200], [420, 200], [420, 209], [309, 209], [309, 272], [300, 272]]),
-  ...L("SHEAR WALLS", 624, 6, 684, 6), ...L("SHEAR WALLS", 684, 6, 684, 18), ...L("SHEAR WALLS", 684, 18, 624, 18),
-  ...L("COLUMN GRID", 12, -100, 12, 400), ...L("COLUMN HATCH", 0, 0, 24, 24), ...TX("Text", 4, 30, 8, "C1"), ...TX("Text", 304, 30, 8, "C1"), ...TX("Text", 604, 30, 8, "C1"), ...TX("Text", 930, 40, 8, "C2"), ...TX("Text", 60, 325, 8, "SW1"), ...TX("Text", 1400, 300, 8, "C9"), ...TX("Text", 60, 400, 9, 'SLAB THICKNESS = 7"')];
-/* no column layer at all: four columns hatched, a hatched wall, an empty box of a column's size */
-const hat = (x, y, w, h) => { const s = 6, o = []; for (let i = 0; i < (w + h) / s; i++) { const a = [Math.max(0, i * s - h), Math.min(h, i * s)], b = [Math.min(w, i * s), Math.max(0, i * s - w)]; o.push(...L("0", x + a[0], y + a[1], x + b[0], y + b[1])); } return o; };
-const B = [[0, 0], [300, 0], [600, 0], [900, 0]].flatMap(([x, y]) => [...PL("0", R(x, y, 18, 30)), ...hat(x, y, 18, 30)]).concat(PL("0", R(0, 200, 120, 9)), hat(0, 200, 120, 9), PL("0", R(300, 200, 24, 24)),
-  PL("0", R(0, 400, 168, 120)), PL("0", R(12, 412, 144, 96)), hat(0, 400, 168, 12), hat(0, 508, 168, 12), hat(0, 412, 12, 96), hat(156, 412, 12, 96),   // (a lift core: a ring, its hatch with the same pen)
-   TX("0", 0, -200, 9, "PLAN"));
+let fails = 0, passes = 0;
+const ok = (c, m) => { if (c) { passes++; console.log("  ✓ " + m); } else { fails++; console.log("  ✗ " + m); } };
+const near = (a, b, t) => Math.abs(a - b) <= (t == null ? 0.005 : t);
+
 (async () => {
-  if (!LIBS || !fs.existsSync(path.join(LIBS, "@mlightcad/dxf-json"))) { console.log("TK_LIBS must hold pdfjs-dist, pdf-lib and @mlightcad/* — see the header"); process.exit(2); }
-  const browser = await pw.chromium.launch(), ctx = await browser.newContext({viewport: {width: 1440, height: 900}}); await require("./zd_unlock")(ctx);
-  await ctx.route(/cdn\.jsdelivr\.net/, r => { const u = r.request().url(), H = {"Access-Control-Allow-Origin": "*"}, js = "text/javascript";
-    if (/pdf\.worker\.min\.mjs/.test(u)) return r.fulfill({path: path.join(LIBS, "pdfjs-dist/build/pdf.worker.min.mjs"), contentType: js, headers: H});
-    if (/pdf\.min\.mjs/.test(u)) return r.fulfill({path: path.join(LIBS, "pdfjs-dist/build/pdf.min.mjs"), contentType: js, headers: H});
-    if (/pdf-lib.*esm/.test(u)) return r.fulfill({path: path.join(LIBS, "pdf-lib/dist/pdf-lib.esm.min.js"), contentType: js, headers: H});
-    if (/pdf-lib/.test(u)) return r.fulfill({path: path.join(LIBS, "pdf-lib/dist/pdf-lib.min.js"), contentType: js, headers: H});
-    let m = /@mlightcad\/libredwg-web@[^/]+\/(.+)$/.exec(u); if (m) return r.fulfill({path: path.join(LIBS, "@mlightcad/libredwg-web", m[1]), contentType: /\.wasm$/.test(m[1]) ? "application/wasm" : js, headers: H});
-    m = /@mlightcad\/dxf-json@[^/]+\/(.+)$/.exec(u); if (m) return r.fulfill({path: path.join(LIBS, "@mlightcad/dxf-json", m[1]), contentType: js, headers: H});
-    return r.abort(); });
-  const page = await ctx.newPage(), errors = []; page.on("pageerror", e => errors.push(String(e)));
-  await page.goto(URL, {waitUntil: "load"}); await page.waitForTimeout(600);
-  const T = (f, a) => page.evaluate(f, a), wait = ms => page.waitForTimeout(ms || 250);
-  page.setDefaultTimeout(12000);
-  const open = async (name, ents) => { if (!(await page.isVisible("#bNewProj"))) { await page.click("#bProjects"); await page.waitForSelector("#bNewProj", {state: "visible"}); } await page.click("#bNewProj"); await page.fill("#dlgName", name); await page.click("#dlgOk"); await wait(400);
-    await page.setInputFiles("#fileIn", {name: name + ".dxf", mimeType: "application/dxf", buffer: Buffer.from(dxfOf(ents), "utf8")});
-    await page.waitForFunction(nm => { const Z = zdTakeoff, F = Z.P.proj.files[0]; const web = [...document.querySelectorAll("#dlgBack.on #dlgF button")].find(x => x.textContent === "Read in the browser"); if (web) web.click();
-      return Z.P.proj.name === nm && F && Z.S.fileId === F.id && Z.S.page && Z.S.cadSc && Z.S.cadSc[F.id] && Z.S.geo && Z.S.geo[Z.S.key] && Z.S.geo[Z.S.key].segs.length; }, name, {timeout: 60000}); await wait(700); };
-  await open("Columns", A);
-  const O = {page: true, H: 11, beam: 1.75}, run = o => T(o => zdTakeoff.columnsAgent(o), o), of = (r, rx, role) => r.conditions.filter(c => rx.test(c.cond) && (!role || c.role === role));
-  console.log("columns, RCC walls and caps");
-  const r = await run(O); if (r.error) { ok(false, r.error); await browser.close(); process.exit(1); }
-  ok(r.columns === 5 && r.walls === 3, "5 columns and 3 RCC walls — the grid line, the hatch line and the shaft inside the core are none (" + r.columns + ", " + r.walls + ")");
-  ok(near(r.slab_ft, 7 / 12, 1e-3) && near(r.h_ft, 9.25, 1e-3) && near(r.cap_ft, 1.1667, 1e-3), "slab 7\" from the note: columns 11 − 1.75 = 9.25 ft, caps 1.75 − 0.5833 = 1.1667 ft (" + r.h_ft + ", " + r.cap_ft + ")");
-  const c1 = of(r, /^Column 24" × 24"/)[0], c2 = of(r, /^Column 18" × 36"/)[0], c3 = of(r, /^Column 24" dia/)[0];
-  ok(c1 && c1.nos === 3 && near(c1.cft, 111) && near(c1.shut_sft, 222), "24 × 24: 3 × 2 × 2 × 9.25 = 111 cft, shuttering 3 × 8 × 9.25 = 222 Sft (" + (c1 && [c1.nos, c1.cft, c1.shut_sft]) + ")");
-  ok(c2 && c2.nos === 1 && near(c2.cft, 41.625) && near(c2.shut_sft, 83.25), "18 × 36 turned 30°: 1.5 × 3 × 9.25 = 41.625 cft, 9 × 9.25 = 83.25 Sft (" + (c2 && [c2.cft, c2.shut_sft]) + ")");
-  ok(c3 && c3.nos === 1 && near(c3.cft, Math.PI * 9.25, 0.15) && near(c3.shut_sft, 2 * Math.PI * 9.25, 0.3), "24 dia: π × 9.25 = 29.06 cft, 2π × 9.25 = 58.12 Sft (" + (c3 && [c3.cft, c3.shut_sft]) + ")");
-  const w12 = of(r, /^RCC wall 12"/, "wall")[0], w9 = of(r, /^RCC wall 9"/, "wall")[0];
-  ok(w12 && near(w12.len_ft, 49) && near(w12.cft, 49 * 9.25, 0.1), "12\" walls: the core 14 × 10 − 12 × 8 = 44 ft and the wall closed by the column's side 5 ft = 49 ft, 453.25 cft (" + (w12 && [w12.len_ft, w12.cft]) + ")");
-  ok(w9 && near(w9.len_ft, 15.25) && near(w9.cft, 15.25 * 0.75 * 9.25, 0.1), "the 9\" L wall: 10 + 5.25 = 15.25 ft, its corner once, 105.80 cft (" + (w9 && [w9.len_ft, w9.cft]) + ")");
-  const cc = of(r, /./, "colcap")[0], cw = of(r, /./, "wallcap");
-  ok(cc && cc.nos === 5 && near(cc.cft, (12 + 4.5 + Math.PI) * 7 / 6, 0.05), "column caps, a row of their own: (12 + 4.5 + 3.142) × 1.1667 = 22.92 cft (" + (cc && cc.cft) + ")");
-  ok(cw.length === 2 && near(cw.reduce((a, c) => a + c.cft, 0), (49 + 15.25 * 0.75) * 7 / 6, 0.1), "RCC wall caps: (49 + 11.4375) × 1.1667 = 70.51 cft (" + cw.map(c => c.cft) + ")");
-  const bill = await T(() => { const Z = zdTakeoff; return Z.P.proj.conds.filter(c => Z.P.proj.items.some(i => i.cond === c.id)).reduce((a, c) => { const q = Z.condQ(c, "vol"); return a + (q ? q.v : 0); }, 0); }), sum = r.conditions.reduce((a, c) => a + c.cft, 0);
-  ok(near(bill, sum, 0.3), "the bill's cft is the report's (" + bill.toFixed(2) + ", " + sum.toFixed(2) + ")");
-  ok(c1.marks.join() === "C1" && c2.marks.join() === "C2" && w12.marks.join() === "SW1" && r.lonely_marks.join() === "C9", "marks: C1, C2 and SW1 beside their own; C9, with nothing near it, is said (" + r.lonely_marks + ")");
-  ok(near(r.touch_ft, 1, 0.02), "the wall's 1 ft against the column is said, to take off the shuttering (" + r.touch_ft + ")");
-  console.log("again, a person's correction, other heights");
-  const N = () => T(() => zdTakeoff.P.proj.items.filter(i => i.colAuto).length), n1 = await N(); await run(O); ok(await N() === n1, "run again: replaced, not doubled (" + n1 + ", " + await N() + ")");
-  await T(() => { const i = zdTakeoff.P.proj.items.find(i => i.colAuto === "col"); i.qa = "checked"; window.__id = i.id; }); const r2 = await run(O); ok(r2.kept === 1 && await N() === n1 && await T(() => !!zdTakeoff.P.proj.items.find(i => i.id === window.__id)), "one checked by a person stays, with nothing on top of it (" + r2.kept + " kept, " + await N() + ")");
-  await T(() => { zdTakeoff.P.proj.items.find(i => i.id === window.__id).qa = ""; });
-  const r3 = await run({page: true, H: 11, beam: 1.75, to: "slab"}); ok(near(r3.h_ft, 11 - 7 / 12, 1e-3) && !of(r3, /cap/).length && near(r3.conditions.reduce((a, c) => a + c.cft, 0), sum, 0.3), "to the slab's soffit: 10.4167 ft, no caps, the same cft in all (" + r3.conditions.reduce((a, c) => a + c.cft, 0).toFixed(2) + ")");
-  const r4 = await run({page: true, H: 11}); ok(r4.no_beam && r4.to === "slab", "no beam depth known: to the slab's soffit, and said");
-  const r5 = await run({page: true}); ok(!r5.h_ft && r5.conditions.every(c => !c.cft && c.plan_sft > 0) && !of(r5, /cap/).length, "no floor height: the plan areas alone, no volume made up");
-  ok(/more than the floor/.test((await run({page: true, H: 1, beam: 1.75})).error || ""), "a beam deeper than the floor is refused");
-  console.log("the report, the ready assembly, one Ctrl+Z");
-  const rep = await T(async o => { const Z = zdTakeoff, r = Z.columnsAgent(o); document.getElementById("aiLog").innerHTML = ""; Z.columnsReport(r); return document.getElementById("aiLog").textContent; }, O);
-  ok(/5 columns and 3 RCC walls/.test(rep) && /C9/.test(rep) && /take off/.test(rep) && /Steel kg/.test(rep), "the report says what was found, what was not and the steel");
-  const seen = await T(() => { const p = document.getElementById("aiPanel"); if (!p.classList.contains("on")) document.getElementById("bClaude").click(); const m = document.querySelector("#aiLog .aimsg.tool"), t = m.querySelector("table"), a = m.getBoundingClientRect(), b = t.getBoundingClientRect(); return [a.left, b.left, b.right, a.right, m.scrollWidth - m.clientWidth].map(Math.round); });
-  ok(seen[1] - seen[0] < 20 && seen[4] <= 1, "the report's table fills its message, under the first line, nothing cut off (" + seen + ")"); await T(() => document.getElementById("aiClose").click()); await wait(200);
-  const asm = await T(() => { const Z = zdTakeoff, c = Z.P.proj.conds.find(c => /^Column 24" × 24"/.test(c.name) && Z.P.proj.items.some(i => i.cond === c.id)); Z.rccApply([c.id], "rcc-column"); const V = Z.condVars(c); return {n: c.asm.map(a => a.rcc).join(), bq: c.bq || "", V: V.V, sh: V.P * V.H}; });
-  ok(asm.n === "shut,steel" && !asm.bq && near(asm.V, 111) && near(asm.sh, 222), "its own line is the concrete, so the assembly adds shuttering and steel only: V 111 cft (" + JSON.stringify(asm) + ")");
-  const typed = await T(async () => { document.getElementById("aiLog").innerHTML = ""; await zdTakeoff.agentCmd('columns floor 11 ft beam 21" slab 7"'); return document.getElementById("aiLog").textContent; }); ok(/5 columns and 3 RCC walls/.test(typed) && /9\.25/.test(typed), "typed: columns floor 11 ft beam 21\" slab 7\"");
-  await T(() => { zdTakeoff.columnsDialog(); }); await page.waitForSelector("#coF"); await page.fill("#coF", "11"); await page.fill("#coB", "21"); await page.selectOption("#coW", "page"); await page.click("#dlgOk"); await page.waitForFunction(() => !document.querySelector("#dlgBack.on")); await wait(500);
-  ok(await N() === n1 && await T(() => zdTakeoff.P.proj.floorH) === 11, "the dialog gives the same, and keeps the floor height for the next page (" + await N() + ")");
-  console.log("no column layer: by the hatch");
-  await open("Flat", B); const f = await run({page: true, H: 10, beam: 1.5, slab: 0.5}); ok(!f.error && f.how === "look" && f.columns === 4 && f.walls === 2 && near(of(f, /^RCC wall 12"/, "wall")[0].len_ft, 44, 0.05), "four hatched columns, the hatched wall and the lift core, 44 ft of 12\" wall; the empty box is not taken (" + (f.error || f.columns + ", " + f.walls) + ")");
-  ok(f.left && f.left.some(x => /plain box/.test(x.what)), "…and is said (" + JSON.stringify(f.left) + ")");
-  ok(f.conditions && near(of(f, /^Column 18" × 30"/, "col")[0].cft, 4 * 1.5 * 2.5 * 8.5, 0.1), "4 × 1.5 × 2.5 × 8.5 = 127.5 cft");
-  ok(!errors.length, "no page errors " + errors.join(" | ").slice(0, 300));
-  await browser.close(); console.log(n - fails + " passed, " + fails + " failed"); process.exit(fails ? 1 : 0);
-})();
+  if (!LIBS) { console.log("TK_LIBS must hold pdfjs-dist — see the header"); process.exit(2); }
+  const browser = await pw.chromium.launch();
+  const ctx = await browser.newContext({viewport: {width: 1440, height: 900}, acceptDownloads: true}); await require("./zd_unlock")(ctx);
+  await ctx.route(/cdn\.jsdelivr\.net/, r => {
+    const u = r.request().url(), H = {"Access-Control-Allow-Origin": "*"};
+    if (/pdf\.worker\.min\.mjs/.test(u)) return r.fulfill({path: path.join(LIBS, "pdfjs-dist/build/pdf.worker.min.mjs"), contentType: "text/javascript", headers: H});
+    if (/pdf\.min\.mjs/.test(u)) return r.fulfill({path: path.join(LIBS, "pdfjs-dist/build/pdf.min.mjs"), contentType: "text/javascript", headers: H});
+    if (/exceljs/.test(u)) return r.fulfill({path: path.join(LIBS, "exceljs/dist/exceljs.min.js"), contentType: "text/javascript", headers: H});
+    return r.abort();
+  });
+  const page = await ctx.newPage(), errors = [];
+  page.on("pageerror", e => errors.push(String(e)));
+  const T = (fn, a) => page.evaluate(fn, a), wait = ms => page.waitForTimeout(ms || 150);
+  await page.goto(URL, {waitUntil: "load"}); await wait(600);
+  await page.click("#bNewProj"); await page.fill("#dlgName", "Columns"); await page.click("#dlgOk"); await wait(400);
+  await page.setInputFiles("#fileIn", {name: "test-plans.pdf", mimeType: "application/pdf", buffer: makePdf()});
+  await page.waitForFunction(() => zdTakeoff.S.page && zdTakeoff.P.proj.scales[zdTakeoff.S.key], null, {timeout: 20000});
+  const K = await T(() => { const Z = zdTakeoff, P = Z.P.proj, k = P.scales[Z.S.key].ptPerFt, f = Z.S.fileId;
+    P.conds.push({id: "cF", name: "Floor tiles", type: "area", unit: "Sft", color: "#2a78d6", sw: 2, h: "", t: "", faces: 1, dedMin: 1},
+                 {id: "cD", name: "Doors", type: "count", unit: "Nos", color: "#d03b3b", sw: 2, h: "", t: "", faces: 1, dedMin: 0});
+    P.items.push({id: "iF", cond: "cF", file: f, page: 1, kind: "shape", nos: 1, pts: [[60, 60], [60 + 20 * k, 60], [60 + 20 * k, 60 + 10 * k], [60, 60 + 10 * k]]},
+                 {id: "iD", cond: "cD", file: f, page: 1, kind: "shape", nos: 1, pts: [[300, 300], [330, 300], [360, 300]]});
+    Z.S.cond = "cF"; Z.refresh(); return {k, f, p1: f + ":1", p2: f + ":2", p3: f + ":3"}; });
+  await wait(300);
+
+  console.log("custom columns — the dialog");
+  ok(await page.isVisible("#bCols"), "an fx button for custom columns in the conditions panel header");
+  await page.click("#bCols"); await wait(200);
+  ok(/Custom columns/.test(await page.textContent("#dlgT")), "Custom columns dialog opens");
+  const addCol = async (name, unit, f) => { await page.click("#colAdd"); await wait(80); const r = page.locator("#colB tr").last(); await r.locator('[data-k="name"]').fill(name); await r.locator('[data-k="unit"]').fill(unit); await r.locator('[data-k="formula"]').fill(f); };
+  await addCol("Q", "Nos", "Q"); await page.click("#dlgOk"); await wait(100);
+  ok(/not Q A P/.test(await page.textContent("#dlgErr")), "a column called Q (a variable) is refused");
+  await page.locator('#colB [data-del="0"]').click(); await wait(80);
+  await addCol("Tiles", "Nos", "Q / (2*2) * 1.05"); await addCol("Skirting", "ft", "P - 3*N"); await addCol("Boxes", "Nos", "ceil(Tiles / 10)"); await addCol("Spin", "", "Spun + 1"); await addCol("Spun", "", "Spin * 2");
+  await page.click("#dlgOk"); await wait(100);
+  ok(/comes back to itself/.test(await page.textContent("#dlgErr")), "two columns that use each other (a loop) are refused");
+  ok((await page.textContent('#colB [data-pv="0"]')).trim().startsWith("52.5"), "the dialog previews Tiles for the condition now picked: 52.5");
+  await page.locator('#colB [data-del="4"]').click(); await wait(60); await page.locator('#colB [data-del="3"]').click(); await wait(60);
+  await addCol("Per door", "Sft", "Q / (N - 1)");   // N = 1 on the floor: division by zero → #ERR there
+  await page.click("#dlgOk"); await wait(250);
+  const cols = await T(() => zdTakeoff.P.proj.cols.map(x => x.name + "|" + x.unit + "|" + x.formula));
+  ok(cols.join(";") === "Tiles|Nos|Q / (2*2) * 1.05;Skirting|ft|P - 3*N;Boxes|Nos|ceil(Tiles / 10);Per door|Sft|Q / (N - 1)", "saved: " + cols.join(" ; "));
+  const V = id => T(id => zdTakeoff.colVals(zdTakeoff.P.proj.conds.find(c => c.id === id)).map(x => ({n: x.col.name, v: x.v, err: x.err || ""})), id);
+  { const v = await V("cF"), g = n => v.find(x => x.n === n);
+    ok(near(g("Tiles").v, 200 / 4 * 1.05, 1e-9), "Tiles = Q / (2*2) * 1.05 = 52.5 for 200 Sft");
+    ok(near(g("Skirting").v, 60 - 3, 1e-9), "Skirting = P - 3*N = 57 ft (perimeter 60, one room)");
+    ok(g("Boxes").v === 6, "Boxes = ceil(Tiles / 10) = 6 — a column used by another");
+    ok(g("Per door").err && /not a number/.test(g("Per door").err), "Q / (N - 1) with N = 1: #ERR (" + g("Per door").err + ")"); }
+  { const v = await V("cD"); ok(v.find(x => x.n === "Tiles").v === 3 / 4 * 1.05 && !v.find(x => x.n === "Per door").err, "the doors (count, Q = 3) get their own figures: Tiles " + v[0].v); }
+
+  console.log("custom columns — where they show");
+  { const tip = await T(() => document.querySelector('#condList [data-cond="cF"]').getAttribute("title"));
+    ok(/Tiles = 52\.500 Nos/.test(tip) && /Skirting = 57\.000 ft/.test(tip) && /Per door = #ERR — /.test(tip), "conditions list tooltip: Tiles = 52.500 Nos, Skirting = 57.000 ft, Per door = #ERR — message"); }
+  { const h = await T(() => { const tr = [...document.querySelectorAll("#sheet tr.ch")].find(t => /Floor tiles/.test(t.textContent)); return tr && {t: tr.textContent, err: (tr.querySelector(".ccol.err") || {}).title || ""}; });
+    ok(h && /Tiles 52\.500/.test(h.t) && /Boxes 6/.test(h.t), "measurement sheet: the condition header shows Tiles 52.500 · Boxes 6");
+    ok(h && /Per door #ERR/.test(h.t) && /not a number/.test(h.err), "measurement sheet: Per door #ERR, its message on hover"); }
+  ok(await T(() => { const t = document.getElementById("props").textContent; return /Custom columns/.test(t) && /Skirting/.test(t) && /57\.000 ft/.test(t); }), "Properties of the condition: a Custom columns section");
+  await T(() => { zdTakeoff.S.condView = "cards"; zdTakeoff.refresh(); }); await wait(100);
+  ok(await T(() => /Tiles 52\.500/.test(document.querySelector('#condList .cond[data-cond="cF"]').textContent)), "Cards view: the figures under the condition");
+  await T(() => { zdTakeoff.S.condView = "tree"; zdTakeoff.refresh(); });
+
+  console.log("custom columns — a bad formula never breaks the page");
+  await T(() => { const P = zdTakeoff.P.proj; P.cols.push({id: "xBad", name: "Junk", unit: "", formula: "Q +* ) alert(1)"}); zdTakeoff.refresh(); }); await wait(100);
+  ok(await T(() => /Junk #ERR/.test(document.getElementById("sheet").textContent) && /Junk = #ERR/.test(document.querySelector('#condList [data-cond="cF"]').title)), "garbage in a formula: #ERR in the sheet and the tooltip, the rest still drawn");
+  await T(() => { const P = zdTakeoff.P.proj; P.cols = P.cols.filter(x => x.id !== "xBad"); zdTakeoff.refresh(); });
+
+  console.log("custom columns — switched on / off per condition");
+  const tilesId = await T(() => zdTakeoff.P.proj.cols[0].id);
+  await T(() => { zdTakeoff.editCond(zdTakeoff.P.proj.conds.find(c => c.id === "cD")); }); await wait(200);
+  ok(await page.locator("[data-ccol]").count() === 4, "Edit condition lists the 4 columns with tick boxes");
+  await page.uncheck(`[data-ccol="${tilesId}"]`); await page.click("#dlgOk"); await wait(200);
+  { const c = await T(() => zdTakeoff.P.proj.conds.find(c => c.id === "cD").cols); ok(Array.isArray(c) && c.length === 3 && !c.includes(tilesId), "Doors: Tiles switched off (c.cols keeps the other 3)"); }
+  ok(!(await V("cD")).some(x => x.n === "Tiles") && (await V("cF")).some(x => x.n === "Tiles"), "Doors no longer show Tiles; the floor still does");
+  await page.click("#bCols"); await wait(200);
+  ok(!(await page.isChecked(`#colG [data-on="cD|${tilesId}"]`)) && await page.isChecked(`#colG [data-on="cF|${tilesId}"]`), "the dialog's Shown for grid shows the same");
+  await page.check(`#colG [data-on="cD|${tilesId}"]`); await page.click("#dlgOk"); await wait(200);
+  ok(await T(() => zdTakeoff.P.proj.conds.find(c => c.id === "cD").cols === undefined), "ticked again in the grid: every column on — none listed, so new columns show too");
+  await T(() => { zdTakeoff.editCond(zdTakeoff.P.proj.conds.find(c => c.id === "cD")); }); await wait(150); await page.uncheck(`[data-ccol="${tilesId}"]`); await page.click("#dlgOk"); await wait(150);
+
+  console.log("custom columns — undo, migrate");
+  await page.click("#bCols"); await wait(150); await page.locator('#colB [data-del="2"]').click(); await page.click("#dlgOk"); await wait(150);
+  ok(await T(() => zdTakeoff.P.proj.cols.length === 3), "a column deleted");
+  await T(() => zdTakeoff.undoAny()); await wait(150);
+  ok(await T(() => zdTakeoff.P.proj.cols.length === 4 && zdTakeoff.P.proj.cols[2].name === "Boxes"), "Ctrl+Z brings it back (one step)");
+  { const r = await T(() => { const rep = [], p = {v: 2, files: [], items: [], conds: [{id: "c1", name: "A", type: "area", unit: "Sft", color: "#123456", cols: ["x1", "nope", 7]}, {id: "c2", name: "B", type: "area", unit: "Sft", color: "#123456", cols: "all"}],
+      cols: [{id: "x1", name: "Tiles", unit: "Nos", formula: "Q/4"}, {id: "x2", name: "tiles", formula: "2"}, {id: "x3", name: "Q", formula: "1"}, "junk", {id: "x4", name: 42}, {id: "x1", name: "Grout", unit: {}, formula: {}}, {name: "Bags", formula: 3}]};
+      zdTakeoff.migrate(p, rep); return {cols: p.cols, c1: p.conds[0].cols, c2: "cols" in p.conds[1], rep, empty: (() => { const q = {v: 2, cols: "garbage"}; zdTakeoff.migrate(q); return q.cols; })(), none: (() => { const q = {v: 2}; zdTakeoff.migrate(q); return q.cols; })()}; });
+    ok(r.cols.length === 2 && r.cols[0].name === "Tiles" && r.cols[0].formula === "Q/4" && r.cols[1].name === "Bags" && r.cols[1].formula === "3" && r.cols[1].id && r.cols[1].unit === "", "migrate: a repeated name, a reserved name, a non-object, a number name and a bad formula left out; a numeric formula kept as text, a missing id given");
+    ok(JSON.stringify(r.c1) === '["x1"]' && !r.c2, "migrate: a condition's unknown column ids dropped, a non-list c.cols removed");
+    ok(r.rep.some(x => /Custom column/.test(x)) && Array.isArray(r.empty) && !r.empty.length && Array.isArray(r.none) && !r.none.length, "migrate: repairs reported; cols that are not a list (or missing) become []"); }
+
+  console.log("custom columns — the Excel form of a formula");
+  { const r = await T(() => { const F = ["Q - 3*N", "-2^2", "(-2)^2", "ceil(-2.5) + floor(2.5) * 10", "round(Q / 3, 2)", "round(Q / 3)", "min(1, Q, 3) + max(4, 5)", "sqrt(16) / abs(-2)", "Q / (2*2) * 1.05", "2^3^2", "+Q - -N", "1.5e2 + .5"], m = {Q: "B5", N: "7"};
+      return F.map(f => ({f, x: zdTakeoff.colXl(f, K => m[K] != null ? m[K] : null), v: zdTakeoff.evalFormula(f, {Q: 200, N: 7})})); });
+    const xl = (s, Q) => { const js = s.replace(/B5/g, String(Q)).replace(/\^/g, "**").replace(/\bINT\(/g, "Math.floor(").replace(/\bROUND\(/g, "RND(").replace(/\b(MIN|MAX|ABS|SQRT)\(/g, (a, b) => "Math." + b.toLowerCase() + "(");
+      return Function("RND", "return " + js)((x, d) => { const p = 10 ** d, y = Math.abs(x) * p; return Math.sign(x) * Math.round(y) / p; }); };   // the test's own stand-in for Excel (not the app)
+    const bad = r.filter(o => !o.x || !near(xl(o.x, 200), o.v, 1e-9));
+    ok(!bad.length, "12 formulas: the Excel form gives the app's figure (" + r.length + " checked" + (bad.length ? "; wrong: " + bad.map(o => o.f + " → " + o.x).join(", ") : "") + ")");
+    ok(await T(() => zdTakeoff.colXl("[Floor tiles].A * 2", () => null) === null && zdTakeoff.colXl("Q * Z", K => K === "Q" ? "B5" : null) === null), "another condition's figure, or a name with no cell: no live formula (the value is written)"); }
+
+  console.log("custom columns — Excel export");
+  { await page.click("#bExport"); await wait(); const [d] = await Promise.all([page.waitForEvent("download", {timeout: 30000}), page.click("#exXls")]);
+    const f = path.join(os.tmpdir(), "tkc_" + d.suggestedFilename()); await d.saveAs(f); const ExcelJS = require(path.join(LIBS, "exceljs")), wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(f);
+    const sm = wb.getWorksheet("Summary"), bl = wb.getWorksheet("Bill"), hd = sm.getRow(1);
+    ok(hd.getCell(5).value === "Tiles (Nos)" && hd.getCell(6).value === "Skirting (ft)" && hd.getCell(7).value === "Boxes (Nos)" && hd.getCell(8).value === "Per door (Sft)", "Summary sheet: one column per custom column, with its unit");
+    let fr = null, dr = null; sm.eachRow((r, n) => { if (r.getCell(1).value === "Floor tiles") fr = r; if (r.getCell(1).value === "Doors") dr = r; });
+    const n = fr.number, c5 = fr.getCell(5).value, c6 = fr.getCell(6).value, c7 = fr.getCell(7).value;
+    ok(/^Measurement!H\d+$/.test(fr.getCell(2).value.formula), "the quantity is the live link to the Measurement sheet's total");
+    ok(c5 && c5.formula && c5.formula.includes("B" + n) && near(c5.result, 52.5, 1e-9), `Tiles: live formula on the quantity cell — =${c5 && c5.formula} (${c5 && c5.result})`);
+    ok(c6 && c6.formula && /60/.test(c6.formula) && near(c6.result, 57, 1e-9), `Skirting: the perimeter written as its figure — =${c6 && c6.formula}`);
+    ok(c7 && c7.formula && c7.formula.includes("E" + n) && c7.result === 6, `Boxes: on the Tiles cell of the same row — =${c7 && c7.formula}`);
+    ok(fr.getCell(8).value === "#ERR" && /not a number/.test(String(fr.getCell(8).note && (fr.getCell(8).note.texts ? fr.getCell(8).note.texts.map(t => t.text).join("") : fr.getCell(8).note))), "Per door: #ERR with the message as the cell's note");
+    ok(dr && (dr.getCell(5).value == null || dr.getCell(5).value === "") && dr.getCell(6).value && dr.getCell(6).value.formula, "Doors: Tiles blank (switched off), Skirting worked out");
+    let br = null; bl.eachRow(r => { if (/^Floor tiles$/.test(String(r.getCell(3).value))) br = r; });
+    ok(bl.getRow(1).getCell(15).value === "Tiles (Nos)" && br && br.getCell(15).value.formula.includes("E" + br.number) && near(br.getCell(15).value.result, 52.5, 1e-9), "Bill sheet: the same columns on the condition's line, on its quantity (E)");
+    const bq = await T(() => { const l = zdTakeoff.billLines().find(x => x.kind === "cond" && x.name === "Floor tiles"); return l ? l.qty : null; });
+    ok(br && br.getCell(5).value === +bq.toFixed(9) && br.getCell(5).numFmt === "#,##0.000", "Bill sheet: Qty is the figure itself (" + br.getCell(5).value + "), shown to 3 dp — the columns work from what the cell holds"); }
+
+  console.log("apply to pages — from a condition's right-click menu");
+  const onP = (k, c) => T(([k, c]) => zdTakeoff.P.proj.items.filter(i => i.file + ":" + i.page === k && (!c || i.cond === c)), [k, c]);
+  await page.click('#condList [data-cond="cF"]', {button: "right"}); await wait(150);
+  ok(await T(() => /Apply to pages \/ typical floors… \(1 on this page\)/.test(document.getElementById("ctx").textContent)), "right-click a condition: Apply to pages / typical floors… (1 on this page)");
+  await page.locator("#ctx .ci", {hasText: "Apply to pages"}).click(); await page.waitForSelector("#apPaper", {timeout: 10000}); await wait(100);
+  await page.click("#apPaper"); await wait(50);
+  ok(!(await page.isChecked('[data-cp="0"]')) && await page.isChecked('[data-cp="1"]'), "Same sheet size ticks p.3 (842 × 595) and not p.2 (A3)");
+  await page.click("#dlgOk"); await wait(300);
+  { const a = await onP(K.p3, "cF"), src = await onP(K.p1, "cF");
+    ok(a.length === 1 && a[0].pts.every((p, j) => near(p[0], src[0].pts[j][0], 1e-6) && near(p[1], src[0].pts[j][1], 1e-6)) && a[0].copied && a[0].copied.how === "apply to pages" && a[0].qa === "", "p.3: the room at the same points, marked copied, not checked");
+    ok(/Applied to 1 of 1 page: 1 copy/.test(await page.textContent("#toast")), "toast: " + (await page.textContent("#toast"))); }
+  await T(() => { zdTakeoff.copyToPagesDialog("cF"); }); await page.waitForSelector("#apPaper"); await page.click("#apPaper"); await page.click("#dlgOk"); await wait(300);
+  ok((await onP(K.p3, "cF")).length === 1 && /Nothing added — 1 already there/.test(await page.textContent("#toast")), "applied again: nothing doubled — " + (await page.textContent("#toast")));
+
+  console.log("apply to pages — another scale, a selection, a count, Typical");
+  await T(k => { zdTakeoff.P.proj.scales[k] = {ptPerFt: 4.32, how: "manual", text: "test", verified: true}; }, K.p2);
+  const undo0 = await T(() => zdTakeoff.S.undo.length);
+  await T(() => { zdTakeoff.setSel(["iF", "iD"]); }); await T(() => { zdTakeoff.copyToPagesDialog(); }); await page.waitForSelector("#apAll");
+  ok(/other scale: drawn × 0\.480/.test(await page.textContent("#dlgB")), "the A3 page at another scale is said so in the list (× 0.480)");
+  await page.click("#apAll"); await page.click("#dlgOk"); await wait(300);
+  ok(await T(() => zdTakeoff.S.undo.length) === undo0 + 1, "one undo step for the whole apply");
+  { const r = await T(k => { const Z = zdTakeoff, P = Z.P.proj, it = P.items.find(i => i.file + ":" + i.page === k && i.cond === "cF"), src = P.items.find(i => i.id === "iF"), all = src.pts.concat(P.items.find(i => i.id === "iD").pts), xs = all.map(p => p[0]), ys = all.map(p => p[1]), A = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], f = 4.32 / P.scales[Z.S.key].ptPerFt;
+      return {q: Z.rowsOf(it, 4.32).reduce((a, x) => a + x.qty, 0), ok: it.pts.every((p, j) => Math.abs(p[0] - (A[0] + (src.pts[j][0] - A[0]) * f)) < 1e-6 && Math.abs(p[1] - (A[1] + (src.pts[j][1] - A[1]) * f)) < 1e-6)}; }, K.p2);
+    ok(near(r.q, 200, 0.01) && r.ok, `p.2 at 4.32 pt/ft: the room keeps its real size (${r.q.toFixed(3)} Sft), the selection scaled about its own centre`); }
+  ok((await onP(K.p2, "cD")).length === 1 && (await onP(K.p2, "cD"))[0].pts.length === 3 && (await onP(K.p3, "cD")).length === 1 && (await onP(K.p3, "cF")).length === 1, "the doors (count) copied to p.2 and p.3; p.3's room skipped (already there)");
+  ok(/2 copies on p|Applied to 2 of 2 pages: 3 copies · 1 skipped/.test(await page.textContent("#toast")), "toast: " + (await page.textContent("#toast")));
+  await T(() => zdTakeoff.undoAny()); await wait(150);
+  ok((await onP(K.p2)).length === 0 && (await onP(K.p3, "cD")).length === 0 && (await onP(K.p3, "cF")).length === 1, "Ctrl+Z takes the whole apply back in one step");
+  await T(k => { zdTakeoff.P.proj.sheets[k] = {no: "A-103", title: "Typical floor plan"}; zdTakeoff.setSel(["iD"]); }, K.p3);
+  await T(() => { zdTakeoff.copyToPagesDialog(); }); await page.waitForSelector("#apTyp"); await page.click("#apTyp"); await wait(50);
+  ok(!(await page.isChecked('[data-cp="0"]')) && await page.isChecked('[data-cp="1"]'), "Typical sheets: ticks the page whose Sheet info says Typical");
+  await page.click("#dlgCancel"); await wait(100);
+
+  console.log("typical floors (whole page) — not doubled when run twice");
+  { const r = await T(([k3]) => { const Z = zdTakeoff, P = Z.P.proj, mine = P.items.filter(i => i.file + ":" + i.page === Z.S.key), o = Z.allPages().find(x => x.key === k3), n0 = P.items.length;
+      Z.typCommit(mine, [{o, T: null}], false); const n1 = P.items.length; Z.typCommit(mine, [{o, T: null}], false); return {n0, n1, n2: P.items.length, mine: mine.length}; }, [K.p3]);
+    ok(r.n1 - r.n0 === r.mine - 1 && r.n2 === r.n1, `Typical copy: ${r.n1 - r.n0} new (the room already there skipped), and run again nothing added`); }
+
+  console.log("palette");
+  ok(await T(() => { const L = zdTakeoff.paletteCmds().map(c => c.t); return L.some(t => /^Apply to pages \/ typical floors/.test(t)) && L.some(t => /^Custom columns/.test(t)); }), "palette: Apply to pages / typical floors… and Custom columns…");
+  ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
+  await browser.close();
+  console.log(`\n${passes} passed, ${fails} failed`); process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
