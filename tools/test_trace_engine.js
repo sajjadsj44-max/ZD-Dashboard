@@ -41,6 +41,11 @@ const {K, segs, text, LAYERS, WALL} = require("./takeoff_trace_fixture");   // t
   const sum = res.spaces.reduce((a, s) => a + s.sft, 0) + res.thresholds.reduce((a, t) => a + t.sft, 0);
   const walls = 600 - 28.5 * 18.5 + 0.375 * (18.5 - 3) + 0.375 * (13.875 - 2.5) + 3;
   ok(near(600 - sum, walls, 0.05), `floor − rooms − thresholds = walls + duct: ${(600 - sum).toFixed(3)} = ${walls.toFixed(3)} Sft`);
+  { const b = res.balance; ok(b && near(b.overall, 600) && near(b.rooms, 512.11) && near(b.thresholds, 2.0625) && near(b.shafts, 3) && near(b.walls, 82.83, 0.05) && near(b.unexplained, 0, 0.05) && b.twice < 0.05,
+    "the floor balance: 600 = rooms 512.11 + thresholds 2.06 + the duct 3 + walls 82.83 + 0 unexplained (" + JSON.stringify(b && Object.assign({}, b, {left: b.left.length})) + ")");
+    // the bath's name taken off and its door drawn open to the outside: the piece of floor no room takes is said, with its place
+    const f1 = E.traceFloor({segs, layers: LAYERS, lines: text, k: K, fences: [[[100 + 15.375 * K, 100 + 15 * K], [100 + 29.25 * K, 100 + 15 * K]]]}, {}), L1 = f1.spaces.filter(s => s.sft > 50 && s.bounds[1] > 100 + 9 * K && s.bounds[0] > 100 + 15 * K);
+    ok(L1.every(s => s.sft < 123) || L1.length === 1, "a fence across the lounge is kept as a line of the trace (" + f1.spaces.map(s => s.names.join("+") + " " + s.sft.toFixed(2)).join(", ") + ")"); }
   const big = E.traceFloor({segs: segs.filter(s => s[5] !== WALL), layers: LAYERS, lines: text, k: K}, {});
   ok(!!big.err || !big.spaces.length, "a page with no wall layer is not traced (" + (big.err || "no spaces") + ")");
   console.log("B. a plan plotted without its wall hatch (takeoff_trace_fixture.js plan B)");
@@ -69,9 +74,19 @@ const {K, segs, text, LAYERS, WALL} = require("./takeoff_trace_fixture");   // t
     ok(right(r1, W) && r1.thresholds.length === 2, "turned 1°: BED ROOM 263.625 Sft (not 264.750, with its door's floor in it), both doors found (" + say(r1) + ")");
     ok(b1 && b1.status === "dims" && Math.abs(r1.tilt - 1) < 0.001, "…its written size found along its own walls (" + (b1 && b1.status) + ")");
     { const c = b1 && b1.outer[0], a = c && c.map((p, i) => { const q = c[(i + 1) % c.length]; return Math.abs(((Math.atan2(q[1] - p[1], q[0] - p[0]) * 180 / Math.PI) % 90 + 90) % 90 - 1); }); ok(a && a.every(v => v < 0.02), "…and its outline lies on the turned walls, not square to the page"); }
-    const angs = [0.5, 3, 15, 30, 45, -20, -44], wA = angs.filter(d => !right(turned(segs, text, LAYERS, d), W)), wB = angs.concat(1).filter(d => !right(turned(planB.segs, planB.lines, planB.layers, d), WB)), wL = [3, 30, -20].filter(d => !right(turned(segs, text, LAYERS, d, true), W));
+    const angs = [0, 0.5, 3, 5, 15, 30, 45, 90, -20, -44], wA = angs.filter(d => !right(turned(segs, text, LAYERS, d), W)), wB = angs.concat(1).filter(d => !right(turned(planB.segs, planB.lines, planB.layers, d), WB)), wL = [3, 30, -20].filter(d => !right(turned(segs, text, LAYERS, d, true), W));
     ok(!wA.length && !wB.length, "turned " + angs.join("°, ") + "°: every room right, on both plans (wrong at: " + (wA.concat(wB).join(", ") || "none") + ")");
     ok(!wL.length, "the names written level on the page while the plan is turned: the same (wrong at: " + (wL.join(", ") || "none") + ")");
     ok(res.tilt == null && !res.spaces.some(s => s.status === "manual"), "a plan square to its page is traced as before"); }
+  console.log("C. a wing at its own angle: the same plan again beside the first, turned");
+  { const r3 = v => Math.round(v * 1000) / 1000, W = [["BED ROOM", 263.625], ["BATH", 125.344], ["LOUNGE", 123.141]], NW = {"BED ROOM": "STUDY", BATH: "KITCHEN", LOUNGE: "FAMILY"};
+    const two = (deg, flip) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), R0 = (x, y) => [(x - 100) * c - (y - 100) * s, (x - 100) * s + (y - 100) * c], xs = [[100, 100], [640, 100], [100, 460], [640, 460]].map(q => R0(...q)[0]), dx = 640 + K - Math.min(...xs), rot = (x, y) => { const q = R0(x, y); return [r3(q[0] + dx), r3(q[1] + 100)]; };
+      const sg = segs.map(q => q.slice()).concat(segs.map(q => [...rot(q[0], q[1]), ...rot(q[2], q[3]), q[4], q[5], q[6]])), T0 = text.map(l => Object.assign({}, l)).concat(text.map(l => { const q = rot(l.cx, l.cy); return Object.assign({}, l, {s: NW[l.s] || l.s, cx: q[0], cy: q[1], x: q[0] - l.w / 2, y: q[1] + l.h / 2, r: a}); }));
+      if (flip) sg.push(...segs.filter(q => q[5] === WALL).slice(0, 2).map(q => [...rot(q[0], q[1]), ...rot(q[2], q[3]), 0, WALL]));   // (the wing's walls the longer: it is the plan's main direction)
+      return E.traceFloor({segs: sg, layers: LAYERS, lines: T0, k: K}, {}); };
+    [[30, 0], [-40, 0], [15, 1]].forEach(([d, f]) => { const r = two(d, f), miss = r.err ? [r.err] : W.concat(W.map(([n, v]) => [NW[n], v])).filter(([n, v]) => { const q = r.spaces.filter(z => z.names.join("+") === n); return q.length !== 1 || !near(q[0].sft, v, 0.05); }).map(([n]) => n + " " + r.spaces.filter(z => z.names.includes(n)).map(z => z.sft.toFixed(2)).join("/"));
+      ok(!miss.length && r.spaces.length === 6 && r.thresholds.length === 4 && r.ducts.length === 2, "wing at " + d + "°" + (f ? ", its walls the longer" : "") + ": all six rooms within 0.05 Sft, 4 doors, 2 ducts (" + (miss.join(", ") || "none wrong") + (r.err ? "" : "; " + r.spaces.length + " spaces, " + r.thresholds.length + " doors, " + r.ducts.length + " ducts") + ")");
+      ok(!r.err && r.thresholds.every(t => t.between.every(i => i < 0 || r.spaces[i])) && r.thresholds.some(t => t.between.map(i => i >= 0 && r.spaces[i].names[0]).sort().join("|") === "FAMILY|STUDY"), "…and each door still between its own two rooms");
+      const b = r.balance; ok(b && near(b.overall, 1200, 3) && near(b.rooms, 1024.22, 0.1) && near(b.shafts, 6, 0.05) && near(b.unexplained, 0, 0.3), "…the balance over both directions: 1,200 = rooms 1,024.22 + the rest, nothing unexplained (" + JSON.stringify(b && Object.assign({}, b, {left: b.left.length})) + ")"); }); }
   console.log(fails ? fails + " failed" : "all passed"); process.exit(fails ? 1 : 0);
 })();

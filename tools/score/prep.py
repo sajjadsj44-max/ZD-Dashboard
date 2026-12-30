@@ -39,8 +39,9 @@ def prep_cad(d, base):
     L = ['(setvar "SECURELOAD" 0)', '(load "%s")' % fwd(os.path.join(HERE, "prep.lsp")), "(Q:open)", '(Q:dump "%s" "%s")' % (d["dump"], fwd(os.path.join(w, "ans.tsv")))]
     if d.get("ref"): L.append('(Q:dump "%s" "%s")' % (d["ref"], fwd(os.path.join(w, "ref.tsv"))))
     L += ['(Q:strip "%s" "%s")' % (a, b) for a, b in d["strip"]]
-    a = L + ['(princ "\\nSTEP-OK\\n")', '(Q:save "%s")' % fwd(os.path.join(w, "q.dwg")), "_.QUIT", "_Y"]
-    b = [x for x in L if not x.startswith("(Q:dump")] + (['(Q:on "%s")' % d["on"]] if d.get("on") else [])
+    on = ['(Q:on "%s")' % d["on"]] if d.get("on") else []   # (the plan's own layers left off in the file: on in every copy, the DWG as well as the PDF)
+    a = L + on + ['(princ "\\nSTEP-OK\\n")', '(Q:save "%s")' % fwd(os.path.join(w, "q.dwg")), "_.QUIT", "_Y"]
+    b = [x for x in L if not x.startswith("(Q:dump")] + on
     for f in d["floors"]:
         x0, y0, x1, y1 = f["win"]
         b.append('(Q:plot %.3f %.3f %.3f %.3f %.3f "%s" "%s")' % (x0, y0, x1, y1, d["den"], d["paper"], fwd(os.path.join(w, f["id"] + ".pdf"))))

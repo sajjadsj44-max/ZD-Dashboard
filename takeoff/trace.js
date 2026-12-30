@@ -18,9 +18,23 @@
       it is open to (Bed room + Dress) is split on the written size when the walls fit it, else kept as one (open plan)
 
    Units: page points (y down) in, the page's scale k (pt per ft). */
-export const TRACE_VER = 3;   // 3: a plan drawn at an angle to the page traced along its own walls; a room the trace split by itself is “to check”. 2: plans of an AutoCAD sheet one by one at 9 pt per ft, solid fills as hatch, open plans split on wall lines, foyers
+export const TRACE_VER = 4;   // 4: fences; the floor balance; the room each door opens into; a wall end the drawing leaves open closed; tags and names written twice no longer split a room; kitchen + lounge one floor whatever else is open to them; opt.open "floor": one floor where there is no door; a wing at its own angle. 3: a plan drawn at an angle to the page traced along its own walls; a room the trace split by itself is “to check”. 2: plans of an AutoCAD sheet one by one at 9 pt per ft, solid fills as hatch, open plans split on wall lines, foyers
 
-const NOTE_RX = /Ø|\bT\s*\/\s*B\b|\bRWP\b|\bF\s*\/\s*B\b|\b[SWVB]\.\s*[SDF]\b|VALVE|BREECH|\bRISER\b|\bPIPES?\b|\bGAS\b|\bFHC\b|SPRINKL|HYDRANT|\bC\.?\s*H\s*=|F\.?F\.?L\b|^LEV\b|\bRATIO\b|^TYPE\s*[-–]|\bS\.?\s*FT\b|\bSQ\.?\s*FT\b|FIRE\s+DEPART|WALK\s+THROUGH|ENTRANCE\s+GATE|PLOT\s+LINE|TALL\s+UNIT|^\(?TYPICAL\)?$|OPENING\s+IN\b|^SIZE\s*:|\bSLAB\b|\bCOUNTER\b|\bSINK\b|FRIDGE|\bW\s*\/\s*M\b|VANITY|\bHOB\b|CUPBOARD|\bABOVE\b|SKY\s*-?\s*LIGHT|\bOVER\s*-?\s*HEAD\b|^LINE\s+OF\b|\bTO\s+D\.?\s*B\b|^(?:E\.?\s?P|P|D\.?\s?B|S\.?\s?D?B|L\.?\s?P|J\.?\s?B|F\.?\s?P|C\.?\s?P)\s*-?\s*\d{1,3}[A-Z]?$/i;   // notes in a space, never its name (an electrical tag — "TO DB-203", "EP1" — names no room: Phoenix) (what is above it — a skylight, a beam, a loft — is no floor space)
+const NOTE_RX = /Ø|\bT\s*\/\s*B\b|\bRWP\b|\bF\s*\/\s*B\b|\b[SWVB]\.\s*[SDF]\b|VALVE|BREECH|\bRISER\b|\bPIPES?\b|\bGAS\b|\bFHC\b|SPRINKL|HYDRANT|\bC\.?\s*H\s*=|F\.?F\.?L\b|^LEV\b|\bRATIO\b|^TYPE\s*[-–]|\bS\.?\s*FT\b|\bSQ\.?\s*FT\b|FIRE\s+DEPART|WALK\s+THROUGH|ENTRANCE\s+GATE|PLOT\s+LINE|TALL\s+UNIT|^\(?TYPICAL\)?$|OPENING\s+IN\b|^SIZE\s*:|\bSLAB\b|\bCOUNTER\b|\bSINK\b|FRIDGE|\bW\s*\/\s*M\b|VANITY|\bHOB\b|CUPBOARD|\bABOVE\b|SKY\s*-?\s*LIGHT|\bOVER\s*-?\s*HEAD\b|^LINE\s+OF\b|\bTO\s+D\.?\s*B[A-Z]?\b|^(?:E\.?\s?P|P|D\.?\s?B[A-Z]?|S\.?\s?D?B|L\.?\s?P|J\.?\s?B|F\.?\s?P|C\.?\s?P)\s*-?\s*\d{1,3}[A-Z]?$/i;   // notes in a space, never its name (an electrical tag — "TO DB-203", "EP1" — names no room: Phoenix) (what is above it — a skylight, a beam, a loft — is no floor space)
+// what stands beside a name on the drawing and is no part of it: a dimension (8" ENTRANCE …, BATH 4'-0 1/2"), an electrical tag (P7 STUDY,
+// BATH P6, EP1 J), a number of the line above run into it (17BATH). A shop's or an office's own number stays (SHOP P1)
+const ETAG = "(?:E\\.?\\s?P|P|D\\.?\\s?B[A-Z]?|S\\.?\\s?D?B|L\\.?\\s?P|J\\.?\\s?B|F\\.?\\s?P|C\\.?\\s?P)\\s*-?\\s*\\d{1,3}[A-Z]?", DIMT = "(?:\\d+\\s*'\\s*-?\\s*(?:\\d+)?(?:\\s*\\d\\s*\\/\\s*\\d)?\\s*\"?|\\d+(?:\\s+\\d\\s*\\/\\s*\\d)?\\s*\")";
+const LEAD_RX = new RegExp("^(?:" + ETAG + "(?=\\s)|" + DIMT + "|\\d{1,2}(?=[A-Z]{3}))\\s*", "i"), TAIL_RX = new RegExp("\\s*(?:\\s" + ETAG + "|" + DIMT + ")$", "i"), OWN_NO = /SHOP|OFFICE|PLOT|PARK|UNIT|BLOCK|TYPE|\bBR\b|\bAPT/i;
+function bareName(s){
+  let n = String(s || "").trim(); if (OWN_NO.test(n)) return n;
+  for (let g = 0; g < 4; g++) { const a = n.replace(LEAD_RX, "").replace(TAIL_RX, "").trim(); if (a === n || !/[A-Z]{2,}/i.test(a)) { if (a !== n) n = /[A-Z]{2,}/i.test(a) ? a : ""; break; } n = a; }
+  return n.replace(/^WIDE\s+(?=[A-Z]{3})/i, "");   // (ENTRANCE / 5'-2" / WIDE LOBBY: the passage's width, not its name)
+}
+const letters = s => String(s || "").toUpperCase().replace(/[^A-Z]/g, "");
+function sameName(a, b){   // the same name written twice (on two text layers), or one of them in full: M.BED ROOM / BED ROOM, MAID/KIDS / MAID/KIDS ROOM
+  const x = letters(a), y = letters(b); if (!x || !y) return false; if (x === y) return true;
+  const [s0, l0] = x.length < y.length ? [x, y] : [y, x]; return s0.length >= 4 && l0.includes(s0) && l0.length - s0.length <= 6 && (s0 === "ENTRANCE" || !/LOBBY|STAIR|ENTRANCE/.test(l0.replace(s0, "")));
+}
 const NAME_SKIP = /^(UP|DN|DOWN|N|S|E|W|NORTH|SOUTH|FROM\s+ROAD\s+LEVEL|SCALE.*|.*\bPLAN\b.*|SC|SECTION.*|\d+(\.\d+)?|\d+\s*(UP|DN|DOWN)|(UP|DN|DOWN)\s*\d+)$/i;
 const WEAK_RX = /^(STAIR|TREAD|RISER|LANDING)\s*=/i;   // a stair's note (STAIR = 4'-6" WIDE, TREAD = 11"): names a space only when nothing else does
 const SIZE_RX = /(\d+)\s*'\s*-?\s*(\d+)?\s*(?:(\d)\s*\/\s*(\d))?\s*(½)?\s*"?\s*[xX×]\s*(\d+)\s*'\s*-?\s*(\d+)?\s*(?:(\d)\s*\/\s*(\d))?\s*(½)?\s*"?/;
@@ -187,7 +201,7 @@ const gridLine = (s, names, k) => names[s[5]] && names[s[5]].role === "column" &
 export function traceFloor(inp, opt){
   const k = inp.k; if (!(k > 0)) return {err: "no scale"};
   const boxes = planBoxes(inp);
-  if (boxes.length <= 1 && k >= 4.5 && k <= 18) return traceTurned(inp, opt);
+  if (boxes.length <= 1 && k >= 4.5 && k <= 18) return tracePlan(inp, opt);
   const f = 9 / k, t0 = Date.now(), parts = [];
   const sc = v => v * f;
   for (const b of (boxes.length ? boxes : [null])) {
@@ -195,7 +209,8 @@ export function traceFloor(inp, opt){
     const segs = inp.segs.filter(s => inB(s[0], s[1]) || inB(s[2], s[3])).map(s => [sc(s[0]), sc(s[1]), sc(s[2]), sc(s[3]), s[4], s[5], s[6]]);
     const lines = (inp.lines || []).filter(t => inB(t.cx != null ? t.cx : t.x, t.cy != null ? t.cy : t.y)).map(t => Object.assign({}, t, {x: sc(t.x), y: sc(t.y), w: sc(t.w || 0), h: sc(t.h || 0), cx: t.cx != null ? sc(t.cx) : t.cx, cy: t.cy != null ? sc(t.cy) : t.cy}));
     const o2 = Object.assign({}, opt || {}); if (o2.debug) o2.debug = o2.debug.map(([x, y]) => [sc(x), sc(y)]); delete o2.crop;
-    const r = traceTurned(Object.assign({}, inp, {segs, lines, k: 9, regionMap: false}), o2);
+    const fences = (inp.fences || []).map(F => F.map(q => [sc(q[0]), sc(q[1])]));
+    const r = tracePlan(Object.assign({}, inp, {segs, lines, fences, k: 9, regionMap: false}), o2);
     if (r.err) { if (boxes.length <= 1) return r; continue; }
     parts.push(unscale(r, 1 / f));
   }
@@ -234,10 +249,55 @@ export function planTilt(segs, names, k){
   c = ((c % 90) + 90) % 90; if (c > 45) c -= 90;
   return Math.abs(c) < 0.02 ? 0 : c * Math.PI / 180;
 }
+/* the directions a plan's walls run in, when a wing of it stands at its own angle to the rest: the angles (radians, as planTilt), the one
+   with most wall in it first. A direction counts with 12 % of the walls and 60 ft of them, running both along it and square to it
+   (a slanted wall or a duct's cross is no wing). [] when the plan has one direction only */
+export function planWings(segs, names, k){
+  const {outlineL} = layerSets(names), D = [], Q = 0.25; let tot = 0;
+  segs.forEach(s => { if ((s[4] & 1) || (s[4] & 8) || (s[4] & 16) || !outlineL.has(s[5]) || gridLine(s, names, k)) return;
+    const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (!(L >= 1.5 * k)) return; const a = ((Math.atan2(s[3] - s[1], s[2] - s[0]) * 180 / Math.PI) % 180 + 180) % 180; D.push([a, L, s]); tot += L; });
+  if (D.length < 24) return [];
+  const n = Math.round(90 / Q), B = new Float64Array(n), out = []; D.forEach(([a, L]) => { B[Math.round((a % 90) / Q) % n] += L; });
+  for (let g = 0; g < 4; g++) { let top = 0, bi = -1; for (let i = 0; i < n; i++) { let v = 0; for (let d = -2; d <= 2; d++) v += B[(i + d + n) % n]; if (v > top + 1e-9) { top = v; bi = i; } }
+    if (bi < 0 || top < 0.12 * tot || top < 60 * k) break;
+    const c = bi * Q, off = a => { let d = (a % 90) - c; if (d > 45) d -= 90; if (d < -45) d += 90; return d; }, ax = [0, 0], S = [];
+    D.forEach(([a, L, s]) => { const d = off(a); if (Math.abs(d) > 0.6) return; ax[Math.round((a - c - d) / 90) & 1] += L; S.push(s); });
+    if (Math.min(...ax) >= 0.2 * (ax[0] + ax[1])) out.push(planTilt(S, names, k));
+    for (let i = 0; i < n; i++) if (Math.abs(off(i * Q)) <= 3) B[i] = 0; }
+  return out.length > 1 ? out : [];
+}
+/* a plan with a wing at its own angle: traced once along each direction; a room is taken from the run its walls stand square in, a room
+   between the two from the run that has more of its walls. Doors go with their rooms */
+function traceWings(inp, opt, dirs){
+  const t0 = Date.now(), runs = dirs.map((a, i) => traceTurned(inp, Object.assign({}, opt || {}, i ? {} : {bal: true}), a)).map((r, i) => ({r, a: dirs[i]})).filter(q => !q.r.err); if (runs.length < 2) return traceTurned(inp, opt);
+  const share = (s, a) => { let on = 0, all = 0; s.outer.forEach(P => P.forEach((p, i) => { const q = P[(i + 1) % P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.3 * inp.k) return; all += L; const d = (((Math.atan2(q[1] - p[1], q[0] - p[0]) - a) * 180 / Math.PI) % 90 + 90) % 90; if (Math.min(d, 90 - d) < 1) on += L; })); return all ? on / all : 0; };
+  const bx = s => { const P = s.outer.flat(); return [Math.min(...P.map(q => q[0])), Math.min(...P.map(q => q[1])), Math.max(...P.map(q => q[0])), Math.max(...P.map(q => q[1]))]; };
+  const inS = (p, s) => s.outer.some(P => inPoly(p, P)) && !(s.holes || []).some(P => inPoly(p, P));
+  const over = (a, b) => { const A = a.bx, B0 = b.bx, x0 = Math.max(A[0], B0[0]), y0 = Math.max(A[1], B0[1]), x1 = Math.min(A[2], B0[2]), y1 = Math.min(A[3], B0[3]); if (x1 <= x0 || y1 <= y0) return 0;   // the floor two rooms share, as a share of the smaller
+    const n = 40, dx = (x1 - x0) / n, dy = (y1 - y0) / n; let c = 0; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const p = [x0 + (i + 0.5) * dx, y0 + (j + 0.5) * dy]; if (inS(p, a.s) && inS(p, b.s)) c++; }
+    return c * dx * dy / Math.max(1e-9, Math.min(a.s.sft, b.s.sft) * inp.k * inp.k); };
+  const all = runs.flatMap((q, n) => q.r.spaces.map((s, i) => ({s, n, i, bx: bx(s), sh: share(s, q.a)}))), kept = [];
+  all.sort((p, q) => (q.sh > 0.98) - (p.sh > 0.98) || (q.sh > 0.98 ? p.n - q.n : q.sh - p.sh) || p.n - q.n).forEach(c => { if (!kept.some(o => o.n !== c.n && over(c, o) > 0.3)) kept.push(c); });
+  kept.sort((p, q) => p.n - q.n || p.i - q.i);
+  const out = Object.assign({}, runs[0].r, {spaces: kept.map(c => c.s), thresholds: [], ducts: [], repairs: [], splits: [], log: []}), to = (n, i) => { if (i < 0) return i; let j = kept.findIndex(c => c.n === n && c.i === i); if (j >= 0) return j;
+    const c = all.find(q => q.n === n && q.i === i); let best = 0.3; kept.forEach((o, m) => { const v = over(c, o); if (v > best) { best = v; j = m; } }); return j >= 0 ? j : null; };
+  const mid = t => { const b = t.bounds || bx(t); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
+  runs.forEach((q, n) => { const mine = i => i >= 0 && kept.some(c => c.n === n && c.i === i);
+    q.r.thresholds.forEach(t => { if (!t.between.some(mine)) return; const m = mid(t); if (out.thresholds.some(o => { const d = mid(o); return Math.hypot(d[0] - m[0], d[1] - m[1]) < 1.5 * inp.k; })) return;
+      const b = t.between.map(i => to(n, i)); if (b.some(v => v == null)) return; out.thresholds.push(Object.assign({}, t, {between: b}, t.into >= 0 ? {into: b[t.between.indexOf(t.into)]} : {})); });
+    q.r.ducts.forEach(d => { const j = out.ducts.findIndex(o => o.box[0] < d.box[2] && d.box[0] < o.box[2] && o.box[1] < d.box[3] && d.box[1] < o.box[3]); if (j < 0) out.ducts.push(d); else if (d.sft < out.ducts[j].sft) out.ducts[j] = d; });   // (a box read slanted is the bigger one)
+    q.r.splits.forEach(x => { const m = [(x.line[0][0] + x.line[1][0]) / 2, (x.line[0][1] + x.line[1][1]) / 2]; if (kept.some(c => c.n === n && m[0] >= c.bx[0] && m[0] <= c.bx[2] && m[1] >= c.bx[1] && m[1] <= c.bx[3])) out.splits.push(x); });
+    if (!n) out.repairs.push(...q.r.repairs); out.log.push(...q.r.log.map(x => "direction " + (n + 1) + ": " + x)); });
+  const f0 = runs[0].r.balanceOf; delete out.balanceOf; out.balance = f0 ? f0(out.spaces, out.thresholds, out.ducts) : null;
+  out.wings = runs.map(q => q.a * 180 / Math.PI); out.ms = Date.now() - t0; delete out.tilt;
+  out.log.push("the plan's walls run in " + runs.length + " directions (" + out.wings.map(v => v.toFixed(1) + "°").join(", ") + "): each room traced along its own walls");
+  return out;
+}
+function tracePlan(inp, opt){ const d = planWings(inp.segs, inp.layers || [], inp.k); return d.length ? traceWings(inp, opt, d) : traceTurned(inp, opt); }
 /* a plan drawn at an angle to the page (a turned building, a drawing scanned or plotted a degree off): turned to stand square,
    traced as any other, and its outlines turned back onto the drawing. Areas and lengths don't change by turning */
-function traceTurned(inp, opt){
-  const a = planTilt(inp.segs, inp.layers || [], inp.k); if (!a) return traceOne(inp, opt);
+function traceTurned(inp, opt, dir){
+  const a = dir != null ? dir : planTilt(inp.segs, inp.layers || [], inp.k); if (!a) return traceOne(inp, opt);
   const c = Math.cos(a), s = Math.sin(a), o = Object.assign({}, opt || {}); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   inp.segs.forEach(q => { x0 = Math.min(x0, q[0], q[2]); y0 = Math.min(y0, q[1], q[3]); x1 = Math.max(x1, q[0], q[2]); y1 = Math.max(y1, q[1], q[3]); });
   const ox = (x0 + x1) / 2, oy = (y0 + y1) / 2;
@@ -249,13 +309,15 @@ function traceTurned(inp, opt){
     if (Math.abs(e - Math.round(e)) * 90 > 3) { L.gx = m[0]; L.gy = m[1]; L.gr = t.r || 0; } return L; });   // (names written level on the page: which line is under which is read there)
   if (o.debug) o.debug = o.debug.map(p => to(p[0], p[1])); delete o.crop;
   o.nudge = 0.12;   // (a quarter pixel: turned, a line that stood exactly between two pixels falls on either, and a wall's two faces no longer match)
-  const r = traceOne(Object.assign({}, inp, {segs, lines, regionMap: false}), o); if (r.err) return r;
+  const r = traceOne(Object.assign({}, inp, {segs, lines, fences: (inp.fences || []).map(F => F.map(q => to(q[0], q[1]))), regionMap: false}), o); if (r.err) return r;
   const PP = A => A.map(back), box = A => { const xs = A.flatMap(p => p.map(q => q[0])), ys = A.flatMap(p => p.map(q => q[1])); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   const geo = g => { if (!g) return; if (g.outer) { g.outer = g.outer.map(PP); if (g.outer.length) g.bounds = box(g.outer); } if (g.holes) g.holes = g.holes.map(PP);
     if (g.lx != null) [g.lx, g.ly] = back([g.lx, g.ly]); if (g.centre) g.centre = PP(g.centre); if (g.unsnE) g.unsnE = g.unsnE.map(PP); if (g.closedBox) g.closedBox = PP(g.closedBox);
     if (g.edges) g.edges.forEach(e => { e.p = back(e.p); e.q = back(e.q); e.n = [e.n[0] * c - e.n[1] * s, e.n[0] * s + e.n[1] * c]; }); };
   r.spaces.forEach(geo); r.thresholds.forEach(geo); geo(r.overall); r.ducts.forEach(d => { d.outer = d.outer.map(PP); d.box = box(d.outer); });
   r.repairs = r.repairs.map(q => [...back([q[0], q[1]]), ...back([q[2], q[3]])]); r.splits.forEach(x => { x.line = PP(x.line); });
+  if (r.balance) r.balance.left.forEach(q => { [q.x, q.y] = back([q.x, q.y]); });
+  if (r.balanceOf) { const f0 = r.balanceOf, TT = q => Object.assign({}, q, {outer: q.outer.map(A => A.map(p => to(p[0], p[1]))), holes: (q.holes || []).map(A => A.map(p => to(p[0], p[1])))}); r.balanceOf = (S, T, D) => { const b = f0(S.map(TT), T.map(TT), D.map(TT)); if (b) b.left.forEach(q => { [q.x, q.y] = back([q.x, q.y]); }); return b; }; }
   r.tilt = a * 180 / Math.PI; r.log.push("the plan stands " + Math.abs(r.tilt).toFixed(2) + "° off the page: traced along its own walls");
   return r;
 }
@@ -268,6 +330,7 @@ function unscale(r, f){
     return o; };
   r.spaces.forEach(geo); r.thresholds.forEach(geo); geo(r.overall);
   r.ducts.forEach(d => { d.box = d.box.map(v => v * f); d.outer = d.outer.map(PP); });
+  if (r.balance) r.balance.left.forEach(q => { q.x *= f; q.y *= f; });
   r.repairs = r.repairs.map(x => x.map(v => v * f)); r.splits.forEach(x => { x.line = PP(x.line); });
   if (r.debug) r.debug.forEach(d => { d.scaled = f; });
   return r;
@@ -276,9 +339,10 @@ export function traceMerge(parts){ return mergeParts(parts, parts.reduce((a, r) 
 function mergeParts(parts, ms, nPlans){
   const out = {ver: TRACE_VER, ms, R: parts[0].R, plans: nPlans, prof: parts.map(r => r.prof), spaces: [], thresholds: [], ducts: [], overall: null, repairs: [], splits: [], log: [], layers: parts[0].layers};
   parts.forEach((r, n) => { const off = out.spaces.length;
-    out.spaces.push(...r.spaces); out.thresholds.push(...r.thresholds.map(t => Object.assign({}, t, {between: t.between.map(i => i < 0 ? i : i + off)})));
+    out.spaces.push(...r.spaces); out.thresholds.push(...r.thresholds.map(t => Object.assign({}, t, {between: t.between.map(i => i < 0 ? i : i + off)}, t.into >= 0 ? {into: t.into + off} : {})));
     out.ducts.push(...r.ducts); out.repairs.push(...r.repairs); out.splits.push(...r.splits); out.log.push(...r.log.map(x => (nPlans > 1 ? "plan " + (n + 1) + ": " : "") + x));
     if (r.overall) { if (!out.overall) out.overall = Object.assign({}, r.overall, {outer: [], holes: [], notes: r.overall.notes}); out.overall.outer.push(...r.overall.outer); out.overall.holes.push(...r.overall.holes); }
+    if (r.balance) { const b = out.balance || (out.balance = {overall: 0, rooms: 0, shafts: 0, thresholds: 0, walls: 0, unexplained: 0, twice: 0, left: []}); Object.keys(b).forEach(q => { if (q === "left") b.left.push(...r.balance.left); else b[q] = +(b[q] + r.balance[q]).toFixed(2); }); }
     if (r.debug) out.debug = (out.debug || []).concat(r.debug); });
   if (out.overall) { const xs = out.overall.outer.flatMap(p => p.map(q => q[0])), ys = out.overall.outer.flatMap(p => p.map(q => q[1])); out.overall.bounds = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
   return out;
@@ -338,6 +402,22 @@ function traceOne(inp, opt){
       const sd = L.o === "V" ? [hatchNear(L.c - 3, mid, 2.5), hatchNear(L.c + 3, mid, 2.5)] : [hatchNear(mid, L.c - 3, 2.5), hatchNear(mid, L.c + 3, 2.5)];
       if (sd[0] !== sd[1]) repairs.push(L.o === "V" ? [L.c, m[i][1], L.c, m[i + 1][0], 0, -2] : [m[i][1], L.c, m[i + 1][0], L.c, 0, -2]); } });
   OUT = OUT.concat(repairs);
+  // the user's fences (Fence tool, "Close here"): lines the drawing does not have, closed like a wall
+  (inp.fences || []).forEach(F => { for (let i = 0; i + 1 < F.length; i++) if (Math.hypot(F[i + 1][0] - F[i][0], F[i + 1][1] - F[i][1]) > 0.5) OUT.push([F[i][0], F[i][1], F[i + 1][0], F[i + 1][1], 0, -2]); });
+  if ((inp.fences || []).length) log.push(inp.fences.length + " fence" + (inp.fences.length > 1 ? "s" : "") + " drawn by hand taken as walls");
+  // a wall's end the drawing leaves open (one face running a little past the other, no line across): closed square from the face's
+  // loose end to the facing one, 2½" to 15" away, that ends within 5" of it
+  { const SL = OUT.map(s => s.slice(0, 4)), WL = new Lines(SL), eps = ft(0.04), caps = [];
+    SL.forEach((s, i) => { if (!wallL.has(OUT[i][5])) return; const L = Math.hypot(s[2] - s[0], s[3] - s[1]); if (L < ft(0.5)) return;
+      for (const [P, A] of [[[s[0], s[1]], [s[2], s[3]]], [[s[2], s[3]], [s[0], s[1]]]]) {
+        const u = [(P[0] - A[0]) / L, (P[1] - A[1]) / L], n = [-u[1], u[0]], off = q => (q[0] - P[0]) * n[0] + (q[1] - P[1]) * n[1], al = q => (q[0] - P[0]) * u[0] + (q[1] - P[1]) * u[1];
+        const near = WL.near(P[0] - ft(1.4), P[1] - ft(1.4), P[0] + ft(1.4), P[1] + ft(1.4));
+        if (near.some(t => t !== s && segDist(P, [t[0], t[1]], [t[2], t[3]]) <= eps && !(Math.abs(off([t[0], t[1]])) <= eps && Math.abs(off([t[2], t[3]])) <= eps && Math.max(al([t[0], t[1]]), al([t[2], t[3]])) <= eps))) continue;   // (it meets another line; the same line drawn twice does not count)
+        let best = null; near.forEach(t => { if (t === s) return; const lt = Math.hypot(t[2] - t[0], t[3] - t[1]); if (lt < ft(0.5) || Math.abs(((t[2] - t[0]) * u[1] - (t[3] - t[1]) * u[0]) / lt) > 0.02) return;
+          for (const [Q, B0] of [[[t[0], t[1]], [t[2], t[3]]], [[t[2], t[3]], [t[0], t[1]]]]) { const d = off(Q), a = al(Q); if (Math.abs(d) < ft(2.5 / 12) || Math.abs(d) > ft(15 / 12) || Math.abs(a) > ft(5 / 12) || al(B0) > a - ft(0.5)) continue;
+            if (!best || Math.abs(d) < Math.abs(best.d)) best = {d, a, Q}; } });
+        if (best) { const F = [P[0] + n[0] * best.d, P[1] + n[1] * best.d]; caps.push([P[0], P[1], F[0], F[1], 0, -2]); if (Math.abs(best.a) > eps) caps.push([F[0], F[1], best.Q[0], best.Q[1], 0, -2]); } } });
+    if (caps.length) { OUT = OUT.concat(caps); log.push(caps.length + " wall end" + (caps.length > 1 ? "s" : "") + " left open on the drawing closed"); } }
   // duct boxes (dashes joined): each closed with its four sides, so the shaft is never part of the room it stands in
   const ducts = [];
   { const dm = new Uint8Array(N); OUT.forEach(s => { if (isDuct(nm(s[5]))) line(G, dm, s[0], s[1], s[2], s[3]); });
@@ -373,7 +453,7 @@ function traceOne(inp, opt){
       const res = P0.map(([x, y]) => Math.abs(Math.hypot(x - c.cx, y - c.cy) - c.r)); if (Math.max(...res) > 1.2 || c.r < 1.6 * k || c.r > 4.6 * k) return;
       const an = P0.map(([x, y]) => Math.atan2(y - c.cy, x - c.cx)), a0 = an[0], rel = an.map(v => { let d = v - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; });
       const lo = Math.min(...rel), hi = Math.max(...rel), sweep = (hi - lo) * 180 / Math.PI; if (sweep < 50 || sweep > 120) return;
-      swings.push({cx: c.cx, cy: c.cy, r: c.r});
+      swings.push({cx: c.cx, cy: c.cy, r: c.r, pts: P0});
       const end = t => [c.cx + c.r * Math.cos(a0 + t), c.cy + c.r * Math.sin(a0 + t)], E1 = end(lo), E2 = end(hi);
       // the leaf: a long door-layer line from near the hinge to one end of the swing — the other end is where it shuts
       const leafTo = E => lg.some(s => { const q = [[s[0], s[1]], [s[2], s[3]]]; return q.some(([x, y], i) => Math.hypot(x - E[0], y - E[1]) < 0.3 * c.r && Math.hypot(q[1 - i][0] - c.cx, q[1 - i][1] - c.cy) < 0.35 * c.r); });
@@ -484,30 +564,38 @@ function traceOne(inp, opt){
   const inDuct = l => { const [x, y] = cen(l); return ducts.some(d => x >= d.box[0] - 1 && x <= d.box[2] + 1 && y >= d.box[1] - 1 && y <= d.box[3] + 1); };
   // room names and their written sizes: a name line, the lines right under it that carry the name on ("MAID/KIDS" / "ROOM"),
   // and the size line under them — read across the text's own direction (a balcony's name written up the page)
-  const TL = (inp.lines || []).filter(t => t.s && String(t.s).trim() && !NOTE_RX.test(String(t.s))).map(t => { const s0 = String(t.s).trim(), rest = s0.replace(SIZE_RX, "").replace(WIDE_RX, "").replace(/\bWIDE\b/i, "");
+  const TL = (inp.lines || []).filter(t => t.s && String(t.s).trim() && !NOTE_RX.test(String(t.s))).map(t => { const s1 = String(t.s).trim(), b1 = bareName(s1.replace(SIZE_RX, " ").trim()), s0 = sizeOf(s1) ? (b1 + " " + SIZE_RX.exec(s1)[0]).trim() : b1 || s1, rest = (b1 ? s0 : "").replace(SIZE_RX, "").replace(WIDE_RX, "").replace(/\bWIDE\b/i, "");
     const vert = Math.abs(Math.sin(t.gr != null ? t.gr : t.r || 0)) > 0.7, cx = t.cx != null ? t.cx : t.x + t.w / 2, cy = t.cy != null ? t.cy : t.y - t.h / 2;   // (gx, gy: where it stands as it is read — a turned plan's names written level)
     return {s: s0, cx, cy, gx: t.gx != null ? t.gx : cx, gy: t.gy != null ? t.gy : cy, h: t.h || 6, w: t.w || 0, vert,
-      size: !!(sizeOf(s0) || WIDE_RX.test(s0)), alpha: /[A-Z]{2,}/i.test(rest) && !NAME_SKIP.test(s0) && !/^[A-Z]?\d{3,4}[A-Z]?$/.test(s0)}; });
+      size: !!(sizeOf(s0) || WIDE_RX.test(s0)), alpha: /[A-Z]{2,}/i.test(rest) && !NAME_SKIP.test(s0) && !/^[A-Z]?\d{3,4}[A-Z]?$/.test(s0)}; }).filter(t => !NOTE_RX.test(t.s));   // (a tag left when its dimension is taken off: 4" EP1)
   TL.sort((a, b) => a.gy - b.gy || a.gx - b.gx);
   const usedT = new Set(), labels = [];
   const below = (c, p) => { const along = c.vert ? Math.abs(p.gy - c.gy) : Math.abs(p.gx - c.gx), across = c.vert ? Math.abs(p.gx - c.gx) : p.gy - c.gy;   // the next line under c
     return p !== c && !usedT.has(p) && p.vert === c.vert && along < Math.max(3 * c.h, c.w / 2 + c.h) && across > 0.4 * c.h && across < 1.9 * c.h; };
   TL.forEach(t => { if (!t.alpha || usedT.has(t)) return; usedT.add(t);
     let name = t.s.replace(SIZE_RX, "").trim(), size = sizeOf(t.s) ? SIZE_RX.exec(t.s)[0] : "", cur = t;
-    for (let guard = 0; guard < 4 && !size; guard++) {
+    for (let guard = 0; guard < 8 && !size; guard++) {
       const nx = TL.filter(p => below(cur, p)).sort((p, q) => (cur.vert ? Math.abs(p.gx - cur.gx) - Math.abs(q.gx - cur.gx) : p.gy - q.gy))[0]; if (!nx) break;
       if (nx.size && !nx.alpha) { size = (SIZE_RX.exec(nx.s) || WIDE_RX.exec(nx.s) || [nx.s])[0]; usedT.add(nx); break; }
+      if (nx.alpha && [name, cur.s].some(q => sameName(q, nx.s.replace(SIZE_RX, "")))) { usedT.add(nx); if (sizeOf(nx.s)) size = SIZE_RX.exec(nx.s)[0]; cur = nx; continue; }   // (written again on another text layer)
       if (nx.alpha) { name += " " + nx.s.replace(SIZE_RX, "").trim(); usedT.add(nx); if (sizeOf(nx.s)) size = SIZE_RX.exec(nx.s)[0]; cur = nx; continue; }
       break; }
     if (!size && WIDE_RX.test(name)) size = WIDE_RX.exec(name)[0];
     const nm0 = name.replace(/\s+/g, " ").trim(); labels.push({name: nm0, size: size.trim(), x: t.cx, y: t.cy, h: t.h, weak: WEAK_RX.test(nm0)}); });
   const regAt = (x, y) => { for (const [dx, dy] of [[0, 0], [0, 6], [0, -6], [6, 0], [-6, 0], [0, 12], [0, -12], [12, 0], [-12, 0]]) { const X = G.px(x + dx), Y = G.py(y + dy); if (X >= 0 && Y >= 0 && X < W && Y < H && lab[Y * W + X] && lab[Y * W + X] !== out0) return lab[Y * W + X]; } return 0; };
+  // the same room's name written twice in one space, a little apart: one name — the fuller one, with whichever size is written
+  const oneEach = L => { const out = []; L.slice().sort((a, b) => letters(b.name).length - letters(a.name).length).forEach(l => {
+      const q = out.find(o2 => { if (!sameName(o2.name, l.name)) return false; const d = Math.hypot(o2.x - l.x, o2.y - l.y), a = sizeOf(o2.size), b = sizeOf(l.size); return d < ft(6) || (a && b && Math.abs(a[0] - b[0]) < 0.25 && Math.abs(a[1] - b[1]) < 0.25 && d < ft(Math.max(a[0], a[1]))); });
+      if (!q) { const lt = letters(l.name), half = (lt === "ROOM" || lt === "LOBBY") && !l.size && out.some(o2 => letters(o2.name).endsWith(lt) && Math.hypot(o2.x - l.x, o2.y - l.y) < ft(8)); if (!half) out.push(l); return; }   // (ROOM or LOBBY alone: the second half of a name beside it)
+      if (!q.size && l.size) q.size = l.size; });
+    return L.filter(l => out.includes(l)); };
   const spaces = [], r2s = new Map(), done = new Set([out0]);
   const byReg = new Map(); labels.forEach(l => { const r = regAt(l.x, l.y); if (!r) return; let L = byReg.get(r); if (!L) byReg.set(r, L = []); L.push(l); });
-  byReg.forEach((L, r) => { const ns = [], ss = []; if (L.some(l => !l.weak)) L = L.filter(l => !l.weak); L.forEach(l => { if (!ns.includes(l.name)) { ns.push(l.name); ss.push(l.size); } });
+  byReg.forEach((L, r) => { const ns = [], ss = []; if (L.some(l => !l.weak)) L = L.filter(l => !l.weak); L = oneEach(L); L.forEach(l => { if (!ns.includes(l.name)) { ns.push(l.name); ss.push(l.size); } });
     const kinds = ns.map(kindOf), kd = kinds.includes("corridor") ? "corridor" : new Set(kinds).size === 1 ? kinds[0] : "room";
     const s = {regs: [r], names: ns, sizes: ss, kind: kd, lx: L[0].x, ly: L[0].y, labs: L, notes: [], how: "traced"}; spaces.push(s); r2s.set(r, s); done.add(r); });
   const nbS = (regs, thinDepth) => { const out = new Map(); regs.forEach(r => nbrs(r).forEach((v, o2) => { if (regs.includes(o2)) return; const s = r2s.get(o2); if (s) out.set(s, (out.get(s) || 0) + v); })); return [...out.entries()].sort((a, b) => b[1] - a[1]); };
+  const regAt0 = p => { const X = G.px(p[0]), Y = G.py(p[1]); if (X < 0 || Y < 0 || X >= W || Y >= H) return 0; const l = lab[Y * W + X]; return l && l !== out0 ? l : 0; };
   let ch = true;
   // a flat's entrance foyer: a small piece off the corridor (through its door, or an opening the drawing leaves without one) with doors
   // on into the flat's own rooms — the flat's floor, not the corridor's. A door: a swing hinged on the line between the two
@@ -543,6 +631,18 @@ function traceOne(inp, opt){
     const fy = all.some(([o2]) => o2.kind === "corridor") && foyerLike(r);   // off the common corridor (directly, or through its doorway's threshold), doors on into the flat: its entrance foyer
     const s = {regs: [r], names: [fy ? "FOYER" : "PASSAGE"], sizes: [""], kind: "room", notes: [fy ? "no name on the drawing: the flat's entrance foyer, behind its door off the corridor" : "no name on the drawing: passage between rooms"], how: "traced", unlabelled: true}; spaces.push(s); r2s.set(r, s); done.add(r); });
   const thresholds = [];
+  if (o.open === "floor") {
+    const DT = (inp.lines || []).filter(t => /^\s*(?:F\s*)?S?D\s*-?\s*\d{0,2}['"]?\s*$/i.test(String(t.s || ""))).map(t => [t.cx != null ? t.cx : t.x + (t.w || 0) / 2, t.cy != null ? t.cy : t.y - (t.h || 0) / 2]);   // door tags: D1, D4', FD2
+    const oneFloor = s => s && s.kind === "room" && !s.names.some(x => /ENTRANCE|ENTRY|FOYER|LOBBY|STORE|LAUNDRY|SERVICE|SERVANT|MAID|\bSER\b|ELECTR/i.test(x));
+    groups.forEach(g => { if (g.some(r => done.has(r))) return; const nb = nbS(g); if (nb.length !== 2) return; const [A, C] = [nb[0][0], nb[1][0]]; if (A === C || !oneFloor(A) || !oneFloor(C)) return;
+      const b0 = [Infinity, Infinity, -Infinity, -Infinity]; g.forEach(r => { const b = 4 * r; b0[0] = Math.min(b0[0], bb[b]); b0[1] = Math.min(b0[1], bb[b + 1]); b0[2] = Math.max(b0[2], bb[b + 2]); b0[3] = Math.max(b0[3], bb[b + 3]); });
+      const q = [b0[0] / R + bx0, b0[1] / R + by0, (b0[2] + 1) / R + bx0, (b0[3] + 1) / R + by0], away = (p, d) => p[0] < q[0] - d || p[0] > q[2] + d || p[1] < q[1] - d || p[1] > q[3] + d;
+      if (DT.some(p => !away(p, ft(2))) || swings.some(w => !away([w.cx, w.cy], ft(0.75)))) return;   // a door: its tag beside the opening, or its swing hinged on it
+      const [K0, D0] = A.unlabelled && !C.unlabelled ? [C, A] : [A, C];
+      if (!D0.unlabelled) { K0.names = K0.unlabelled ? D0.names.slice() : K0.names.concat(D0.names); K0.sizes = (K0.unlabelled ? [] : K0.sizes).concat(D0.sizes); K0.labs = (K0.labs || []).concat(D0.labs || []); if (K0.unlabelled) K0.unlabelled = false; }
+      K0.regs.push(...g, ...D0.regs); g.concat(D0.regs).forEach(r => { r2s.set(r, K0); done.add(r); }); spaces.splice(spaces.indexOf(D0), 1); K0.how = "traced";
+      K0.notes = K0.notes.concat(["runs on through an opening with no door" + (D0.unlabelled ? "" : " into " + D0.names.join(" + ")) + ": one floor"]); });
+  }
   groups.forEach(g => { if (g.some(r => done.has(r))) return; const nb = nbS(g);
     if (nb.length >= 2) { thresholds.push({regs: g, kind: "threshold", notes: g.length > 1 ? [g.length + " slivers of one doorway joined"] : [], how: "traced", between: [nb[0][0], nb[1][0]]}); g.forEach(r => done.add(r)); }
     else if (nb.length === 1 && nb[0][0].kind === "balcony" && acrossRail(g, nb[0][0])) { log.push("a strip of " + g.reduce((a, r) => a + sft(r), 0).toFixed(1) + " Sft beyond the railing of " + nb[0][0].names[0] + " left out (a ledge outside the rail)"); g.forEach(r => done.add(r)); }
@@ -601,8 +701,11 @@ function traceOne(inp, opt){
       const e = Math.abs(Math.abs(c1 - c2) / k - d); if (best == null || e < best) best = e; }
     return best; };
   // ---- open to another room it is named with (Bed room + Dress): split on the written size when the walls fit it
-  const splits = [];
-  spaces.slice().forEach(s => { if (s.names.length !== 2 || s.outer.length !== 1) return;
+  const splits = [], ENTRY_RX = /ENTRANCE|ENTRY|FOYER|LOBBY/i, KEEP1 = /KITCHEN|LOUNGE|DINING|LIVING|PANTRY|\bTV\b|FAMILY/i;
+  // names that are one floor when nothing stands between them: kitchen + lounge + dining + family; with opt.open "floor" every room but the
+  // flat's entrance lobby (a stair, a bath, a balcony, a common corridor always stay on their own)
+  const grpOf = q => { const kd = kindOf(q.name); return o.open === "floor" && kd === "room" && !ENTRY_RX.test(q.name) ? "R" : KEEP1.test(q.name) ? "K" : "=" + q.name + "@" + Math.round(q.x) + "," + Math.round(q.y); };
+  spaces.slice().forEach(s => { if (s.names.length !== 2 || s.outer.length !== 1 || (o.open === "floor" && s.labs.length > 1 && new Set(s.labs.map(grpOf)).size === 1)) return;
     for (let j = 1; j >= 0; j--) { const sz = sizeOf(s.sizes[j]); if (!sz) continue; const lb = s.labs.find(l => l.name === s.names[j]); if (!lb) continue;
       const P = s.outer[0], hit = (x, y, dx, dy) => { let best = null; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], q = isectSeg([x, y], [x + dx * 1e4, y + dy * 1e4], a, b); if (q && (best == null || q < best)) best = q; } return best; };
       const db = hit(lb.x, lb.y, 0, 1); if (db == null) continue; const yb = lb.y + db * 1e4 * 1, yw = yb - 5;
@@ -635,7 +738,7 @@ function traceOne(inp, opt){
   // line across the opening — the fewest and shortest that part the names, as a QS closes an open plan by hand. Kitchen + lounge +
   // dining (one floor) stay one space, and a bed room with a dress that has no written size of its own; a shaft's or a lift's name written in a lobby is a
   // note, not a zone of it
-  { const KEEP1 = /KITCHEN|LOUNGE|DINING|LIVING|PANTRY|\bTV\b|FAMILY/i, beamL = new Set(); names.forEach((L, i) => { if (/dash|beam|hidden|lintel|soffit/i.test(L.name || "")) beamL.add(i); });
+  { const beamL = new Set(); names.forEach((L, i) => { if (/dash|beam|hidden|lintel|soffit/i.test(L.name || "")) beamL.add(i); });
     const BEAM = inp.segs.filter(s => beamL.has(s[5]) && !(s[4] & 17) && Math.hypot(s[2] - s[0], s[3] - s[1]) >= ft(1.5));
     const RISER = (() => { const S0 = inp.segs.filter(s => /stair|step|tread/i.test(nm(s[5])) && !(s[4] & 17)), rows = new Map(), out = [];   // a stair open to the room beside it ends on its last riser
       S0.forEach(s => { const h = Math.abs(s[1] - s[3]) < 0.05, v = Math.abs(s[0] - s[2]) < 0.05; if (!h && !v) { if (Math.hypot(s[2] - s[0], s[3] - s[1]) >= ft(2)) out.push(s); return; }
@@ -659,7 +762,7 @@ function traceOne(inp, opt){
       const out = []; fl.forEach(p => { if (!out.some(q => Math.hypot(q.x - p[0], q.y - p[1]) < ft(14))) out.push({name: "STAIR", size: "", lab: null, x: p[0], y: p[1], treads: true}); });
       return out; };
     const together = sd => { const ns = sd.map(q => q.name), dr = sd.find(q => /DRESS|WARD|W\.?I\.?C/i.test(q.name));
-      return ns.every(x => KEEP1.test(x)) || (ns.length === 2 && ns.some(x => /BED/i.test(x)) && dr && !sizeOf(dr.size || ""))   // (a dress with its own written size is a room of its own)
+      return new Set(sd.map(grpOf)).size === 1 || (ns.length === 2 && ns.some(x => /BED/i.test(x)) && dr && !sizeOf(dr.size || ""))   // (a dress with its own written size is a room of its own)
         || (ns.length === 2 && ns.some(x => /RECEPTION/i.test(x)) && ns.some(x => /LOBBY|ENTRANCE|FOYER/i.test(x))); };   // (the reception desk is in the entrance lobby)
     const seedsOf = s => { const out = [], kd0 = (s.labs || []).map(l => kindOf(l.name)), st = kd0.length && !kd0.includes("stair") ? treadSeeds(s) : [], kd1 = kd0.concat(st.map(() => "stair"));
       const mixed = kd1.some(x => ["stair", "lift"].includes(x)) && kd1.some(x => ["room", "corridor", "bath"].includes(x));
@@ -707,7 +810,7 @@ function traceOne(inp, opt){
       const GL = {x0: bx0 + X0 / R, y0: by0 + Y0 / R, R, W: w, H: h};
       const seedPx = sd.map(q => { const cx = Math.floor((q.x - GL.x0) * R), cy = Math.floor((q.y - GL.y0) * R); for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const x = cx + dx, y = cy + dy; if (x >= 0 && y >= 0 && x < w && y < h && M[y * w + x]) return y * w + x; } return -1; });
       if (seedPx.some(v => v < 0)) return null;
-      const cand = chords([s.outer[0]].concat(s.holes), sd);
+      const cand = chords([s.outer[0]].concat(s.holes), sd), grp = sd.map(grpOf);
       // the search runs on the space at half resolution (the cut's pixels at full resolution only once, at the end)
       const MF = new Map(), maskAt = f => { let v = MF.get(f); if (v) return v; const ww = Math.ceil(w / f), hh = Math.ceil(h / f), Mf = new Uint8Array(ww * hh);
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (M[y * w + x]) Mf[Math.floor(y / f) * ww + Math.floor(x / f)] = 1; MF.set(f, v = Mf); return v; };
@@ -723,14 +826,14 @@ function traceOne(inp, opt){
         const at = i => { const x = Math.floor((i % w) / f), y = Math.floor(Math.floor(i / w) / f), j = y * ww + x; if (id[j]) return id[j];
           for (const q of [j - 1, j + 1, j - ww, j + ww, j - ww - 1, j - ww + 1, j + ww - 1, j + ww + 1]) if (q >= 0 && q < ww * hh && id[q]) return id[q]; return 0; };
         const sid = seedPx.map(at), cnt = new Map(); for (let i = 0; i < ww * hh; i++) if (id[i]) cnt.set(id[i], (cnt.get(id[i]) || 0) + 1);
-        let sep = 0; for (let i = 0; i < sid.length; i++) for (let j = i + 1; j < sid.length; j++) if (sid[i] !== sid[j]) sep++;
+        let sep = 0; for (let i = 0; i < sid.length; i++) for (let j = i + 1; j < sid.length; j++) if (sid[i] !== sid[j]) sep += grp[i] !== grp[j] ? 1 : -0.4;   // (two names of one floor parted: only when nothing else will do)
         const small = sid.some(v => !v || (cnt.get(v) || 0) * f * f / R / R / k / k < 6);   // a name left in a sliver: not the cut
         let err = 0; sid.forEach((v, i) => { if (sid.filter(x => x === v).length !== 1) return; const z = sizeOf(sd[i].size); if (!z) return; const a = (cnt.get(v) || 0) * f * f / R / R / k / k, w0 = z[0] * z[1]; err += Math.min(2, Math.abs(a - w0) / w0); });   // (its written size: the piece a QS would cut)
         const pxOf = p => { const x = Math.floor((p[0] - GL.x0) * R / f), y = Math.floor((p[1] - GL.y0) * R / f); return x >= 0 && y >= 0 && x < ww && y < hh ? id[y * ww + x] : 0; };
         return {id, sid, sep, small, err, n: n0, ww, f, pxOf}; };
-      const want = sd.length * (sd.length - 1) / 2, cuts = []; let cur = comps(cuts, 2);
+      const want = grp.reduce((a, g0, i) => a + grp.slice(i + 1).filter(g1 => g1 !== g0).length, 0), cuts = []; let cur = comps(cuts, 2);
       const live = (c, t) => { const m = [(c.a[0] + c.b[0]) / 2, (c.a[1] + c.b[1]) / 2], v =t.pxOf(m) || t.pxOf([m[0] + 1, m[1] + 1]) || t.pxOf([m[0] - 1, m[1] - 1]);   // a chord inside a piece that still holds two names
-        return v && t.sid.filter(x => x === v).length >= 2; };
+        return v && new Set(t.sid.map((x, i) => x === v ? grp[i] : null).filter(x => x != null)).size >= 2; };
       for (let guard = 0; guard < 10 && cur.sep < want; guard++) { let best = null;
         const pool = cand.filter(c => !cuts.includes(c) && live(c, cur));
         for (const c of pool) { const t = comps(cuts.concat([c]), 2); if (t.small || t.sep <= cur.sep) continue;
@@ -845,12 +948,33 @@ function traceOne(inp, opt){
   if (o.debug) res0.debug = o.debug.map(([x, y]) => { const X = G.px(x), Y = G.py(y), r = X >= 0 && Y >= 0 && X < W && Y < H ? lab[Y * W + X] : -1; if (r <= 0) return {r, body: r === 0 ? body[Y * W + X] : null, B: r === 0 ? B[Y * W + X] : null};
     const sp = r2s.get(r), th = thresholds.find(t => t.regs.includes(r)); return {r, sft: sft(r), thin: thin(r), inDuct: inDuct(r), outside: isOutside(r), nbrs: [...nbrs(r)].map(([o2, v]) => [o2, +v.toFixed(2), r2s.get(o2) ? r2s.get(o2).names[0] : null]), group: gOf.get(r), owner: sp ? sp.names : th ? "threshold" : null}; });
   spaces.forEach(s => { delete s.labs; });
-  thresholds.forEach(t => { t.between = t.between.map(x => spaces.indexOf(x)); });
-  const res = {ver: TRACE_VER, ms: Date.now() - t0, R, spaces: spaces.map(s => { const c = Object.assign({}, s); c.regs = undefined; return c; }), thresholds: thresholds.map(t => Object.assign({}, t, {regs: undefined})),
+  thresholds.forEach(t => { const b = t.bounds, m = ft(1), w = swings.filter(q => q.cx > b[0] - m && q.cx < b[2] + m && q.cy > b[1] - m && q.cy < b[3] + m), n2 = [0, 0];   // (the swings hinged on this opening: whose room has the arc's points)
+    w.forEach(q => (q.pts || []).forEach(p => { const r = regAt0(p); if (r) t.between.forEach((s, j) => { if (s && r2s.get(r) === s) n2[j]++; }); }));
+    t.between = t.between.map(x => spaces.indexOf(x)); if (n2[0] !== n2[1]) t.into = t.between[n2[0] > n2[1] ? 0 : 1]; });
+  // ---- the floor balance: what is inside the floor's outline, piece by piece — rooms, door thresholds, shafts (lifts, stairs, ducts,
+  // voids), walls and columns — and what none of them takes (unexplained, with each piece of a square foot or more marked)
+  const balanceOf = (S, T, D, O) => { if (!O || !O.outer.length) return null; const C = new Uint8Array(N), M = new Uint8Array(N), c1 = k * k * R * R, tally = new Float64Array(7), sum = [0, 0, 0, 0, 0]; let twice = 0;
+    const paint = (q, f) => { let x0 = W, y0 = H, x1 = 0, y1 = 0; q.outer.forEach(P => P.forEach(p => { const X = G.px(p[0]), Y = G.py(p[1]); x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X); y1 = Math.max(y1, Y); }));
+      x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W - 1, x1); y1 = Math.min(H - 1, y1); const xsAt = Y => { const y = G.y0 + (Y + 0.5) / G.R, xs = []; q.outer.concat(q.holes || []).forEach(P => { for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); } }); return xs.sort((u, v) => u - v); };
+      for (let Y = y0; Y <= y1; Y++) { const xs = xsAt(Y); for (let i = 0; i + 1 < xs.length; i += 2) { const a = Math.max(0, Math.ceil((xs[i] - G.x0) * G.R - 0.5)), b = Math.min(W - 1, Math.floor((xs[i + 1] - G.x0) * G.R - 0.5)); for (let X = a; X <= b; X++) f(Y * W + X); } } };   // (a pixel counts by its middle)
+    paint(O, i => { M[i] = 1; }); for (let i = 0; i < N; i++) if (M[i]) C[i] = body[i] || hatchM[i] ? 5 : 6;
+    const take = (q, c, f) => { let on = 0, all = 0; const a = q.outer.reduce((v, P) => v + area(P), 0) - (q.holes || []).reduce((v, P) => v + area(P), 0); paint(q, i => { all++; if (M[i]) { on++; f(i); C[i] = c; } }); if (all) sum[c] += a / k / k * on / all; };   // (its own area, the share of it inside the outline)
+    D.forEach(d => take(d, 4, () => {})); T.forEach(t => take(t, 3, () => {}));
+    S.forEach(q => take(q, ["lift", "stair", "chute", "void"].includes(q.kind) ? 2 : 1, i => { if (C[i] === 1 || C[i] === 2) twice++; }));
+    for (let i = 0; i < N; i++) if (M[i] && C[i] === 6) { let near = 0; for (const j of [i - 1, i + 1, i - W, i + W]) if (C[j] && C[j] !== 6) near = 1; tally[near ? 0 : 6]++; if (near) M[i] = 2; } else if (M[i]) tally[C[i]]++;   // (a pixel on the line between two pieces belongs to neither)
+    const F = new Uint8Array(N); for (let i = 0; i < N; i++) F[i] = M[i] === 1 && C[i] === 6 ? 1 : 0;
+    const {lab: fl, n: fn} = label4(G, F), P = Array.from({length: fn + 1}, () => [0, 0, 0]); for (let i = 0; i < N; i++) if (fl[i]) { const q = P[fl[i]]; q[0]++; q[1] += i % W; q[2] += Math.floor(i / W); }
+    const v = n => +(n / c1).toFixed(2), r2 = n => +n.toFixed(2), whole = O.outer.reduce((a, P) => a + area(P), 0) / k / k - (O.holes || []).reduce((a, P) => a + area(P), 0) / k / k;
+    return {overall: r2(whole), rooms: r2(sum[1]), shafts: r2(sum[2] + sum[4]), thresholds: r2(sum[3]), walls: r2(whole - sum[1] - sum[2] - sum[3] - sum[4] - (tally[6] - twice) / c1), unexplained: v(tally[6]), twice: v(twice),
+      left: P.slice(1).filter(q => q[0] / c1 >= 1).sort((a, b) => b[0] - a[0]).slice(0, 40).map(q => ({x: G.x0 + (q[1] / q[0] + 0.5) / G.R, y: G.y0 + (q[2] / q[0] + 0.5) / G.R, sft: v(q[0])}))}; };
+  const DU = ducts.map(d => ({outer: [[[d.box[0], d.box[1]], [d.box[2], d.box[1]], [d.box[2], d.box[3]], [d.box[0], d.box[3]]]]}));
+  const res = {ver: TRACE_VER, ms: Date.now() - t0, R, balance: o.bal ? null : balanceOf(spaces, thresholds, DU, overall), spaces: spaces.map(s => { const c = Object.assign({}, s); c.regs = undefined; return c; }), thresholds: thresholds.map(t => Object.assign({}, t, {regs: undefined})),
     ducts: ducts.map(d => ({box: d.box, outer: [[[d.box[0], d.box[1]], [d.box[2], d.box[1]], [d.box[2], d.box[3]], [d.box[0], d.box[3]]]], sft: (d.box[2] - d.box[0]) * (d.box[3] - d.box[1]) / k / k})),
     overall, repairs: repairs.map(s => [s[0], s[1], s[2], s[3]]), splits, log, layers: {outline: [...outlineL].map(nm), hatch: [...hatchL].map(nm)}};
   mark("end"); res.prof = prof;
   if (res0.debug) res.debug = res0.debug;
+  const O0 = overall && {outer: overall.outer.map(P => P.map(q => q.slice())), holes: (overall.holes || []).map(P => P.map(q => q.slice()))};
+  if (o.bal) res.balanceOf = (S, T, D) => balanceOf(S, T, D, O0);   // (a plan with wings: its rooms come from several runs)
   if (o.crop) { const [a, b, c, d] = o.crop, X0 = G.px(a), Y0 = G.py(b), X1 = G.px(c), Y1 = G.py(d), rows = [];
     for (let y = Y0; y <= Y1; y++) { let r = ""; for (let x = X0; x <= X1; x++) { const i = y * W + x; r += lines[i] ? "#" : body[i] ? "+" : B[i] ? "B" : lab[i] ? String.fromCharCode(97 + lab[i] % 26) : " "; } rows.push(r); } res.crop = rows; }
   if (inp.regionMap) res.map = {lab, W, H, R, x0: bx0, y0: by0, r2s: spaces.map(s => s.regs)};
