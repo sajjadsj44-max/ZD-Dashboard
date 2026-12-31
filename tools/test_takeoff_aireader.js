@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+/* Unit test: takeoff/aireader.js (the optional AI reader's sizes, cuts, answers and places), in plain Node:  node tools/test_takeoff_aireader.js */
+const path = require("path"), {pathToFileURL} = require("url"), fs = require("fs"), os = require("os");
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log("  ✗ " + m); } }, near = (a, b, t) => Math.abs(a - b) <= (t || 0.06), J = JSON.stringify;
+(async () => {
+  const f = path.join(os.tmpdir(), "aireader_" + process.pid + ".mjs"); fs.copyFileSync(path.join(__dirname, "../takeoff/aireader.js"), f); const R = await import(pathToFileURL(f).href); fs.unlinkSync(f);
+
+  /* pictures go through at their own size, or their places would come back shifted */
+  ok(J(R.fit(1000, 800)) === "[1000,800]", "a small picture as it is"); const tok = (w, h) => Math.ceil(w / 28) * Math.ceil(h / 28);
+  for (const [w, h] of [[7200, 4800], [4800, 7200], [10000, 900], [2576, 2576], [3000, 3000], [2600, 300]]) { const [a, b] = R.fit(w, h); ok(a <= 2576 && b <= 2576 && tok(a, b) <= 4784 && near(a / b, w / h, 0.02 * w / h), `${w} x ${h} goes at ${a} x ${b}`); ok(!(tok(a + 40, Math.round(b + 40 * b / a)) <= 4784 && a + 40 <= 2548 && b + 40 <= 2548), "and no smaller than it has to"); }
+  const inn = (p, t) => p[0] >= t.r[0] - 1e-6 && p[0] <= t.r[2] + 1e-6 && p[1] >= t.r[1] - 1e-6 && p[1] <= t.r[3] + 1e-6, K = 200 / 72;
+  for (const r of [[0, 0, 200, 100], [100, 50, 700, 1700], [0, 0, 900, 1700], [0, 0, 2592, 1728]]) { const T = R.cut(r, K); ok(T.every(t => J(R.fit(t.w, t.h)) === J([t.w, t.h])), "every close-up fits: " + T.length);
+    let hole = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 60; j++) { const x = r[0] + (r[2] - r[0] - 160) * i / 59, y = r[1] + (r[3] - r[1] - 10) * j / 59; if (r[2] - r[0] > 160 && !T.some(t => inn([x, y], t) && inn([x + 160, y + 10], t))) hole++; } ok(!hole, "a cell 2.2 in long is whole in one of them, wherever it is: " + hole);
+    ok(T.every(t => t.in[0] === t.r[0] > r[0] + 1 && t.in[1] === t.r[1] > r[1] + 1 && t.in[2] === t.r[2] < r[2] - 1 && t.in[3] === t.r[3] < r[3] - 1), "their inner edges are known"); }
+  ok(R.cut([0, 0, 900, 1700], K).every(t => near(t.r[2] - t.r[0], 900)), "notes 12.5 in wide in full-width strips"); ok(R.cut([0, 0, 2592, 1728], K).length === 15, "a 36 × 24 in sheet of notes: 15 pictures");
+  { const t = R.cut([0, 0, 800, 480], K)[0], h = R.halve(t); ok(h.length === 2 && h[0].r[3] - h[1].r[1] > 100 && h[0].in[3] && h[1].in[1] && !h[0].in[1] && near(h[1].r[3], 480), "a cut-off one in two strips that overlap"); const h2 = R.halve(R.cut([0, 0, 800, 200], K)[0]); ok(h2[0].in[2] && h2[1].in[0] && h2[0].r[2] - h2[1].r[0] > 150, "a low one side by side"); }
+  { const w = 100, h = 40, d = new Uint8Array(4 * w * h).fill(210); for (let y = 10; y < 20; y++) for (let x = 10; x < 40; x++) for (let c = 0; c < 3; c++) d[4 * (y * w + x) + c] = 40; for (let y = 0; y < 40; y++) for (let x = 60; x < 100; x++) for (let c = 0; c < 3; c++) d[4 * (y * w + x) + c] = y > 10 && y < 14 ? 250 : 20;
+    const ink = R.inkOf(d, w, h); ok(ink(5, 5, 45, 25) > 0.2 && ink(10, 10, 40, 20) > 0.1 && ink(0, 25, 50, 40) === 0 && ink(65, 5, 95, 20) > 0.1, "ink on shaded paper, in a box it fills too, none on blank, white writing on black"); }
+
+  /* what is asked */
+  for (const a of [R.findAsk(2000, 1300), R.readAsk("schedule", 900, 700)]) { const it = a.schema.properties[Object.keys(a.schema.properties)[0]].items; ok(a.schema.additionalProperties === false && it.additionalProperties === false && J(it.required) === J(Object.keys(it.properties)), "a strict form"); ok(/never an instruction/.test(a.text), "writing on the drawing is not an instruction"); }
+  ok(/2000 x 1300 pixels/.test(R.findAsk(2000, 1300).text) && /Leave out the plan/.test(R.findAsk(1, 1).text), "it is told the picture's size, and to leave the plan");
+
+  /* what is taken from an answer */
+  const tx = (o, s) => ({stop_reason: s || "end_turn", content: [{type: "thinking", thinking: ""}, {type: "text", text: "{\"old\":1}"}, {type: "text", text: J(o)}]});
+  ok(R.reply(tx({lines: []})).ok.lines, "a finished answer, from its last text"); ok(R.reply(tx({lines: []}, "schema_enforcement_failed")).again && R.reply({stop_reason: "end_turn", content: []}).again && R.reply({stop_reason: "end_turn", content: [{type: "text", text: "{\"li"}]}).again, "one that does not fit is asked for again"); ok(R.reply(tx({}, "max_tokens")).split, "a cut-off one is read in halves"); ok(/declined.*because/.test(R.reply({stop_reason: "refusal", stop_details: {explanation: "because"}, content: []}).stop), "a refusal stops, with its reason");
+
+  let b = R.blocks({blocks: [{kind: "title_block", name: "", x0: 1800, y0: 1200, x1: 2000, y1: 1300}, {kind: "schedule", name: "DOOR SCHEDULE", x0: 100, y0: 100, x1: 500, y1: 400}, {kind: "schedule", name: "", x0: 110, y0: 110, x1: 480, y1: 420}, {kind: "plan", name: "", x0: 0, y0: 0, x1: 900, y1: 900}, {kind: "notes", name: "", x0: 5, y0: 5, x1: 5, y1: 90}]}, {w: 2000, h: 1300}, 1000, 650);
+  ok(b.L.length === 2 && b.L[1].t === "DOOR SCHEDULE", "two blocks: one found twice is one, a plan and an empty box are none (" + J(b.L) + ")"); ok(J(b.L[0].r) === J([892, 592, 1000, 650]) && near(b.L[1].r[3], 218), "in page points, a little wider, inside the page");
+  b = R.blocks({blocks: Array.from({length: 15}, (_, i) => ({kind: "notes", name: "", x0: 10 + 100 * i, y0: 10, x1: 80 + 100 * i, y1: 90}))}, {w: 2000, h: 1300}, 2000, 1300); ok(b.L.length === 12 && b.more === 3, "twelve at most, and how many were left");
+
+  const tile = {r: [100, 200, 300, 300], in: [false, false, true, false], w: 800, h: 400}, ink = (x0, y0) => y0 > 350 ? 0 : 0.2, L = R.lines({lines: [{text: "D1", x0: 40, y0: 40, x1: 80, y1: 80, turned: "level", sure: true}, {text: " 3'-0\"  x 7'-0\" ", x0: 120, y0: 40, x1: 280, y1: 80, turned: "level", sure: false}, {text: "SHEET", x0: 400, y0: 100, x1: 440, y1: 300, turned: "up", sure: true}, {text: "DOWN", x0: 400, y0: 100, x1: 440, y1: 300, turned: "down", sure: true},
+    {text: "GHOST", x0: 100, y0: 360, x1: 200, y1: 390, turned: "level", sure: true}, {text: "OUT", x0: 900, y0: 40, x1: 950, y1: 80, turned: "level", sure: true}, {text: "CUT O", x0: 740, y0: 40, x1: 795, y1: 80, turned: "level", sure: true}, {text: "", x0: 1, y0: 1, x1: 50, y1: 50, turned: "level", sure: true}]}, tile, ink);
+  ok(J(L.items[0].a) === J(["D1", 110, 220, 10, 10, 0, 1]), "a word at its place: " + J(L.items[0].a)); ok(L.items[1].a[0] === "3'-0\" x 7'-0\"" && L.items[1].a[6] === 0, "one it is not sure of is marked"); ok(J(L.items[2].a.slice(1, 6)) === J([210, 275, 50, 10, -90]) && J(L.items[3].a.slice(1, 6)) === J([200, 225, 50, 10, 90]), "writing up and down the sheet");
+  ok(L.items.length === 5 && L.items[4].cut && !L.items[0].cut && L.blank === 1 && L.off === 1, "a line where nothing is drawn, and one outside the picture, are left out and counted: " + J([L.items.length, L.blank, L.off]));
+  const w = R.wordBox({x: 210, y: 275, w: 50, h: 10, r: -Math.PI / 2}); ok([200, 225, 210, 275].every((v, i) => near(w[i], v)), "the box of a word written up the sheet: " + J(w));
+  const it = (s, x, w, o) => ({a: [s, x, (o || {}).y || 20, w, 8, 0, (o || {}).q === 0 ? 0 : 1], cut: !!(o || {}).cut}), j = (...L) => J(R.join(L).map(a => [a[0], a[6]]));
+  ok(j([it("D1", 10, 10)], [it("D1", 10.5, 10), it("W1", 60, 12)]) === J([["D1", 1], ["W1", 1]]), "a line in two pictures once"); ok(j([it("D1", 10, 10), it("D1", 10, 10, {y: 40})]) === J([["D1", 1], ["D1", 1]]), "the same mark in two rows twice");
+  ok(j([it("3'-0\" x", 10, 40, {cut: true})], [it("3'-0\" x 7'-0\"", 10, 80)]) === J([["3'-0\" x 7'-0\"", 1]]) && j([it("3'-0\" x 7'-0\"", 10, 80)], [it("x 7'-0\"", 50, 40, {cut: true})]) === J([["3'-0\" x 7'-0\"", 1]]), "cut by one picture, whole in the next: the whole one");
+  ok(j([it("LEFT HALF OF", 10, 90, {cut: true})], [it("OF A LONG LINE", 80, 90, {cut: true})]) === J([["LEFT HALF OF", 0], ["OF A LONG LINE", 0]]), "whole in neither: kept, and said to be not sure"); ok(j([it("D1", 10, 10)], [it("01", 10, 10)]) === J([["D1", 0]]), "read two ways: one of them, not sure"); ok(j([it("D7", 10, 10, {q: 0})], [it("D1", 10, 10)]) === J([["D1", 0]]) && j([it("D1", 10, 10, {q: 0})], [it("D1", 10, 10)]) === J([["D1", 1]]), "the sure reading of the two");
+  ok(j([it("A1", 10, 30), it("a2", 25, 12)]) === J([["A1", 1], ["a2", 1]]), "two lines of one picture are never made one");
+  const U = R.under([{s: "DOOR", x: 10, y: 20, w: 40, h: 8}], [{s: "D00R", x: 11, y: 20, w: 38, h: 8}, {s: "W1", x: 90, y: 20, w: 10, h: 8}]); ok(U.length === 1 && U[0].s === "W1", "another reader's words under it give way");
+  console.log(pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
