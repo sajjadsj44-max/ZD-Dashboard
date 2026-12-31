@@ -28,6 +28,12 @@ export const isOpen = () => !!UI;
 export async function exportExcel(api){ A = api; if (!A.P.proj) return; A.P.proj.zb = norm(A.P.proj.zb); if (!ZB().rows.some(r => r.t === "item")) return A.toast("No BOQ yet — Costing → BOQ (house format) builds it", 3000); syncFloors(); await exportXls(); }
 /* for tests and the AI: the BOQ worked out — every item with its floors and total */
 export function model(api){ A = api; A.P.proj.zb = norm(A.P.proj.zb); syncFloors(); return calc(); }
+/* every BOQ item's Measurement lines, numbered as the workbook numbers them, with the measurements each was taken from (its; none: typed, or
+   steel worked out from a concrete item), for the backup drawing -> {items: [{id, no, what, unit, rows: [{sn, its, q}]}], unused: conditions in no item} */
+export function marks(api){
+  const C = model(api); return {unused: C.unused.map(c => c.id), items: mainRows(C, true).filter(x => x.k === "item").map(x => { const g = C.items.get(x.r.id); let sn = 0;
+    return {id: x.r.id, no: fullNo(x.r), what: short(whatOf(x.r), 60), unit: x.r.unit || "", rows: g ? g.fls.flatMap(f => f.lines.map(l => ({sn: ++sn, its: l.its, q: l.zero ? 0 : (l.q || 0) * f.x}))) : []}; })};
+}
 export async function library(api){ A = api || A; return libLoad(); }
 export function addFromLibrary(api, keys){ A = api; A.P.proj.zb = norm(A.P.proj.zb); return libLoad().then(L => { const n = insertLib(L, new Set(keys)); A.save(); return n; }); }
 
@@ -132,7 +138,7 @@ function linkLines(lk, flOf, memo, repOf){   // quantities of one floor: a line'
     const keys = new Map(), lines = []; A.P.proj.items.filter(i => i.cond === c.id && repOf(i)).forEach(i => { const k = flOf(i), n = repOf(i); keys.set(n + "|" + k, [k, n]); });
     keys.forEach(([k, n], kn) => { let B = memo.bill.get(kn); if (!B) { B = A.billLines(it => flOf(it) === k && repOf(it) === n); memo.bill.set(kn, B); }
       const l = B.find(x => x.kind === "asm" && x.c.id === c.id && x.a.id === a.id); if (!l || l.err) return;
-      lines.push({d: c.name + " → " + a.name + (a.f ? " (" + a.f + (+a.w ? " + " + a.w + " % waste" : "") + ")" : ""), fl: k ? flName(k) : "", q: l.qty / n, m: n > 1 ? n : 0, sign: 1, src: c.name, asm: true}); });
+      lines.push({d: c.name + " → " + a.name + (a.f ? " (" + a.f + (+a.w ? " + " + a.w + " % waste" : "") + ")" : ""), fl: k ? flName(k) : "", q: l.qty / n, m: n > 1 ? n : 0, sign: 1, src: c.name, asm: true, its: A.P.proj.items.filter(i => i.cond === c.id && flOf(i) === k && repOf(i) === n).map(i => i.id)}); });
     return {lines, unit: a.unit, name: c.name + " → " + a.name};
   }
   const qt = lk.qt || "q", key = c.id + "|" + qt; let ML = memo.ml.get(key);
@@ -145,8 +151,8 @@ function linkLines(lk, flOf, memo, repOf){   // quantities of one floor: a line'
   by.forEach(({k, n, rs}) => {
     const want = A.condQ(c, qt, it => flOf(it) === k && repOf(it) === n), exp = want ? want.v / n : 0, m = n > 1 ? n : 0, got = rs.reduce((a, r) => a + r.qty, 0);
     if (Math.abs(got - exp) > Math.max(0.01, Math.abs(exp) * 1e-4)) {   // (rows that do not add up to the takeoff's own figure: the figure, as one row)
-      lines.push({d: name + " — as measured on " + (k || "the drawings") + " (" + rs.length + " measurements)", fl: k ? flName(k) : "", q: exp, m, sign: 1, src: c.name}); issue = issue || c.name + ": a floor's rows did not add up exactly — its total used"; return; }
-    rs.forEach(r => lines.push({d: (r.it.label || defName(r.it, c)) + (r.note ? " — " + r.note : ""), pg: A.pageName(r.it), fl: k ? flName(k) : "", m, sign: r.sign, nos: r.nos, L: r.A != null ? r.A : r.L, W: r.W, H: r.H, F: r.F, q: r.qty, zero: r.zero, src: c.name, area: r.A != null}));
+      lines.push({d: name + " — as measured on " + (k || "the drawings") + " (" + rs.length + " measurements)", fl: k ? flName(k) : "", q: exp, m, sign: 1, src: c.name, its: [...new Set(rs.map(r => r.it.id))]}); issue = issue || c.name + ": a floor's rows did not add up exactly — its total used"; return; }
+    rs.forEach(r => lines.push({d: (r.it.label || defName(r.it, c)) + (r.note ? " — " + r.note : ""), pg: A.pageName(r.it), fl: k ? flName(k) : "", m, sign: r.sign, nos: r.nos, L: r.A != null ? r.A : r.L, W: r.W, H: r.H, F: r.F, q: r.qty, zero: r.zero, src: c.name, area: r.A != null, its: [r.it.id]}));
   });
   return {lines, unit, name, issue};
 }
