@@ -418,6 +418,8 @@ table.sh .ds{font-size:10.5px;color:var(--muted)}
 .dlg .cand{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin:4px 0;cursor:pointer}
 .dlg .cand:hover{border-color:var(--purple)}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:8px 16px;border-radius:8px;font-size:12px;display:none;z-index:20;max-width:90vw;text-align:center}
+#toast .tundo{pointer-events:auto;margin-left:10px;padding:3px 12px;border:1px solid rgba(255,255,255,.7);border-radius:6px;background:#fff;color:#0f2942;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
+#toast .tundo:hover{background:#e0f2fe}#toast .tundo:focus-visible{outline:2px solid #e8a33d;outline-offset:2px}
 
 /* Claude panel */
 #aiPanel{position:fixed;top:var(--tb,var(--hh));right:0;bottom:0;width:min(400px,100vw);background:#fff;border-left:1px solid var(--line);box-shadow:-6px 0 24px rgba(15,41,66,.14);z-index:9;display:none;flex-direction:column}
@@ -2189,7 +2191,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-31k"></script>
+<script type="module" src="takeoff.js?v=2026-12-31l"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
