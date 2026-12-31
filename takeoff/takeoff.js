@@ -13856,8 +13856,9 @@ async function floorTitleIn(pk, b){
     const i = pk.lastIndexOf(":"), all = textLines(await pageTexts(pk.slice(0, i), +pk.slice(i + 1))).filter(l => l && l.s && Math.abs(Math.sin(l.r || 0)) < 0.2);
     const L = all.filter(l => /\b(PLAN|FLOOR)\b/i.test(l.s) && (FLOOR_RX.test(l.s) || /\bFLOOR\b|BASEMENT|ROOF|LEVEL|MEZZ|PODIUM|PENTHOUSE|STOREY/i.test(l.s)));
     const W = b[2] - b[0], H = b[3] - b[1], inX = l => l.cx >= b[0] - 0.1 * W && l.cx <= b[2] + 0.1 * W;
-    for (const z of [l => l.cy >= b[1] && l.cy <= b[3], l => l.cy > b[3] && l.cy <= b[3] + 0.25 * H, l => l.cy < b[1] && l.cy >= b[1] - 0.25 * H]) {
-      const c = L.filter(l => inX(l) && z(l)).sort((p, q) => (/\bPLAN\b/i.test(q.s) - /\bPLAN\b/i.test(p.s)) || q.h - p.h); if (c.length) { const n = floorTitleOf(c[0], all); if (n) return n; } }
+    const says = l => /\bPLAN\b/i.test(l.s) || FLOOR_RX.test(l.s);   // (first a line that is a plan's title or names a floor; "OPENING IN FLOOR SLAB" only when there is none)
+    for (const own of [true, false]) for (const z of [l => l.cy >= b[1] && l.cy <= b[3], l => l.cy > b[3] && l.cy <= b[3] + 0.25 * H, l => l.cy < b[1] && l.cy >= b[1] - 0.25 * H]) {
+      const c = L.filter(l => says(l) === own && inX(l) && z(l)).sort((p, q) => (/\bPLAN\b/i.test(q.s) - /\bPLAN\b/i.test(p.s)) || q.h - p.h); if (c.length) { const n = floorTitleOf(c[0], all); if (n) return n; } }
   } catch (e) {}
   return "";
 }
@@ -18374,9 +18375,9 @@ function sheetKindOf(t){   // a sheet's title -> [kind, why it is not counted]
   return plan || FLOOR_RX.test(u) || /\bFLOOR\b|\bLEVEL\b/.test(u) ? ["plan", ""] : ["", ""];
 }
 async function sheetsOf(L){
-  const out = []; for (const o of L) { const key = keyOf(o.f.id, o.i), T = await pageSeen(o.f.id, o.i), sz = await pageSize(o.f.id, o.i), sh = Object.assign({}, sz ? sheetGuessFor(T, sz) : {}, Object.fromEntries(Object.entries((P.proj.sheets || {})[key] || {}).filter(([, v]) => v)));
+  await floorsReady; const out = []; for (const o of L) { const key = keyOf(o.f.id, o.i), T = await pageSeen(o.f.id, o.i), sz = await pageSize(o.f.id, o.i), sh = Object.assign({}, sz ? sheetGuessFor(T, sz) : {}, Object.fromEntries(Object.entries((P.proj.sheets || {})[key] || {}).filter(([, v]) => v)));
     const low0 = v => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), other = t => (String(t || "").toUpperCase().match(/\b[A-Z]{1,3}-? ?\d{2,4}\b/g) || []).some(x => low0(x) !== low0(sh.no));   // ("KEY PLAN - A-101", "SEE 3/A-102": another sheet's name, not this one's)
-    let title = other(sh.title) && !((P.proj.sheets || {})[key] || {}).title ? "" : sh.title || "", [kind, why] = sheetKindOf(title);
+    let title = (other(sh.title) || (FT && FT.levelLine(sh.title))) && !((P.proj.sheets || {})[key] || {}).title ? "" : sh.title || "", [kind, why] = sheetKindOf(title);
     if (!kind) { const hs = textLines(T).filter(l => l.s.length < 60 && !other(l.s) && sheetKindOf(l.s)[0]).sort((a, b) => b.h - a.h)[0], m = textLines(T).map(l => l.h).sort((a, b) => a - b); if (hs && hs.h > 1.25 * (m[m.length >> 1] || 6)) { title = title || hs.s.trim(); [kind, why] = sheetKindOf(hs.s); } }   // (no title in the title block: the drawing's own title, written larger than the rest)
     const fm = FLOOR_RX.exec(title.toUpperCase()), floor = sh.floor || (fm ? fm[1] : ""); out.push({f: o.f, i: o.i, n: o.n, key, no: sh.no || "", rev: String(sh.rev || ""), title, floor, bldg: sh.bldg || "", kind, why, tick: !why}); }
   const nm = o => o.no || o.title || pageName({file: o.f.id, page: o.i}), low = v => String(v).toUpperCase().replace(/[^A-Z0-9]/g, ""), at = o => P.proj.files.indexOf(o.f) * 1e5 + o.i;
@@ -21664,7 +21665,7 @@ const finH = row => !row ? 0 : +row.clr > 0 ? +row.clr : +row.h > 0 && +row.slab
 /* the floors of these sheets, with what the sections, the framing sheets and the notes say -> {rows, rest: rows of other sheets, odd: what could not be used, sure: which slab is over which floor} */
 async function floorRead(U){
   await Promise.all([floorsReady, measReady, slabsReady, reqReady]); if (!FT) return null;
-  const old = P.proj.floorTbl || [], odd = [], nm = u => (u.r && u.title) || u.no || u.title || keyName(u.key), b0 = u => u.bldg ? flLow(u.bldg) + "|" : "", strip = t => flLow(t).replace(/\b(plans?|layouts?|beams?|slabs?|framing|floors?)\b/g, " ").replace(/\s+/g, " ").trim();
+  const old = P.proj.floorTbl || [], odd = [], nm = u => (u.r && u.title) || (u.f.cad ? "" : u.no || u.title) || keyName(u.key), b0 = u => u.bldg ? flLow(u.bldg) + "|" : "", strip = t => flLow(t).replace(/\b(plans?|layouts?|beams?|slabs?|framing|floors?)\b/g, " ").replace(/\s+/g, " ").trim();
   const fk = u => b0(u) + (!u.floor ? "u" + u.id : u.n != null ? "n" + u.n : u.lv.length > 1 ? "l" + u.lv.join(",") : "t" + strip(u.floor)), LN = new Map(), page = async u => { if (!LN.has(u.key)) LN.set(u.key, textLines(await pageSeen(u.f.id, u.i))); return LN.get(u.key); }, lines = async u => { const L = await page(u); return u.r ? L.filter(l => inArea(u.r, [l.cx, l.cy])) : L; };
   const plans = U.filter(u => !u.stop && u.tick && ["plan", "second plan", "services", ""].includes(u.kind)), FG = new Map(), rows = [];
   { const F = U.filter(u => !u.stop && u.tick && u.kind === "frame" && !u.frame.low), pk = FT.framePick(F.map(u => ({id: u.id, floor: fk(u), frame: u.frame}))); F.forEach(u => { const p = pk.get(u.id); if (!p || !(p.beams || p.slab)) return; const k = fk(u), g = FG.get(k) || {k, n: u.n, lv: u.lv, name: u.floor ? floorTitleName(u.floor) : nm(u), ids: [], us: []}; g.ids.push(u.id); g.us.push(u); FG.set(k, g); }); }
@@ -21674,22 +21675,26 @@ async function floorRead(U){
   if (rows.length === 1 && G.length === 1 && !used.size && (rows[0].n == null || G[0].n == null)) { link(rows[0], G[0]); how.sure = false; }
   G.forEach(g => { if (!used.has(g.k)) rows.push({k: "f" + g.k, name: how.how === "above" && !/slab/i.test(g.name) ? g.name + " slab" : g.name, n: g.n, lv: g.lv, at: [], frames: g.ids.slice(), src: {}, said: {}, diff: []}); });
   /* floor to floor: the levels on the sections and elevations, else on any sheet that has them; then the notes */
-  const one = L => [...new Map(L.map(u => [u.key, Object.assign({}, u, {r: null})])).values()]; let H = new Map(); const N = {h: [], clr: [], bd: []};
+  const one = L => [...new Map(L.map(u => [u.key, Object.assign({}, u, {r: null}, U.filter(q => q.key === u.key).length > 1 ? {title: ""} : null)])).values()]; let H = new Map(); const SB = new Map(), ptf = u => +((P.proj.scales[u.key] || {}).ptPerFt) || 0; const N = {h: [], clr: [], bd: []};
   for (const set of [U.filter(u => u.kind === "section" || u.kind === "elevation"), U]) { if (H.size) break; const o1 = [];
-    for (const u of one(set)) { const R = FT.readLevels(await page(u)); if (R.levels.length < 2) continue; const h = FT.heightsOf(R.levels); o1.push(...R.odd.concat(h.odd).map(t => nm(u) + " — " + t));
+    for (const u of one(set)) { const R = FT.readLevels(await page(u), false, ptf(u)); if (R.levels.length < 2) continue; const h = FT.heightsOf(R.levels), Q = FT.readSlabs(await page(u), R, h.h); if (!Q.odd.length && Q.t.size < h.h.size && u.f.cad && S.texts[u.key]) FT.readSlabs(textLines(S.texts[u.key]), R, h.h).t.forEach((q, n) => { if (!Q.t.has(n)) Q.t.set(n, {ft: q.ft, s: q.s + " (dimensions on a layer that is off)"}); });   // (many a section's dimensions are switched off: they add up to its levels, or are not read)
+      o1.push(...R.odd.concat(h.odd, Q.odd).map(t => nm(u) + " — " + t));
+      Q.t.forEach((q, n) => { const w = SB.get(n); if (!w) SB.set(n, {v: q.ft, s: nm(u) + ": " + q.s}); else if (Math.abs(w.v - q.ft) > 0.02) { w.bad = true; o1.push(`two slabs over one floor: ${w.s}; ${nm(u)}: ${q.s}`); } });
       h.h.forEach((q, n) => { const w = H.get(n); if (!w) H.set(n, {v: q.ft, s: nm(u) + ": " + q.s}); else if (Math.abs(w.v - q.ft) > 0.02) { w.bad = true; o1.push(`two heights for one floor: ${w.s}; ${nm(u)}: ${q.s}`); } }); } odd.push(...o1); }
   /* else the levels in the framing plans' own titles: "… AT +15'-0" T.O.C LEVEL (FIRST FLOOR SLAB)" */
   if (!H.size && TL.levels.length > 1) { const h = FT.heightsOf(TL.levels); h.h.forEach((q, n) => H.set(n, {v: q.ft, s: "the framing plans' levels: " + q.s})); odd.push(...TL.odd.concat(h.odd)); }
+  /* else each floor's own level, written on its plan */
+  if (!H.size) { const own = []; for (const u of plans) if (u.n != null ? u.n < 900 : u.floor && !u.lv.length && !/\b(TYP|TYPICAL|TO|ROOF)\b/i.test(u.floor)) own.push({n: u.n, name: u.floor ? floorTitleName(u.floor) : nm(u), lines: await lines(u)}); const Q = FT.planLevels(own), h = FT.heightsOf(Q.levels); h.h.forEach((q, n) => H.set(n, {v: q.ft, s: "the plans' own levels: " + q.s})); if (Q.levels.length) odd.push(...Q.odd.concat(h.odd)); }
   for (const u of one(U)) { const q = FT.readNotes(await page(u)); ["h", "clr", "bd"].forEach(f => q[f].forEach(x => N[f].push(Object.assign({}, x, {s: nm(u) + ": “" + x.s + "”"})))); }
   const note = (L, n, f, what, name) => { const q = FT.noteFor(L, n, f); if (q && q.twice) { odd.push(`${name}: two ${what} in the notes (${q.twice.slice(0, 3).join("; ")})`); return null; } return q; };
   const gen = []; for (const u of one(U)) if (u.kind !== "frame") (await page(u)).forEach(l => { if (/\bSLABS?\b/i.test(l.s)) { const t = slabThk(l.s); if (t) gen.push({t, s: nm(u) + ": “" + l.s.trim().slice(0, 70) + "”"}); } });
   const BSZ = new Map(); for (const u of one(U)) if (MEAS) MEAS.beamSchedule(await page(u)).sizes.forEach((z, m) => { if (!BSZ.has(m)) BSZ.set(m, z); });
-  for (const r of rows) { const L = r.lv && r.lv.length > 1 ? r.lv.map(n => H.get(n)) : [r.n == null ? null : H.get(r.n)], F = G.filter(g => g.ids.some(id => r.frames.includes(id))).flatMap(g => g.us); let q;
-    if (L[0] && L.every(x => x && !x.bad && Math.abs(x.v - L[0].v) < 0.02)) r.said.h = L[0]; else if ((q = note(N.h, r.n, "ft", "floor heights", r.name))) r.said.h = {v: q.ft, s: q.s};
+  for (const r of rows) { const nn = FT.storeysOf(r, [...H.keys()]), all = M => nn.map(n => M.get(n)), agree = L => L.length > 0 && L.every(x => x && !x.bad && Math.abs(x.v - L[0].v) < 0.02), L = all(H), F = G.filter(g => g.ids.some(id => r.frames.includes(id))).flatMap(g => g.us); let q;
+    if (agree(L)) r.said.h = L[0]; else if ((q = note(N.h, r.n, "ft", "floor heights", r.name))) r.said.h = {v: q.ft, s: q.s};
     if ((q = note(N.clr, r.n, "ft", "ceiling heights", r.name))) r.said.clr = {v: q.ft, s: q.s};
     const T = [], D = []; for (const u of F) { const Q = await lines(u); Q.forEach(l => { const t = slabThk(l.s); if (t) T.push({t, s: nm(u) + ": “" + l.s.trim().slice(0, 70) + "”"}); });
       const at = P.proj.items.filter(i => i.beamAuto && +i.bd > 0 && i.kind === "shape" && keyOf(i.file, i.page) === u.key && (!u.r || boxHas(i, u.r))); if (at.length) at.forEach(i => D.push({v: +i.bd, w: polyLen(i.pts), m: 1})); else Q.forEach(l => { const b = beamLbl(l.s), z = b && (b.size || (b.names || []).map(x => BSZ.get(x)).find(Boolean)); if (z && !(b.mark === "" && !b.size)) D.push({v: Math.max(...z) / 12, w: 1}); }); }
-    const V = [...new Set((T.length ? T : gen).map(x => x.t))], W = T.length ? T : gen; if (V.length === 1) r.said.slab = {v: V[0] / 12, s: W[0].s}; else if (V.length > 1) odd.push(`${r.name}: slabs of ${V.map(v => v + "\"").join(", ")} are written — give the one most of it has`);
+    const V = [...new Set((T.length ? T : gen).map(x => x.t))], W = T.length ? T : gen; if (!T.length && agree(all(SB))) r.said.slab = SB.get(nn[0]); else if (V.length === 1) r.said.slab = {v: V[0] / 12, s: W[0].s}; else if (V.length > 1) odd.push(`${r.name}: slabs of ${V.map(v => v + "\"").join(", ")} are written — give the one most of it has`);
     const us = FT.usual(D); if (us) r.said.bd = {v: us.v, s: (D[0].m ? "the beams measured on " : "the beam sizes on ") + [...new Set(F.map(nm))].join(", ") + (us.n > 1 ? `: ${Math.round(us.share * 100)} % of them, ${us.n} depths` : "")}; else if ((q = note(N.bd, r.n, "in", "beam depths", r.name))) r.said.bd = {v: q.in / 12, s: q.s}; }
   /* what was confirmed or typed before stays; what the drawing now says instead is named beside it */
   const ids = new Set(U.map(u => u.id)); rows.forEach(r => { const w = old.find(q => q.k === r.k); r.id = w ? w.id : uid("FT"); r.ok = !!(w && w.ok); if (w && w.ok && w.frames) { const f = w.frames.filter(id => ids.has(id)); if (f.length || !w.frames.length) r.frames = f; }
