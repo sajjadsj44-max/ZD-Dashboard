@@ -618,7 +618,19 @@ function draftPush(pts, arc){
   S.draft.push(...pts); S.draftSteps.push(pts.length); S.draftRedo = [];
   if (S.tool === "measure") S.measure = S.draft.slice();
 }
-function draftClear(){ S.draft = []; S.draftSteps = []; S.draftArcs = []; S.arcMode = 0; S.arcMid = null; S.typed = ""; }
+function draftClear(){ S.draft = []; S.draftSteps = []; S.draftArcs = []; S.arcMode = 0; S.arcMid = null; S.typed = ""; S.hold = null; }
+/* Pan (H) or Zoom box (Z) pressed while a shape is being drawn: its points wait in S.hold, still shown, and the tool comes back with them after
+   the zoom, after one drag of the sheet, or at once with Esc, Enter or a right-click (AutoCAD's 'PAN and 'ZOOM). Another tool drops them, as ever. */
+const HOLD_KEYS = ["draft", "draftSteps", "draftArcs", "draftRedo", "arcMode", "arcMid", "typed"], viewTool = t => t === "pan" || t === "zoomwin";
+function holdDraft(t){
+  if (!S.hold) { const h = {tool: S.tool, cond: S.cond}; HOLD_KEYS.forEach(k => { h[k] = S[k]; }); draftClear(); S.draftRedo = []; S.hold = h; S.prevTool = h.tool; }
+  toolShow(t);
+}
+function holdBack(){   // the tool and its points again -> true if there were any
+  const h = S.hold; if (!h) return false; S.hold = null;
+  if (h.cond !== S.cond) { setTool(h.tool); return true; }   // another condition picked meanwhile: its points were for the one before
+  HOLD_KEYS.forEach(k => { S[k] = h[k]; }); toolShow(h.tool); return true;
+}
 function draftBack(){   // take back the last step of the shape being drawn -> true if there was one
   if (S.arcMid) { S.arcMid = null; draw(); return true; }
   if (S.arcMode) { S.arcMode = 0; hint(); draw(); return true; }
@@ -632,11 +644,13 @@ function draftBack(){   // take back the last step of the shape being drawn -> t
   draftBtns(); draw(); return true;
 }
 function undoAny(){
+  holdBack();
   if (S.drag && (S.drag.vertex != null || S.drag.side != null || S.drag.move)) return cancelDrag();
   if (draftBack()) return;
   S.draftRedo = []; undo();
 }
 function redoAny(){
+  holdBack();
   const st = S.draftRedo && S.draftRedo.length ? S.draftRedo[S.draftRedo.length - 1] : null;
   if (st && DRAFT_TOOLS.indexOf(S.tool) >= 0) { S.draftRedo.pop(); const keep = S.draftRedo; draftPush(st.pts, st.arc); S.draftRedo = keep; draftBtns(); draw(); return; }
   redo();
@@ -644,8 +658,8 @@ function redoAny(){
 const undoEntry = e => typeof e === "string" ? {js: e, label: ""} : e;
 function draftBtns(){
   const u = S.undo.length ? undoEntry(S.undo[S.undo.length - 1]).label : "", r = S.redo.length ? undoEntry(S.redo[S.redo.length - 1]).label : "";
-  $("bUndo").disabled = !S.draft.length && !S.undo.length; $("bRedo").disabled = !(S.draftRedo && S.draftRedo.length) && !S.redo.length;
-  $("bUndo").title = S.draft.length ? "Undo the last point (Ctrl+Z)" : "Undo" + (u ? ": " + u : "") + " (Ctrl+Z)";
+  $("bUndo").disabled = !S.draft.length && !S.hold && !S.undo.length; $("bRedo").disabled = !(S.draftRedo && S.draftRedo.length) && !S.redo.length;
+  $("bUndo").title = S.draft.length || S.hold ? "Undo the last point (Ctrl+Z)" : "Undo" + (u ? ": " + u : "") + " (Ctrl+Z)";
   $("bRedo").title = S.draftRedo && S.draftRedo.length ? "Redo the point (Ctrl+Y)" : "Redo" + (r ? ": " + r : "") + " (Ctrl+Y)";
 }
 function undo(){ if (!S.undo.length) return; const e = undoEntry(S.undo.pop()); S.redo.push({js: snapshot(), label: e.label}); restore(e.js); toast("Undone" + (e.label ? ": " + e.label : ""), 1600); }
@@ -2169,10 +2183,9 @@ function snapAt(q, ex){   // ex(item, i): points of the drawing's own takeoff to
   (P.proj.items || []).forEach(it => { if (it.file === S.fileId && it.page === S.pageNo && !hiddenItem(it)) it.pts.forEach((p, i) => { if (!ex || !ex(it, i)) take(p, "point", 1); }); });
   if (S.draft.length >= 2 && isAreaDraft()) take(S.draft[0], "first point", 0);
   if ($("snapOn").checked && g && g.segs.length) {
-    const c = g.cell, x0 = Math.floor((q[0] - r) / c), x1 = Math.floor((q[0] + r) / c), y0 = Math.floor((q[1] - r) / c), y1 = Math.floor((q[1] + r) / c), ids = new Set();
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) (g.grid.get(x + "," + y) || []).forEach(i => ids.add(i));
     const near = [];
-    ids.forEach(i => { const s = g.segs[i], a = [s[0], s[1]], b = [s[2], s[3]]; if (!(s[4] & 8) && distSeg(q, a, b) <= r) near.push([a, b, i]); });   // (not a clip path: never drawn — a picture's strip edges, a viewport's frame)
+    segsIn(g, q[0] - r, q[1] - r, q[0] + r, q[1] + r).forEach(i => {   // (never a line that is not shown: its layer switched off, by hand or by Clean drawing)
+      const s = g.segs[i], a = [s[0], s[1]], b = [s[2], s[3]]; if (!(s[4] & 8) && distSeg(q, a, b) <= r) near.push([a, b, i]); });   // (not a clip path: never drawn — a picture's strip edges, a viewport's frame)
     const K = snapKinds(), from = S.drag ? null : S.draft[S.draft.length - 1];
     if (K.endpoint) near.forEach(([a, b]) => { take(a, "endpoint", 1); take(b, "endpoint", 1); });
     if (K.intersection && near.length < 80) for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) { const x = segX(near[i][0], near[i][1], near[j][0], near[j][1]); if (x) take(x, "intersection", 1); }
@@ -2186,7 +2199,7 @@ function snapAt(q, ex){   // ex(item, i): points of the drawing's own takeoff to
         const t = curveTangent(ch.pts, from); if (t) take(t, "tangent", 0.9); });
     }
   }
-  if ($("snapOn").checked && g && g.segs.length && snapKinds().center) curveCentres(g).forEach(o => take(o.c, "centre", 2.2));   // the centre of an arc or circle: the cursor is near the centre, not the curve
+  if ($("snapOn").checked && g && g.segs.length && snapKinds().center) { const off = layerOffIx(g); curveCentres(g).forEach(o => { if (!off || !off.has(g.segs[o.i][7])) take(o.c, "centre", 2.2); }); }   // the centre of an arc or circle: the cursor is near the centre, not the curve
   if (!best && $("snapOn").checked) best = inkSnap(q, r);   // a drawing stored as a picture (scan, Print to PDF): its own ink
   return best;
 }
@@ -2236,12 +2249,12 @@ function curveTangent(pts, p){
       if (dist(q, p) > 1e-6) best = best || q; } }
   return best;
 }
-/* every circular curve of the page's lines -> [{c, R}] (found once, kept on the page's line index) */
+/* every circular curve of the page's lines -> [{c, R, i: one of its lines}] (found once, kept on the page's line index) */
 function curveCentres(g){
   if (g.centres) return g.centres;
   const out = [], seen = new Set();
   for (let i = 0; i < g.segs.length && out.length < 4000; i++) { if (!(g.segs[i][4] & 1) || seen.has(i)) continue;
-    const ch = curveChain(g, i); ch.ids.forEach(j => seen.add(j)); const c = curveCentre(ch.pts); if (c) out.push({c, R: dist(c, ch.pts[0])}); }
+    const ch = curveChain(g, i); ch.ids.forEach(j => seen.add(j)); const c = curveCentre(ch.pts); if (c) out.push({c, R: dist(c, ch.pts[0]), i}); }
   return g.centres = out;
 }
 /* the centre of a circular curve (first, middle and last point agree with the vertices in between within 3 %); null for any other curve */
@@ -4978,6 +4991,8 @@ function dimText(r){
 function stageCls(){ const t = S.tool, c = t === "pan" ? "pan" : t === "select" || t === "cadsel" ? "" : t === "lasso" ? "lasso" : t === "zoomwin" ? "zoomwin" : "draw";
   PANES.forEach(pn => { const dark = pn.el.stage.classList.contains("dark"); pn.el.stage.className = "stg" + (c ? " " + c : "") + (dark ? " dark" : ""); }); }
 function setTool(t){
+  if (viewTool(t) && (S.hold ? S.hold.cond === S.cond : S.draft.length && DRAFT_TOOLS.indexOf(S.tool) >= 0)) return holdDraft(t);   // looking about while a shape is drawn: its points wait
+  if (S.hold && (t === S.hold.tool || S.cmdEnd)) { holdBack(); if (t === S.tool) return; }
   if (S.cmdEnd && S.draft.length && ["draw", "ded", "measure", "fence", "splitarea", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0) { S.cmdEnd = 0; endDraft(); }   // a tool typed in the command line (ci, rec …) while a run is drawn: the run is finished first, not lost
   const keepSel = t === "select" || t === "splitarea" || t === "lasso" || t === "zoomwin" || t === "stamp" || t === "match";
   if (!keepSel) { S.sel = null; S.selPt = -1; S.selMark = null; S.multi.clear(); }
@@ -5018,20 +5033,24 @@ function setTool(t){
   if (t !== "cadsel" && t !== "cadxf" && t !== "pan" && t !== "zoomwin") S.cadSel = null;
   if (t !== "cadxf" && t !== "pan" && t !== "zoomwin") S.cadXf = null;
   S.cbox = null; S.cadHov = -1;
-  S.tool = t; draftClear(); S.draftRedo = []; S.measure = t === "measure" ? S.measure : null; S.press = null; S.lasso = null; S.zbox = null; S.hover = null;
+  draftClear(); S.draftRedo = []; S.measure = t === "measure" ? S.measure : null;
   if (ribRepeatable(t)) S.lastTool = t; S.nosOnce = 0;   // (Enter with nothing drawn or selected starts the last measuring tool again; a one-shape *N ends with its tool)
   if (t === "match" && S.sel) {
     const it = P.proj.items.find(i => i.id === S.sel);
     if (it && onPage(it) && !hiddenItem(it)) S.matchSource = matchSourceOf(it);
   }
+  toolShow(t);
+  if (t === "mk_stamp" && !S.stampNoPick) setTimeout(() => { if (S.tool === "mk_stamp") stampPicker().then(v => { if (!v && S.tool === "mk_stamp") setTool("select"); }); }, 0);
+  if (t === "fillet" || t === "chamfer") { if (S.fcSkip) S.fcSkip = false; else fcSetup(t); }
+}
+function toolShow(t){   // the tool in hand: its button, its ribbon tab, the cursor, the hint
+  S.tool = t; S.press = null; S.lasso = null; S.zbox = null; S.hover = null;
   document.querySelectorAll("#tools .tool[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
   { const mb = $("bMk"); if (mb) { mb.classList.toggle("on", mkIsTool(t)); const tl = mb.querySelector(".tl"); if (tl) tl.textContent = mkIsTool(t) ? MK_TOOL_NAMES[t] : "Markup"; } }
   ribFollow(t);
-  if (t === "mk_stamp" && !S.stampNoPick) setTimeout(() => { if (S.tool === "mk_stamp") stampPicker().then(v => { if (!v && S.tool === "mk_stamp") setTool("select"); }); }, 0);
   stageCls();
   stage().style.cursor = "";
   hint(); draw(); renderProps(); draftBtns();
-  if (t === "fillet" || t === "chamfer") { if (S.fcSkip) S.fcSkip = false; else fcSetup(t); }
 }
 function hint(){
   const c = S.cond ? cond(S.cond) : null, t = S.tool;
@@ -5067,6 +5086,7 @@ function hint(){
     zoomwin: "Zoom window: drag a box round the part to see (a click zooms in 2×).",
     match: S.matchSource ? `Matching ${S.matchSource.name} — click compatible area, linear or count objects to apply its properties; Esc finishes.` : "Click a source area, linear or count object (or select one before starting Match), then click compatible targets; Esc finishes."};
   let h = H[t] || MK_HINTS[t] || "";
+  if (S.hold) h = (t === "pan" ? "Drag to move the sheet" : "Drag a box round the part to see (a click zooms in 2×)") + " — the shape being drawn then goes on from its last point · Esc, Enter or right-click: back to it now.";
   if (cedHere()) h = cedHint();
   if (t === "cadxf") h = cadXfHint();
   if (S.arcMode) h = S.arcMid ? "Arc: click the end of the arc." : "Arc: click a point on the arc (then its end) · A again for straight.";
@@ -5123,7 +5143,7 @@ function onDown(e){
       const a = S.touches[ids[0]], b = S.touches[ids[1]]; S.pinch = {d: dist(a, b), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], v: Object.assign({}, S.view)}; S.drag = null; S.press = null; return; }
     if (ids.length === 1) { S.t1 = {top: S.undo[S.undo.length - 1] || null, d: S.draft.slice(), ds: (S.draftSteps || []).slice(), da: (S.draftArcs || []).slice(), am: S.arcMid, amode: S.arcMode, box: !!S.box, lasso: !!S.lasso, zbox: !!S.zbox};   // what this tap changes, so a pinch's second finger can take it back
       MUT_SRC = "tap"; Promise.resolve().then(() => { MUT_SRC = null; }); }   // only commits made synchronously by THIS tap are marked
-    if (ids.length === 1 && !S.draft.length && (S.tool === "select" || S.tool === "pan")) { const cx = e.clientX, cy = e.clientY;   // touch: press and hold for the right-click menu (tablets)
+    if (ids.length === 1 && !S.draft.length && !S.hold && (S.tool === "select" || S.tool === "pan")) { const cx = e.clientX, cy = e.clientY;   // touch: press and hold for the right-click menu (tablets)
       S.lp = {sp, t: setTimeout(() => { if (!S.lp) return; S.lp.fired = true; cancelDrag0(); ctxOpen(sp, {clientX: cx, clientY: cy}); }, 550)}; }
   }
   if (e.button === 2 && S.draft.length && ["draw", "ded", "measure", "fence", "splitarea", "mk_polyline", "mk_polygon"].indexOf(S.tool) >= 0) { e.preventDefault(); return endDraft(); }   // right-click ends the line / area
@@ -5263,9 +5283,9 @@ function onUp(e){
     if (it && D.moved && L) mutate(() => { it.lo = L.lo.map(v => Math.round(v * 100) / 100); }, "Move label"); else draw(); return; }
   if (S.drag && S.drag.mh != null) { const D = S.drag, m = objById(D.mark); S.drag = null;
     if (m && D.moved) { const np = m.pts.map(q => q.slice()); m.pts = D.orig; mutate(() => { m.pts = np; m.mod = new Date().toISOString(); }, "Edit " + (MARK_TOOLS[m.type] || "markup").toLowerCase()); } else draw(); return; }
-  if (S.drag && S.drag.pan && S.drag.rc && !S.drag.rcMoved) { S.drag = null; stage().classList.remove("panning"); ctxOpen(evPos(e), e); return; }
+  if (S.drag && S.drag.pan && S.drag.rc && !S.drag.rcMoved) { S.drag = null; stage().classList.remove("panning"); if (!holdBack()) ctxOpen(evPos(e), e); return; }
   if (S.lasso) { lassoEnd(); return; }
-  if (S.zbox) { zoomBoxEnd(); return; }
+  if (S.zbox) { const h = S.hold; zoomBoxEnd(); if (h) onMove(e); return; }   // (the shape goes on from under the cursor)
   if (S.cbox) { cadSelUp(); return; }
   if (S.press) { const pr = S.press; S.press = null; pressClick(pr); }
   if (S.box) boxSelect();
@@ -5274,7 +5294,9 @@ function onUp(e){
     if (it && D.moved) { const pts = cleanPoly(it.pts), same = pts.length === D.orig.length; it.pts = D.orig; if (D.arcs) it.arcs = D.arcs; if (pts.length === D.orig.length && pts.every((q, i) => dist(q, D.orig[i]) < 1e-6)) return refresh(); mutate(() => { it.pts = pts; if (!same) delete it.arcs; qaMoved(it); }, "Move a side"); if (crossed(it)) toast(crossMsg, 6000); else if (D.say) toast(D.say, 2600); } else draw(); return; }
   if (S.drag && S.drag.vertex != null && S.drag.moved) { const D = S.drag, it = P.proj.items.find(i => i.id === D.item);
     if (it) { const pts = it.pts.slice(); it.pts = D.orig; if (D.arcs) it.arcs = D.arcs; mutate(() => { it.pts = pts; if (D.ins) delete it.arcs; qaMoved(it); }, D.ins ? "Add point" : "Move point"); if (D.ins) S.lastIns = {id: it.id, vi: D.vertex, t: Date.now()}; if (crossed(it)) toast(crossMsg, 6000); } }
+  const seen = S.hold && S.tool === "pan" && S.drag && S.drag.pan && Math.abs(S.view.tx - S.drag.v.tx) + Math.abs(S.view.ty - S.drag.v.ty) > 3;
   S.drag = null; stage().classList.remove("panning");
+  if (seen) { holdBack(); onMove(e); }   // the sheet moved: on with the shape being drawn
 }
 const qaMoved = it => { if (it.qa === "checked") { it.qa = ""; it.qaNote = "outline changed after it was checked"; }
   const v = verOf(it); if (v && v !== "manual") it.ver = {st: "manual", note: "outline edited by hand (was: " + VER_NAMES[v] + ")" + (it.ver.note ? " — " + it.ver.note : ""), by: "", at: new Date().toISOString()}; };
@@ -5549,7 +5571,7 @@ function zoomBoxEnd(){
   else { const a = toBase(Math.min(z.a[0], z.b[0]), Math.min(z.a[1], z.b[1])), b = toBase(Math.max(z.a[0], z.b[0]), Math.max(z.a[1], z.b[1]));
     const s2 = Math.max(0.05, Math.min(5000, Math.min(st.clientWidth / (b[0] - a[0]), st.clientHeight / (b[1] - a[1]))));
     S.view = {s: s2, tx: st.clientWidth / 2 - (a[0] + b[0]) / 2 * s2, ty: st.clientHeight / 2 - (a[1] + b[1]) / 2 * s2}; applyView(); renderHi(); }
-  setTool(S.prevTool && S.prevTool !== "zoomwin" ? S.prevTool : "select");
+  if (!holdBack()) setTool(S.prevTool && S.prevTool !== "zoomwin" ? S.prevTool : "select");
 }
 function zoomTo(ids){ zoomPts([...ids].map(objById).filter(onPage).flatMap(o => o.cond ? itemPoly(o) : o.pts)); }
 function zoomPts(pts){   // these points of the page, filling the drawing area
@@ -5628,6 +5650,27 @@ function addCount(p){
     if (!it) { it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: [], nos: 1, label: ""}; P.proj.items.push(it); }
     it.pts.push(p); if (it.cond !== c.id) S.cond = it.cond;   // (a floor's own count: the condition follows to it)
   }, "Count " + c.name);
+}
+/* the measurement of the same condition a shape just drawn lies on (over half of the smaller one, or a run along half its length): that quantity
+   now counts twice. What the condition's own cut-outs take off is not counted, so a shape drawn in a void is not one. */
+function dupOf(it){
+  const c = cond(it.cond) || {}, k = itemScale(it) || 1; if (it.kind !== "shape" || c.type === "count") return null;
+  const b0 = plBox(itemPoly(it)), g = 0.5 * k, by = o => { const b = plBox(itemPoly(o)); return b[0] <= b0[2] + g && b[2] >= b0[0] - g && b[1] <= b0[3] + g && b[3] >= b0[1] - g; };   // (only what is near it is compared)
+  const L = P.proj.items.filter(o => o !== it && o.cond === it.cond && o.file === it.file && o.page === it.page && o.kind !== "open" && by(o));
+  if (c.type !== "area") return L.find(o => o.kind === "shape" && onTop(it, [o], k)) || null;
+  const A = itemPoly(it), a = polyArea(A), on = B => overlapSft(A, B, k) * k * k, cut = L.filter(o => o.kind === "ded").reduce((s, d) => s + on(itemPoly(d)), 0);
+  return L.find(o => { if (o.kind !== "shape") return false; const B = itemPoly(o), x = on(B) - cut; return x > 0.02 * a && x > 0.5 * (Math.min(a, polyArea(B)) - cut); }) || null;
+}
+function dupSay(it){   // never blocked: a notice with Undo -> true when there is one
+  const o = dupOf(it); if (!o) return false; const c = cond(it.cond), k = itemScale(o);
+  toastUndo("⚠ Already measured — this " + (c.type === "area" ? "outline" : "run") + " lies on " + (o.label ? "“" + o.label + "”" : c.type === "area" ? "an area" : "a run") + (k ? " (" + (c.type === "area" ? uArea(polyArea(itemPoly(o)) / k / k) : uLenT(polyLen(itemPoly(o), o.shape === "circle") / k)) + ")" : "") + " of " + c.name + ". The same place is now counted twice.", it.id);
+  return true;
+}
+function toastUndo(msg, id){   // a notice about a measurement just added, with a button that takes that one back (and nothing drawn since)
+  const top = S.undo[S.undo.length - 1], t = $("toast"), b = document.createElement("button");
+  toast(msg, 12000); b.type = "button"; b.className = "tundo"; b.textContent = "Undo"; t.appendChild(b);
+  b.onclick = () => { b.blur(); t.style.display = "none"; if (!P.proj || !P.proj.items.some(i => i.id === id)) return;
+    if (S.undo[S.undo.length - 1] === top) undo(); else { mutate(() => { P.proj.items = P.proj.items.filter(i => i.id !== id); }, "Take back the second outline"); toast("The second one is taken back", 1800); } };
 }
 async function finish(pts){
   const c = S.cond ? cond(S.cond) : null, t = S.tool, arcs = (S.draftArcs || []).filter(a => a[1] < pts.length).map(a => a.slice()), resume = S.resume;
@@ -5718,9 +5761,9 @@ async function finish(pts){
     if (dist(pts[0], pts[1]) < 0.5) { draw(); return; }
     const Q = polyPts(pts[0], pts[1], polySides()); if (c.type !== "area") Q.push(Q[0].slice());
     const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: Q, nos: nosNew(), label: ""};
-    mutate(() => { P.proj.items.push(it); }, "Polygon (" + polySides() + " sides)"); return;
+    mutate(() => { P.proj.items.push(it); }, "Polygon (" + polySides() + " sides)"); dupSay(it); return;
   }
-  if (t === "circle") { if (dist(pts[0], pts[1]) < 0.5) { draw(); return; } mutate(() => { P.proj.items.push({id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", shape: "circle", pts, nos: nosNew(), label: ""}); }); return; }
+  if (t === "circle") { if (dist(pts[0], pts[1]) < 0.5) { draw(); return; } const it = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", shape: "circle", pts, nos: nosNew(), label: ""}; mutate(() => { P.proj.items.push(it); }); dupSay(it); return; }
   const area = c.type === "area";
   if (area && (pts.length < 3 || polyArea(pts) < 1e-6)) { if (selfCross(pts)) toast("⚠ This outline crosses itself and its two halves cancel out (0 Sft) — nothing added. Draw it again without crossing the sides.", 7000); draw(); return; }   // a figure of eight with equal halves: said why, never dropped silently
   if (!area && pts.length < 2) { draw(); return; }
@@ -5736,6 +5779,7 @@ async function finish(pts){
   if (arcs.length) ni.arcs = arcs;
   mutate(() => { P.proj.items.push(ni); }, (t === "dedrect" ? "Rectangular cut-out" : ded ? "Deduction" : area ? "Area" : "Run") + " in " + c.name);
   if (area && crossed(ni)) toast(crossMsg, 7000);
+  else if (!ded && dupSay(ni)) return;
   else if (area && ded && itemScale(ni)) { const k = itemScale(ni), Q = itemPoly(ni); toast("Cut-out − " + uArea(polyArea(Q) / k / k) + " deducted from " + c.name, 2600); }
   else if (area && !ded && itemScale(ni)) { const k = itemScale(ni), Q = itemPoly(ni); toast((nm ? nm + " (named from the drawing) — " : "Area — ") + uArea(polyArea(Q) / k / k) + " · perimeter " + uLenT(polyLen(Q, true) / k), 3500); }   // what was just taken: its area and perimeter
   else if (nm) toast("Named " + nm + " from the drawing", 1800);
@@ -6061,6 +6105,8 @@ function drawNow(){
       else if (S.tool === "cal") live = (dist(D[0], D[D.length - 1])).toFixed(2) + " pt";
     }
   }
+  if (S.hold) { const D = S.hold.draft, t = S.hold.tool, col = t === "fence" ? "#ff7a00" : t === "splitarea" ? "#7c3aed" : /^(ded|dedrect|open)$/.test(t) ? "#d03b3b" : c && !/^(measure|angle|radius|cal)$/.test(t) ? c.color : "#0b0b0b";   // the shape waiting while the sheet is moved or zoomed
+    dyn.push(`<g class="held"><polyline points="${ptsS(D)}" fill="none" stroke="${col}" stroke-width="2"/>${D.map(p => { const q = toScr(p); return `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="3.5" fill="#fff" stroke="${col}" stroke-width="2"/>`; }).join("")}</g>`); }
   S.measures.forEach(m => {   // finished measurements stay until Esc
     if (m.t) { dyn.push(tmpMeasSvg(m, k)); return; }   // an angle / a radius
     dyn.push(`<polyline points="${ptsS(m)}" fill="none" stroke="#0b0b0b" stroke-width="2" stroke-dasharray="6 3"/>`);
@@ -6069,7 +6115,7 @@ function drawNow(){
   });
   if (S.snap && cur && ((S.tool !== "select" && S.tool !== "pan") || S.drag)) {
     const q = toScr(S.snap.p), t = S.snap.type;
-    if (/endpoint|point/.test(t)) dyn.push(`<rect x="${q[0] - 6}" y="${q[1] - 6}" width="12" height="12" fill="none" stroke="#1baf7a" stroke-width="2"/>`);
+    if (/endpoint|\bpoint/.test(t)) dyn.push(`<rect x="${q[0] - 6}" y="${q[1] - 6}" width="12" height="12" fill="none" stroke="#1baf7a" stroke-width="2"/>`);
     else if (/intersection/.test(t)) dyn.push(`<path d="M${q[0] - 6} ${q[1] - 6}L${q[0] + 6} ${q[1] + 6}M${q[0] + 6} ${q[1] - 6}L${q[0] - 6} ${q[1] + 6}" stroke="#1baf7a" stroke-width="2.2"/>`);
     else if (/perpendicular/.test(t)) dyn.push(`<path d="M${q[0] - 6} ${q[1] + 6}H${q[0] + 6}M${q[0] - 6} ${q[1] + 6}V${q[1] - 6}M${q[0] - 6} ${q[1] + 1}H${q[0] - 1}V${q[1] + 6}" fill="none" stroke="#1baf7a" stroke-width="2"/>`);
     else if (/polar/.test(t)) dyn.push(`<path d="M${q[0]} ${q[1] - 7}L${q[0] + 7} ${q[1]}L${q[0]} ${q[1] + 7}L${q[0] - 7} ${q[1]}Z" fill="none" stroke="#2b7de9" stroke-width="2"/>`);
@@ -15894,7 +15940,7 @@ function ctxShow(L, x, y){
 }
 function ctxOpen(sp, e){
   if (!P.proj || !S.page) return;
-  if (S.draft.length) return;
+  if (S.draft.length || S.hold) return;
   const q = toBase(sp[0], sp[1]), mk = markAt(sp), hi = mk ? null : hitInfo(sp);
   let L;
   if (mk) { if (!selIds().has(mk.id)) setSel([mk.id]); L = ctxMark(mk); }
@@ -16037,7 +16083,7 @@ const PASSIVE_RESET = {cursorScr: null, hover: null, box: null, lasso: null, zbo
 function drawPane(pn){
   const real = ACT; if (pn === real || !pn.page) { if (pn !== real && pn.el) { pn.el.ov.innerHTML = ""; pn.el.ov2.innerHTML = ""; pn.ovSig = null; pn.ovHtml = ""; } return; }
   const sameKey = pn.sess === real.sess && pn.key === real.key, reset = Object.assign({}, PASSIVE_RESET);
-  if (!sameKey) Object.assign(reset, {tool: "pan", drag: null, draft: [], cursor: null, snap: null, measures: [], measure: null, arcMid: null, arcMode: 0, typed: ""});
+  if (!sameKey) Object.assign(reset, {tool: "pan", drag: null, draft: [], hold: null, cursor: null, snap: null, measures: [], measure: null, arcMid: null, arcMode: 0, typed: ""});
   const saved = {}; Object.keys(reset).forEach(k => { saved[k] = S[k]; S[k] = reset[k]; });
   S.passive = true;
   try { inPane(pn, drawNow); } finally { S.passive = false; Object.keys(saved).forEach(k => { S[k] = saved[k]; }); }
@@ -16661,6 +16707,8 @@ function wire(){
     if (e.key === "Tab" && !mod && !e.altKey) { if (S.tool === "select" && cycleSel()) e.preventDefault(); return; }
     if (e.key === "F2") { e.preventDefault(); const one = selOne(); if (one) renameItem(one); else if (S.selMark) editMarkText(objById(S.selMark)); return; }
     if (mod || e.altKey) return;
+    if (S.hold && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); holdBack(); return; }   // Pan / Zoom box over a shape being drawn: back to it, its points as they were
+    if (S.hold && (e.key === "Backspace" || e.key === "Delete" || /^[0-9.'"\/*a]$/i.test(e.key))) holdBack();   // a length typed, the last point back, an arc: the shape goes on
     if (e.key === " ") { S.space = true; stage().classList.add("pan"); e.preventDefault(); return; }
     if (e.key === "?") { keysDialog(); return; }
     if (e.key === "F8") { e.preventDefault(); return setOrtho(!S.ortho); }
