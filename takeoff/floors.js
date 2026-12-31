@@ -4,13 +4,13 @@
    Unit-tested by tools/test_takeoff_floors.js in plain Node. */
 const NUM = ["FIRST", "SECOND", "THIRD", "FOURTH", "FIFTH", "SIXTH", "SEVENTH", "EIGHTH", "NINTH", "TENTH", "ELEVENTH", "TWELFTH"];
 export const plain = s => String(s == null ? "" : s).replace(/%%p/gi, "±").replace(/%%[uo]/gi, "").replace(/[’′`‘]/g, "'").replace(/[”“″]|''/g, "\"").replace(/[–—−]/g, "-").replace(/\s+/g, " ").trim();
-const r4 = v => Math.round(v * 1e4) / 1e4;
+const r4 = v => Math.round(v * 1e4) / 1e4, full = u => u.replace(/\bGR(?:N?D)?\.? ?(?=(?:FLOOR|FLR|FL)\b)/g, "GROUND ");   // (LOWER GR. FLOOR, GRD FLOOR)
 
 /* ------------------------------------------------------------------ sheets */
 /* a framing sheet by its title -> {rank: 0 beams / framing, 1 slab, 2 a reinforcement drawing of them, 3 plinth or tie beams, beams, slab} or null */
 export function frameOf(title){
   const u = plain(title).toUpperCase().replace(/\bKEY ?PLAN\b/g, " "); if (!/\b(BEAMS?|SLABS?|FRAMING)\b/.test(u)) return null;
-  if (/\b(SCHEDULES?|DETAILS?|SECTIONS?|ELEVATIONS?|ENLARGED|NOTES?|LEGENDS?|STAIRS?|STAIRCASE|RETAINING|RAFT|PILES?|FOOTINGS?|FOUNDATIONS?|FORMWORK|SHUTTERING)\b/.test(u)) return null;
+  if (/^OPENINGS?\b|\bOPENINGS? (?:IN|FOR|OF)\b|\b(SCHEDULES?|DETAILS?|SECTIONS?|ELEVATIONS?|ENLARGED|NOTES?|LEGENDS?|STAIRS?|STAIRCASE|RETAINING|RAFT|PILES?|FOOTINGS?|FOUNDATIONS?|FORMWORK|SHUTTERING)\b/.test(u)) return null;
   if (!/\b(PLANS?|LAYOUTS?|FLOORS?|LEVEL|ROOF|BASEMENT|FRAMING)\b/.test(u)) return null;
   const steel = /\b(REINFORC\w*|RE-?BARS?|STEEL|BARS?|MESH)\b/.test(u), low = /\b(PLINTH|TIE|GRADE|GROUND) BEAMS?\b/.test(u), beams = /\b(BEAMS?|FRAMING)\b/.test(u);
   return {rank: low ? 3 : steel ? 2 : beams ? 0 : 1, beams, slab: /\bSLABS?\b/.test(u), low};
@@ -28,11 +28,16 @@ export function framePick(L){
 /* ------------------------------------------------------------------ floors by name */
 /* the storey a name stands for: basement 2 = -2, lower ground -0.5, ground 0, mezzanine 0.5, first 1 …, roof 900; null when it says none or more than one */
 export function levelNo(name){
-  const u = plain(name).toUpperCase(); if (!u || /\bTYPICAL\b|\bTO\b|\d\s*(?:ST|ND|RD|TH)?\s*(?:-|&|,|AND)\s*\d/.test(u.replace(/\bB(?:ASEMENT)?\s*-\s*\d/, "B"))) return null; let m;
+  const u = full(plain(name).toUpperCase()); if (!u || /\bTYPICAL\b|\bTO\b|\d\s*(?:ST|ND|RD|TH)?\s*(?:-|&|,|AND)\s*\d/.test(u.replace(/\bB(?:ASEMENT)?\s*-\s*\d/, "B"))) return null; let m;
   if ((m = /\bBASEMENT\b\s*-?\s*(\d{1,2})?/.exec(u))) return -(+m[1] || (/\b(SECOND|2ND|LOWER)\s+BASEMENT/.test(u) ? 2 : 1)); if (/\bLOWER\s+GROUND\b/.test(u)) return -0.5; if (/\bUPPER\s+GROUND\b/.test(u)) return 0.4;
   if (/\bGROUND\b/.test(u) || /\bG\.? ?F\.?\b/.test(u)) return 0; if (/\bMEZZ/.test(u)) return 0.5; if (/\bROOF\b/.test(u)) return 900;
   if ((m = /\b(\d{1,2})\s*(?:ST|ND|RD|TH)\b/.exec(u)) || (m = /\b(?:LEVEL|FLOOR|STOREY|STORY)\s*-?\s*(\d{1,2})\b(?!\s*['".\d])/.exec(u))) return +m[1];
   if ((m = new RegExp("\\b(" + NUM.join("|") + ")\\b").exec(u))) return NUM.indexOf(m[1]) + 1; return null;
+}
+/* the storeys a row of the floor table stands for: its own list, its one storey, or "8th to roof": from there to the last storey under the roof that has a height. have: the storeys with a height */
+export function storeysOf(r, have){
+  if (r.lv && r.lv.length > 1) return r.lv; if (r.n != null) return [r.n]; const m = /^(.*?)\s+TO\s+(?:THE\s+)?(?:ROOF|TOP)\b/.exec(full(plain(r.name).toUpperCase())), a = m ? levelNo(m[1].replace(/\bTYP(?:ICAL)?\.?\b/g, " ")) : null; if (a == null || a >= 900) return [];
+  const H = have.filter(n => n >= a && n < 900 && Number.isInteger(n)).sort((x, y) => x - y); return H[0] === a && H.every((n, i) => n === a + i) ? H : [];
 }
 /* Which slab is a framing sheet's: the one its floor stands on or the one over it. A set that has a roof framing plan and none for the ground floor names them
    by the level of the slab: "First floor beam layout" is then over the ground floor ("above"). A ground floor's and no roof's: the slab over that floor
@@ -57,39 +62,95 @@ function lenAt(s){
   m = BARE.exec(s); return m ? {v: +m[1], u: "?", n: m[0].length} : null;
 }
 const FLOOR_NAME = new RegExp("\\b(?:(?:LOWER|UPPER)\\s+GROUND(?:\\s+(?:FLOOR|FLR|FL))?|GROUND\\s+(?:FLOOR|FLR|FL)|MEZZANINE(?:\\s+(?:FLOOR|FLR|FL))?|BASEMENT(?:\\s*-?\\s*\\d{1,2})?(?:\\s+(?:FLOOR|FLR|FL))?|(?:\\d{1,2}\\s*(?:ST|ND|RD|TH)|" + NUM.join("|") + ")\\s+(?:FLOOR|FLR|FL)|ROOF(?:\\s*(?:TOP|SLAB|FLOOR|LEVEL))?|(?:LEVEL|FLOOR)\\s*-?\\s*\\d{1,2}(?!\\s*['\".\\d]))\\b", "g");
-const NOT_FLOOR = /\b(LINTELS?|SILLS?|PARAPETS?|ROADS?|PLINTH|N\.? ?G\.? ?L|NATURAL|GROUND LEVEL|EXISTING|BEAMS?|MUMTY|TANK|CEILING|LANDING|FOOTINGS?|FOUNDATIONS?|RAFT|P\.?C\.?C|COPING|DOORS?|WINDOWS?|STAIRS?|INVERT|SOFFIT|MACHINE|LIFT|PIT|RAILING|CHAJJA|WATER)\b/;
+const NOT_FLOOR = /\b(SITE LEVEL|LINTELS?|SILLS?|PARAPETS?|ROADS?|PLINTH|N\.? ?G\.? ?L|NATURAL|GROUND LEVEL|EXISTING|BEAMS?|MUMTY|TANK|CEILING|LANDING|FOOTINGS?|FOUNDATIONS?|RAFT|P\.?C\.?C|COPING|DOORS?|WINDOWS?|STAIRS?|INVERT|SOFFIT|MACHINE|LIFT|PIT|RAILING|CHAJJA|WATER)\b/;
 const LV_WORD = "(?:F\\.? ?F\\.? ?L|S\\.? ?S\\.? ?L|S\\.? ?F\\.? ?L|T\\.? ?O\\.? ?[SC]|LVL|LEVEL|LEV|ELEV(?:ATION)?|EL)\\b\\.?";
 const LV1 = new RegExp("\\b" + LV_WORD + "\\s*[:=@]?\\s*([+\\-±]?)\\s*(?=\\d)"), LV2 = /(?:^|[\s(:=])([+±])\s*(?=\d)|(?:^|[\s(:=])(-)(?=\d)/;
 /* a level in a line -> {ft or fig (no unit), ssl: the structural slab's} or null */
 function levelIn(s){
   const u = plain(s).toUpperCase(); for (const rx of [LV1, LV2]) { const m = rx.exec(u); if (!m) continue; const q = readLen(u.slice(m.index + m[0].length)); if (!q) continue; const sg = (m[1] || m[2] || "") === "-" ? -1 : 1;
     return {v: sg * q.v, u: q.u, ssl: /\bS\.? ?S\.? ?L\b|\bT\.? ?O\.? ?[SC]\b|\bSTRUCTURAL\b|\bTOP OF (?:SLAB|CONCRETE)\b/.test(u)}; }
+  /* "1ST FLOOR (5.1 M)": the floor's name and nothing but a length with its unit in brackets. br: taken only in a section's column of levels, see below */
+  const b = /^([^()]*)\(\s*(\d[^()]*?)\s*\)$/.exec(full(u)); if (b) { const q = readLen(b[2]), N = namesIn(b[1]); if (q && q.u === "ft" && q.n === b[2].length && N.length === 1 && !b[1].replace(N[0], "").replace(/\b(LEVEL|LVL|TOP|SLAB)\b/g, "").trim()) return {v: q.v, u: "ft", ssl: false, br: true}; }
   return null;
 }
-const namesIn = s => { const u = plain(s).toUpperCase(); return [...u.matchAll(FLOOR_NAME)].map(m => m[0].trim()); };
+/* a level's own line ("FIRST FLOOR LVL. +11'-0\"", "1ST FLOOR (5.1 M)"): never the title of a sheet */
+export const levelLine = s => !/\b(PLANS?|LAYOUTS?|SCHEDULES?|DETAILS?|SECTIONS?|ELEVATIONS?|FRAMING)\b/i.test(plain(s)) && !!levelIn(s);
+const namesIn = s => { const u = full(plain(s).toUpperCase()); return [...u.matchAll(FLOOR_NAME)].map(m => m[0].trim()); };
 /* the floors' levels on a section or an elevation -> {levels: [{name, n, ft, s: as written}], odd: [what could not be used, and why]}. A level and its floor's
    name are in one line, or on two lines beside or over each other; figures with no unit are metres or feet, whichever gives every storey a real height. titles: the lines are framing plans' titles,
-   "… AT +15'-0" T.O.C LEVEL (FIRST FLOOR SLAB)": the levels of the slabs themselves */
-export function readLevels(lines, titles){
+   "… AT +15'-0" T.O.C LEVEL (FIRST FLOOR SLAB)": the levels of the slabs themselves. k: the sheet's points per foot, when known.
+   Levels written over each other, floor by floor, are a section's column of them: such a column is believed before a level written anywhere else, and is held against the heights it is DRAWN at. A level whose
+   sign was left out or turned round is put right by that (and said); one that is drawn elsewhere than it says is not used; nor is a storey with a level between that no floor was read for */
+export function readLevels(lines, titles, k){
   const odd = [], L = (lines || []).filter(l => l && l.s && String(l.s).length < 90).map(l => { const u = plain(l.s).toUpperCase(), no = !titles && (NOT_FLOOR.test(u) || /\b(PLANS?|SCHEDULES?|SCALE|DETAILS?|LAYOUTS?)\b/.test(u)); return {l, u, no, lv: no ? null : levelIn(l.s), nm: no ? [] : titles && levelNo(l.s) != null ? [plain(l.s)] : namesIn(l.s)}; });
-  const c = l => [l.cx != null ? l.cx : l.x + (l.w || 0) / 2, l.cy != null ? l.cy : l.y], got = [], A = L.filter(q => q.lv && !q.nm.length), B = L.filter(q => q.nm.length === 1 && !q.lv);
-  L.forEach(q => { if (q.lv && q.nm.length === 1) got.push({nm: q.nm[0], lv: q.lv, s: plain(q.l.s)}); });
-  const pr = []; A.forEach(a => B.forEach(b => { const [ax, ay] = c(a.l), [bx, by] = c(b.l), h = Math.max(a.l.h || 6, b.l.h || 6), dx = Math.max(0, Math.abs(ax - bx) - ((a.l.w || 0) + (b.l.w || 0)) / 2), dy = Math.abs(ay - by); if ((dy <= 1.2 * h && dx <= 25 * h) || (dy <= 3.2 * h && dx <= h)) pr.push({a, b, d: dx + 2 * dy}); }));
-  const ua = new Set(), ub = new Set(); pr.sort((p, q) => p.d - q.d).forEach(p => { if (ua.has(p.a) || ub.has(p.b)) return; ua.add(p.a); ub.add(p.b); got.push({nm: p.b.nm[0], lv: p.a.lv, s: plain(p.b.l.s) + " " + plain(p.a.l.s)}); });
+  const c = l => [l.cx != null ? l.cx : l.x + (l.w || 0) / 2, l.cy != null ? l.cy : l.y], got = [], A = L.filter(q => q.lv && !q.nm.length), B = L.filter(q => (q.nm.length === 1 && !q.lv) || (!titles && !q.lv && LV_OTHER.test(q.u) && NOT_FLOOR.test(q.u) && !/\d/.test(q.u))), at = l => ({x: l.x, w: l.w || 0, y: c(l)[1], h: l.h || 6});   // (Road Level, N.G.L: the level beside them is theirs)
+  L.forEach(q => { if (q.lv && q.nm.length === 1) got.push(Object.assign({nm: q.nm[0], lv: q.lv, s: plain(q.l.s)}, at(q.l))); });
+  const pr = []; A.forEach(a => B.forEach(b => { const [ax, ay] = c(a.l), [bx, by] = c(b.l), h = Math.max(a.l.h || 6, b.l.h || 6), dx = Math.max(0, Math.abs(ax - bx) - ((a.l.w || 0) + (b.l.w || 0)) / 2), dy = Math.abs(ay - by); if ((dy <= 1.2 * h && dx <= 25 * h) || (dy <= 3.2 * h && dx <= h)) pr.push({a, b, d: dx + 2 * dy, o: Math.round((by - ay) / h * 4)}); }));
+  /* a sheet writes the name on one side of its level, always the same: the pairs that stand so come first, then the nearest */
+  const oN = new Map(); pr.forEach(p => oN.set(p.o, (oN.get(p.o) || 0) + 1)); const oAt = o => (oN.get(o - 1) || 0) + (oN.get(o) || 0) + (oN.get(o + 1) || 0), oB = [...oN.keys()].sort((p, q) => oAt(q) - oAt(p) || oN.get(q) - oN.get(p))[0]; pr.forEach(p => { p.far = oAt(oB) >= 3 && Math.abs(p.o - oB) <= 1 ? 0 : 1; });
+  const ua = new Set(), ub = new Set(); pr.sort((p, q) => p.far - q.far || p.d - q.d).forEach(p => { if (ua.has(p.a) || ub.has(p.b)) return; ua.add(p.a); ub.add(p.b); if (p.b.nm.length) got.push(Object.assign({nm: p.b.nm[0], lv: p.a.lv, s: plain(p.b.l.s) + " " + plain(p.a.l.s)}, at(p.a.l))); });
   /* figures with no unit: every storey 2.3 to 6 m, or every storey 8 to 20 ft — else not used */
   const bare = got.filter(g => g.lv.u === "?"); if (bare.length) { const V = [...new Set(bare.map(g => g.lv.v))].sort((a, b) => a - b), D = V.slice(1).map((v, i) => v - V[i]), all = (a, b) => D.length > 0 && D.every(d => d >= a && d <= b), k = all(2.3, 6) ? 1 / 0.3048 : all(8, 20) ? 1 : 0;
     if (!k || got.length > bare.length) { odd.push("levels with no unit: " + bare.slice(0, 4).map(g => g.s).join("; ")); bare.forEach(g => { g.bad = true; }); } else bare.forEach(g => { g.lv = Object.assign({}, g.lv, {v: r4(g.lv.v * k), u: "ft"}); }); }
-  const by = new Map(); got.filter(g => !g.bad).forEach(g => { const n = levelNo(g.nm); if (n == null) return; (by.get(n) || by.set(n, []).get(n)).push(g); });
+  const by = new Map(), use = got.filter(g => !g.bad && (g.n = levelNo(g.nm)) != null), ladders = titles ? [] : columnsOf(use, k), inL = new Set(ladders.flatMap(q => q.E));
+  use.filter(g => inL.has(g) || !g.lv.br).forEach(g => (by.get(g.n) || by.set(g.n, []).get(g.n)).push(g)); by.forEach((G, n) => { if (G.some(g => inL.has(g))) by.set(n, G.filter(g => inL.has(g))); });
   /* the finished floor's level, or the structural slab's — the one that more floors have: never a height from one to the other */
   const has = f => [...by.values()].filter(G => G.some(f)).length, ssl = has(g => g.lv.ssl) > has(g => !g.lv.ssl), out = [];
   by.forEach((G, n) => { const K = G.filter(g => g.lv.ssl === ssl); if (!K.length) return odd.push(`${G[0].nm}: only the ${ssl ? "finished" : "structural"} level is given (${G[0].s})`); const V = [...new Set(K.map(g => r4(g.lv.v)))]; if (V.some(v => Math.abs(v - V[0]) > 0.02)) return odd.push(`${K[0].nm}: two levels are given (${K.map(g => g.s).slice(0, 3).join("; ")})`); out.push({name: K[0].nm, n, ft: V[0], s: K[0].s, ssl}); });
-  return {levels: out.sort((a, b) => a.n - b.n), odd};
+  out.sort((a, b) => a.n - b.n); const lone = A.filter(a => !ua.has(a)).map(a => Object.assign({ft: a.lv.u === "ft" ? a.lv.v : null, s: plain(a.l.s)}, at(a.l)));
+  /* held against the drawing: each floor and its neighbours in the columns that are drawn to scale */
+  const lvl = n => out.find(q => q.n === n), D = ladders.filter(q => q.ks).map(q => ({ks: q.ks, E: q.E.filter(e => lvl(e.n))})), gap = (q, i) => (q.E[i].y - q.E[i + 1].y) / q.ks;
+  out.forEach(o => { if (!(Math.abs(o.ft) >= 1.5)) return; const N = D.flatMap(q => { const i = q.E.findIndex(e => e.n === o.n); return i < 0 ? [] : [i > 0 ? {up: false, ft: lvl(q.E[i - 1].n).ft, g: gap(q, i - 1)} : null, i + 1 < q.E.length ? {up: true, ft: lvl(q.E[i + 1].n).ft, g: gap(q, i)} : null].filter(Boolean); });
+    const off = v => N.map(x => Math.abs((x.up ? x.ft - v : v - x.ft) - x.g)); if (N.length > 1 && off(o.ft).every(v => v > 2) && off(-o.ft).every(v => v <= 1)) { o.flip = true; o.ft = -o.ft; o.s += ` (drawn at ${o.ft < 0 ? "-" : "+"}${Math.abs(o.ft)} ft, so read as ${o.ft < 0 ? "below" : "above"} 0)`; } });
+  out.forEach((a, i) => { const b = out[i + 1]; if (!b) return; const G = D.flatMap(q => { const j = q.E.findIndex(e => e.n === a.n); return j >= 0 && q.E[j + 1] && q.E[j + 1].n === b.n ? [gap(q, j)] : []; }), d = b.ft - a.ft, mid = G.length ? median(G) : 0;
+    if (mid && Math.abs(mid - d) > Math.max(2, 0.1 * mid)) a.drawn = r4(mid);
+    const P = by.get(a.n).flatMap(x => by.get(b.n).filter(y => alignd(x, y)).map(y => [x, y, (ladders.find(q => q.E.includes(x) && q.E.includes(y)) || {}).ks])), m = lone.find(l => P.some(([x, y, ks]) => l.y < x.y && l.y > y.y && (alignd(l, x) || alignd(l, y)) && (ks ? x.y - l.y >= 7 * ks && l.y - y.y >= 7 * ks : l.ft != null && l.ft - a.ft >= 7 && b.ft - l.ft >= 7))); if (m) a.mid = m.s; });
+  return {levels: out, odd, ladders: ladders.map(q => ({ks: q.ks, E: q.E.map(e => ({n: e.n, x: e.x, y: e.y, w: e.w, h: e.h}))}))};
+}
+const LV_OTHER = /\b(?:LEVEL|LVL|LEV)\b|\bN\.? ?[GS]\.? ?L\b/, alignd = (a, b) => { const t = 3 * Math.max(a.h, b.h); return Math.abs(a.x - b.x) <= t || Math.abs(a.x + a.w - b.x - b.w) <= t || Math.abs(a.x + a.w / 2 - b.x - b.w / 2) <= t; };
+/* the columns of levels: written over each other, the higher floor higher up, three floors or more (two when the sheet's own scale bears them out) -> [{E: lowest first, ks: points per foot it is drawn at, 0 when it is not to scale}] */
+function columnsOf(got, k){
+  const E = got.filter((g, i) => got.findIndex(q => q.n === g.n && Math.abs(q.x - g.x) < 0.5 * g.h && Math.abs(q.y - g.y) < 0.5 * g.h) === i), out = [], done = new Set();
+  const scale = R => { const Q = R.slice(1).map((e, i) => ({r: (R[i].y - e.y) / (e.lv.v - R[i].lv.v)})).filter(q => q.r > 0).map(q => q.r).sort((a, b) => a - b), m = Q[Q.length >> 1], near = v => Q.filter(r => Math.abs(r / v - 1) <= 0.06).length; if (Q.length > 1 && near(m) >= 2 && near(m) * 2 >= R.length - 1) return m; return k > 0 && near(k) >= 1 && near(k) * 2 >= R.length - 1 ? k : 0; };
+  E.forEach(e => { if (done.has(e)) return; let best = [];
+    for (const f of [q => q.x, q => q.x + q.w, q => q.x + q.w / 2]) { const C = E.filter(q => Math.abs(f(q) - f(e)) <= 3 * Math.max(q.h, e.h)).sort((a, b) => b.y - a.y), i = C.indexOf(e); let a = i, b = i; while (a > 0 && C[a - 1].n < C[a].n) a--; while (b + 1 < C.length && C[b + 1].n > C[b].n) b++; if (b - a + 1 > best.length) best = C.slice(a, b + 1); }
+    const ks = best.length > 1 ? scale(best) : 0; if (best.length < 3 && !(best.length === 2 && ks)) return; best.forEach(q => done.add(q)); out.push({E: best, ks}); });
+  return out;
 }
 /* floor to floor from the levels -> {h: Map storey -> {ft, s}, odd}: only between two storeys next to each other, and only a height a storey can have */
 export function heightsOf(levels){
   const h = new Map(), odd = [], L = levels.slice().sort((a, b) => a.n - b.n); for (let i = 0; i + 1 < L.length; i++) { const a = L[i], b = L[i + 1], d = r4(b.ft - a.ft), miss = b.n < 900 && Math.floor(b.n) - Math.floor(a.n) > 1;
-    if (miss) odd.push(`no level for the floor between ${a.name} and ${b.name}`); else if (!(d >= 7 && d <= 24)) odd.push(`${a.name} to ${b.name} is ${d} ft: not a storey's height, not used`); else h.set(a.n, {ft: d, s: `${b.s} less ${a.s}`}); }
+    if (miss) odd.push(`no level for the floor between ${a.name} and ${b.name}`); else if (a.mid) odd.push(`${a.name} to ${b.name}: another level is written between them (${a.mid}) and its floor is not known, not used`);
+    else if (a.drawn > 0) odd.push(`${a.name} to ${b.name}: ${r1(d)} ft by the levels written (${a.s}; ${b.s}), but drawn ${r1(a.drawn)} ft apart: check which is right, not used`); else if (!(d >= 7 && d <= 24)) odd.push(`${a.name} to ${b.name} is ${d} ft: not a storey's height, not used`); else h.set(a.n, {ft: d, s: `${b.s} less ${a.s}`}); }
   return {h, odd};
+}
+
+const r1 = v => Math.round(v * 10) / 10;
+/* a dimension and nothing else -> ft, or 0: 8", 10'-4", [7 3/4"], .25 and 3.65 (metres), 300 (mm) */
+function dimIn(s){
+  const t = plain(s).replace(/^[[(]\s*|\s*[\])]$/g, "").toUpperCase(); let m; if (!/^\.?\d/.test(t) || t.length > 14) return 0;
+  if ((m = /^(\d{1,2}(?:\.\d+)?)?(?:\s*-?\s*(\d{1,2})\s*\/\s*(\d{1,2}))?\s*"$/.exec(t))) return ((+m[1] || 0) + (m[2] ? m[2] / m[3] : 0)) / 12;
+  const q = lenAt(t); if (q && q.u === "ft" && q.n === t.length) return q.v; if (/^\d{0,2}\.\d{1,3}$|^\d$/.test(t)) return +t / 0.3048; return /^\d{3,4}$/.test(t) ? +t / 304.8 : 0;
+}
+/* the slab over each storey, from a section's own dimensions: the clear height and the slab over it, one over the other beside the levels, that together are the floor to floor height to the
+   half inch. lines: the sheet's, R: readLevels of them, h: heightsOf(R.levels).h -> {t: Map storey -> {ft, s}, odd} */
+export function readSlabs(lines, R, h){
+  const t = new Map(), odd = [], lad = (R.ladders || []).filter(q => q.ks); if (!lad.length || !h.size) return {t, odd};
+  const D = (lines || []).filter(l => l && l.s && l.s.length <= 16).map(l => ({v: dimIn(l.s), s: plain(l.s).replace(/^[[(]\s*|\s*[\])]$/g, ""), x: l.cx != null ? l.cx : l.x + (l.w || 0) / 2, y: l.cy != null ? l.cy : l.y})).filter(d => d.v >= 0.25 && d.v <= 24), F = new Map();
+  lad.forEach(q => q.E.slice(1).forEach((b, i) => { const a = q.E[i], H = h.has(a.n) && h.get(a.n).ft, ks = q.ks; if (!H || Math.abs((a.y - b.y) / ks - H) > 2) return; const near = d => d.x >= b.x - 60 * ks && d.x <= b.x + b.w + 60 * ks && d.y > b.y - 4 * ks && d.y < a.y + 4 * ks, C = D.filter(near);
+    C.forEach(s => { if (s.v > 2 || Math.abs(s.y - b.y) > 4 * ks) return; C.forEach(c => { const e = Math.abs(s.v + c.v - H); if (c.v < 6 || e > 0.04 || Math.abs(c.x - s.x) > 4 * ks || Math.abs((c.y - s.y) / ks - H / 2) > 2.5) return; (F.get(a.n) || F.set(a.n, []).get(a.n)).push({ft: r4(s.v), e, s: `${s.s} over ${c.s} clear`}); }); }); }));
+  F.forEach((L, n) => { L.sort((p, q) => p.e - q.e); if (L.some(x => Math.abs(x.ft - L[0].ft) > 0.02)) odd.push(`two slabs over one floor: ${[...new Set(L.map(x => x.s))].slice(0, 3).join("; ")}`); else t.set(n, {ft: L[0].ft, s: L[0].s}); });
+  return {t, odd};
+}
+/* the floors' levels where no section gives them: each plan's own ("F.F.L +14'-0\"", "+26'-0\"" in its rooms), the one most of them say. P: [{n, name, lines: the plan's own}] -> {levels, odd} as readLevels. A floor with no
+   number (a penthouse) is the one over the floor under it when they are less than two storeys apart */
+export function planLevels(P){
+  const odd = [], by = new Map(), top = []; (P || []).forEach(p => { const m = new Map(); let all = 0;
+    (p.lines || []).forEach(l => { const g = /^(?:(?:F\.? ?F\.? ?L|LVL|LEVEL|LEV)\.? ?[:=]? ?)?([+\-±]) ?(\d.*?)(?: ?(?:F\.? ?F\.? ?L|LVL|LEVEL)\.?)?$/.exec(plain(l && l.s).toUpperCase()), q = g && lenAt(g[2]); if (!q || q.u !== "ft" || q.n !== g[2].length) return; const v = r4(g[1] === "-" ? -q.v : q.v), w = m.get(v) || {v, c: 0, s: plain(l.s)}; w.c++; all++; m.set(v, w); });
+    const b = [...m.values()].sort((x, y) => y.c - x.c)[0]; if (!b) return; if (p.n == null) { if (m.size === 1) top.push({name: p.name, ft: b.v, s: `${p.name} ${b.s}`}); return; } if (m.size > 1 && b.c < 0.6 * all) return odd.push(`${p.name}: its plan has more than one level (${[...m.values()].slice(0, 4).map(x => x.s).join(", ")})`); (by.get(p.n) || by.set(p.n, []).get(p.n)).push({name: p.name, n: p.n, ft: b.v, s: `${p.name} ${b.s}`}); });
+  const levels = []; by.forEach(G => { if (G.some(g => Math.abs(g.ft - G[0].ft) > 0.02)) odd.push(`${G[0].name}: two plans give it two levels (${G.map(g => g.s).slice(0, 3).join("; ")})`); else levels.push(G[0]); }); levels.sort((a, b) => a.n - b.n);
+  top.forEach(t => { const u = levels.filter(l => l.n < 900 && l.ft < t.ft).pop(); if (u && t.ft - u.ft >= 7 && t.ft - u.ft < 14 && !levels.some(l => l.n > u.n && l.ft <= t.ft) && !levels.some(l => l.n === u.n + 0.5)) levels.splice(levels.indexOf(u) + 1, 0, Object.assign({n: u.n + 0.5}, t)); });
+  return levels.length > 1 && Math.max(...levels.map(l => l.ft)) - Math.min(...levels.map(l => l.ft)) >= 7 ? {levels, odd} : {levels: [], odd: []};   // (every floor's own 0'-0": no level of the building)
 }
 
 /* ------------------------------------------------------------------ notes */

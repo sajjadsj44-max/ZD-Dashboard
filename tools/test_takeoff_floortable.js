@@ -57,6 +57,48 @@ const ln = (s, x, y, h) => ({s, x, y, h: h || 8, w: 0.6 * (h || 8) * s.length});
   h = F.heightsOf([{n: 0, ft: 0, name: "GROUND FLOOR", s: "a"}, {n: 1, ft: 40, name: "FIRST FLOOR", s: "b"}]); ok(!h.h.size && /not a storey/.test(h.odd[0]), "40 ft from floor to floor: not used");
   ok(!F.readLevels([ln("GROUND FLOOR PLAN", 10, 10), ln("12'-0\"", 10, 20), ln("BED ROOM 12'-0\"x11'-0\"", 50, 20)]).levels.length, "a plan's title and its dimensions are no levels");
 
+  console.log("a section's column of levels, held against what is drawn");
+  /* drawn at 4 points to the foot: a mark at level v is at y = 1000 - 4 v. L: [[name, level as written, where it is drawn (ft)]] */
+  const K = 4, col = (L, x, o) => L.flatMap(([n, t, v]) => o ? [ln(n + " (" + t + ")", x, 1000 - K * v, 5)] : [ln(n, x, 1000 - K * v - 6, 5), ln(t, x, 1000 - K * v, 5)]), hs = r => J([...F.heightsOf(r.levels).h].map(([n, q]) => [n, q.ft]));
+  /* 0.6, 5.1, 9.0, 12.9 m -> 4.5, 3.9, 3.9 m */
+  const M1 = [["GROUND FLOOR", "0.60 M", 0.6 / 0.3048], ["1ST FLOOR", "5.1 M", 5.1 / 0.3048], ["2ND FLOOR", "9.0 M", 9 / 0.3048], ["ROOF TOP", "12.9 M", 12.9 / 0.3048]];
+  r = F.readLevels(col(M1, 100, true).concat(ln("SITE LEVEL ( 0.0M )", 100, 1003, 5), ln("TOP ROOF +16.2 M", 700, 300, 5), ln("LINTEL LEVEL (2.44)", 100, 960, 5))); h = F.heightsOf(r.levels);
+  ok(near(h.h.get(0).ft, 4.5 / 0.3048) && near(h.h.get(1).ft, 3.9 / 0.3048) && near(h.h.get(2).ft, 3.9 / 0.3048) && h.h.size === 3 && !r.odd.length, "“1ST FLOOR (5.1 M)”, levels in brackets: 4.5, 3.9 and 3.9 m; a roof's note elsewhere on the sheet does not spoil the section's own (" + hs(r) + ")");
+  ok(!F.readLevels([ln("GROUND FLOOR (3.5 M)", 10, 10), ln("1ST FLOOR (7.0 M)", 400, 10), ln("2ND FLOOR (10.5 M)", 800, 10)]).levels.length, "figures in brackets that do not stand over each other are no section's levels");
+  /* basement -20, lower ground -9 written +9'-0", ground +2, first +13, roof +24: 11 ft each */
+  const B1 = [["Basement", "Lev.-20'-0\"", -20], ["Lower Gr. Floor", "Lev.+9'-0\"", -9], ["Ground Floor", "Lev.+2'-0\"", 2], ["1st Floor", "Lev.+13'-0\"", 13], ["Roof", "Lev.+24'-0\"", 24]], road = [ln("Road Level", 100, 994, 5), ln("Lev. ± 0'-0\"", 100, 1000, 5)];
+  r = F.readLevels(col(B1, 100).concat(road)); h = F.heightsOf(r.levels);
+  ok([-1, -0.5, 0, 1].every(n => near(h.h.get(n).ft, 11)), "“Lower Gr. Floor” is the lower ground floor; its +9'-0\" is drawn 9 ft under 0, so it is -9'-0\": 11 ft for every floor (" + hs(r) + ")"); ok(/drawn at -9 ft, so read as below 0/.test(h.h.get(-1).s), "and the table says it was read so");
+  r = F.readLevels(col(B1.map(q => q[0] === "Lower Gr. Floor" ? ["Service deck", "Lev.-9'-0\"", -9] : q), 100).concat(road)); h = F.heightsOf(r.levels);
+  ok(!h.h.has(-1) && near(h.h.get(0).ft, 11) && h.odd.some(o => /another level is written between them \(Lev\.-9'-0"\)/.test(o)), "a floor between whose name is not known: never one storey of 22 ft, and said (" + J(h.odd) + ")");
+  /* the basement written 8 ft down, drawn 12 */
+  r = F.readLevels(col([["Basement", "Lev.-6'-0\"", -10], ["Ground Floor", "Lev.+2'-0\"", 2], ["1st Floor", "Lev.+13'-0\"", 13], ["2nd Floor", "Lev.+24'-0\"", 24], ["Roof", "Lev.+35'-0\"", 35]], 100)); h = F.heightsOf(r.levels);
+  ok(!h.h.has(-1) && h.h.size === 3 && h.odd.some(o => /8 ft by the levels written .* but drawn 12 ft apart/.test(o)), "8 ft by its level and 12 ft as drawn: not used, and said");
+  r = F.readLevels(col([["Ground Floor", "Lev.+2'-0\"", 2], ["1st Floor", "Lev.+13'-0\"", 9], ["2nd Floor", "Lev.+24'-0\"", 31], ["Roof", "Lev.+36'-0\"", 36]], 100)); h = F.heightsOf(r.levels); ok(h.h.size === 3 && near(h.h.get(2).ft, 12) && !h.odd.length, "a section that is not to scale: the written levels stand");
+  r = F.readLevels(col([["Ground Floor", "Lev.+2'-0\"", 2], ["1st Floor", "Lev.+13'-0\"", 13], ["Roof", "Lev.+24'-0\"", 24]], 100).concat(col([["Ground Floor", "Lev.+2'-0\"", 2], ["1st Floor", "Lev.+15'-0\"", 15], ["Roof", "Lev.+28'-0\"", 28]], 900))); h = F.heightsOf(r.levels); ok(!h.h.size && r.odd.length === 2, "two buildings' sections with different levels on one sheet: neither is taken, and said");
+
+  ok(F.levelLine("LOWER GR. FLOOR (9'-0\")") && F.levelLine("FIRST FLOOR LVL. +11'-0\"") && !F.levelLine("BEAMS LAYOUT PLAN AT +15'-0\" T.O.C LEVEL") && !F.levelLine("SECTION A-A") && !F.levelLine("GROUND FLOOR PLAN") && !F.levelLine(""), "a level's line is told from a sheet's title");
+
+  console.log("the slab, from a section's own dimensions");
+  /* 11 ft floor to floor: 8" of slab and 10'-4" clear under it, at x 130; a slab's dimension is drawn at the level, the clear height in the middle of the storey */
+  const dims = (L, x) => L.flatMap(([top, sl, cl, H, slv]) => [ln(sl, x, 1000 - K * (top - slv / 2), 3), ln(cl, x, 1000 - K * (top - slv - (H - slv) / 2), 3)]), C2 = col([["Ground Floor", "Lev.+2'-0\"", 2], ["1st Floor", "Lev.+13'-0\"", 13], ["2nd Floor", "Lev.+24'-0\"", 24], ["Roof", "Lev.+35'-0\"", 35]], 100), sl = L => { const q = F.readLevels(L); return F.readSlabs(L, q, F.heightsOf(q.levels).h); };
+  let q = sl(C2.concat(dims([[13, "8\"", "10'-4\"", 11, 8 / 12], [24, "8\"", "10'-4\"", 11, 8 / 12], [35, "6\"", "10'-6\"", 11, 0.5]], 130)));
+  ok(q.t.size === 3 && near(q.t.get(0).ft, 8 / 12) && near(q.t.get(1).ft, 8 / 12) && near(q.t.get(2).ft, 0.5) && q.t.get(0).s === "8\" over 10'-4\" clear", "8\" and 10'-4\" make the 11 ft: an 8\" slab over the ground and the first floor, 6\" under the roof (" + J([...q.t].map(([n, v]) => [n, v.ft])) + ")");
+  ok(!sl(C2.concat(dims([[13, "9\"", "9'-6\"", 11, 0.75]], 130))).t.size, "9\" and 9'-6\" do not make 11 ft: no slab");
+  ok(!sl(C2.concat(ln("8\"", 130, 1000 - K * 7, 3), ln("10'-4\"", 130, 1000 - K * 1.6, 3), ln("8\"", 700, 1000 - K * 12.7, 3), ln("10'-4\"", 700, 1000 - K * 7.2, 3))).t.size, "a wall and a room that happen to make 11 ft, not at a level or far from the section: no slab");
+  q = sl(C2.concat(dims([[13, "8\"", "10'-4\"", 11, 8 / 12]], 130), dims([[13, "6\"", "10'-6\"", 11, 0.5]], 60))); ok(!q.t.size && /two slabs over one floor/.test(q.odd[0]), "8\" on one side and 6\" on the other: neither, and said");
+  { const L = col(M1, 100, true).concat([[5.1, 0.25, 4.25, 4.5], [9, 0.25, 3.65, 3.9]].flatMap(([top, s1, c1, H]) => [ln(String(s1).slice(1), 160, 1000 - K * (top - s1 / 2) / 0.3048, 3), ln(String(c1), 162, 1000 - K * (top - s1 - (H - s1) / 2) / 0.3048, 3)])); q = sl(L); ok(q.t.size === 2 && near(q.t.get(0).ft, 0.25 / 0.3048) && near(q.t.get(1).ft, 0.25 / 0.3048), "in metres: .25 and 4.25 make 4.5, .25 and 3.65 make 3.9"); }
+
+  console.log("each floor's own level, on its plan");
+  const pl = (n, name, ...L) => ({n, name, lines: L.map((t, i) => ln(t, 10, 10 * i))});
+  r = F.planLevels([pl(0, "Ground floor", "+2'-0\"", "+2'-0\"", "+0'-6\"", "+2'-0\"", "LOBBY", "12'-0\""), pl(1, "1st floor", "F.F.L +14'-0\"", "+14'-0\""), pl(2, "2nd floor", "+26'-0\"", "+26'-0\" B7 (12\"x24\")"), pl(null, "Penthouse floor", "+38'-0\"")]); h = F.heightsOf(r.levels);
+  ok([0, 1, 2].every(n => near(h.h.get(n).ft, 12)) && h.h.size === 3, "+2, +14 and +26 ft on the plans, a penthouse at +38: 12 ft each; the porch at +0'-6\" is not the floor's (" + hs(r) + ")");
+  r = F.planLevels([pl(0, "Ground floor", "+2'-0\"", "+0'-6\""), pl(1, "1st floor", "+14'-0\""), pl(2, "2nd floor", "+26'-0\"")]); ok(r.levels.length === 2 && /more than one level/.test(r.odd[0]), "half and half: that floor's level is not known, and said");
+  r = F.planLevels([pl(1, "1st floor", "+14'-0\""), pl(2, "2nd floor", "+26'-0\""), pl(null, "Penthouse floor", "+50'-0\"")]); ok(F.heightsOf(r.levels).h.size === 1, "a penthouse 24 ft up may be two storeys up: no height from it");
+  ok(!F.planLevels([pl(0, "Ground floor", "±0'-0\"", "-0'-2\""), pl(1, "1st floor", "±0'-0\"", "±0'-0\"")]).levels.length, "every floor's own ±0'-0\": no level of the building, and nothing said");
+  ok(J(F.storeysOf({n: null, lv: [], name: "Typical 2nd to roof"}, [0, 1, 2, 3, 4, 900])) === "[2,3,4]" && !F.storeysOf({n: null, lv: [], name: "Typical 2nd to roof"}, [0, 1, 2, 4]).length && J(F.storeysOf({n: 3, lv: [3], name: "3rd floor"}, [])) === "[3]", "“2nd to roof” is every storey from there up, when none is missing");
+  ok(F.frameOf("OPENING IN FLOOR SLAB") === null && F.frameOf("FIRST FLOOR SLAB LAYOUT") !== null, "“Opening in floor slab” is a note, not a framing plan");
+
   console.log("notes");
   const n = F.readNotes([ln("FLOOR TO FLOOR HEIGHT = 11'-6\"", 0, 0), ln("GROUND FLOOR HEIGHT 13'-0\"", 0, 10), ln("CLEAR HEIGHT 10'-0\"", 0, 20), ln("CLEAR COVER TO BEAMS 1 1/2\"", 0, 30), ln("ALL BEAMS ARE 9\"x21\" UNLESS NOTED", 0, 40), ln("DOOR HEIGHT 7'-0\"", 0, 50)]);
   ok(n.h.length === 2 && n.clr.length === 1 && near(n.clr[0].ft, 10) && n.bd.length === 1 && n.bd[0].in === 21, "floor to floor, clear height and the beams' depth (" + J([n.h.map(q => [q.n, q.ft]), n.bd.map(q => q.in)]) + ")");

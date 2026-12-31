@@ -53,7 +53,8 @@
   text with its place; never rooms, walls or quantities. The person is asked every time before a picture is sent, and that answer is
   never kept. Unit-tested by `tools/test_takeoff_aireader.js` in plain Node, the tool by `tools/test_takeoff_airead.js` with a
   stand-in for the API).
-  And for `takeoff/floors.js` (which sheet is which floor's framing, floor heights from levels and notes, plans on one sheet told
+  And for `takeoff/floors.js` (which sheet is which floor's framing, floor heights and slab thickness from a section's levels and
+  dimensions, from the plans' own levels and from notes, plans on one sheet told
   apart, the floors per Sft of slab; unit-tested by `tools/test_takeoff_floortable.js` in plain Node).
 - The agent's Claude route (`aiSend0` in takeoff.js) only ever adds to a chat: instructions and tools are fixed when a chat
   begins (`aiBegin`), replies go back unchanged, and a changed working rule goes in as a later `system` message
