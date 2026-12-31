@@ -300,6 +300,12 @@ const EMOJI = /[←-⯿☀-➿\u{1F300}-\u{1FAFF}]/u;
   ok(await T(() => zdTakeoff.S.ctxPinned && document.getElementById("ctx").classList.contains("on") && /Unpin this menu/.test(document.getElementById("ctx").textContent)), "…and still pins the menu (Unpin this menu)");
   await page.locator("#ctx .ci", {hasText: "Unpin this menu"}).click(); await wait(100); await page.keyboard.press("Escape"); await page.mouse.click(700, 450); await wait(100);
 
+  console.log("a notice never covers a window's buttons");
+  for (const h of [950, 768, 560]) { await page.setViewportSize({width: 1366, height: h}); await wait(120); await T(() => { zdTakeoff.ocrDialog(); }); await page.waitForSelector("#dlgOk"); await T(() => { const t = document.getElementById("toast"); t.textContent = "A long notice about the drawing just opened, its units, its scale, its layers and the number of objects in it"; t.style.display = "block"; }); await wait(60);
+    const c = await T(() => { const t = document.getElementById("toast").getBoundingClientRect(), f = document.getElementById("dlgF").getBoundingClientRect(), b = document.getElementById("dlgOk").getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return {clear: t.bottom <= f.top || t.top >= f.bottom, hit: e && e.id}; });
+    ok(c.clear && c.hit === "dlgOk", `window open, ${h} px high: the notice is clear of its buttons, and a click reaches them`); await page.keyboard.press("Escape"); await wait(80); }
+  ok(await T(() => { const t = document.getElementById("toast"), r = t.getBoundingClientRect(); const low = r.top > innerHeight / 2; t.style.display = "none"; return low; }), "no window: the notice is at the foot of the page, as before"); await page.setViewportSize({width: 1366, height: 768}); await wait(120);
+
   console.log("interface size");
   await page.click("#bTZi"); await wait(250);
   ok(await T(() => document.getElementById("uiZPct").textContent === "110 %"), "A+ makes the software 110 % and says so beside it");
