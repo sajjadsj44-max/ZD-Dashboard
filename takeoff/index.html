@@ -1305,7 +1305,8 @@ html[data-look="classic"] header .savest:not(.bad){color:#177048}
    drawing bar folds its words away when narrow, the status bar is one line under the whole window with the drawing aids and the
    agent's Ask box, the side panels follow the window's width and are drawers below 1280 px. The looks' colours stay as they are */
 .srh{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#toast{bottom:calc(var(--sb,0px) + 12px)}
+#toast{bottom:calc(var(--sb,0px) + 12px);pointer-events:none}
+#dlgBack.on ~ #toast{bottom:auto;top:12px}   /* never over a window's buttons */
 #aiPanel{bottom:var(--sb,0px)}
 html.uiz #sBar{zoom:var(--uiz,1)}
 html.uiz #sBar #status,html.uiz #sBar #agentBar{zoom:1}
@@ -2188,7 +2189,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-31i"></script>
+<script type="module" src="takeoff.js?v=2026-12-31j"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
