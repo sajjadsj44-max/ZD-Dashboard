@@ -520,6 +520,7 @@ function migrate(p, rep){
   const cadF = k => { const f = p.files.find(x => x.id === String(k).split(":")[0]); return !!(f && f.cad); };   // an AutoCAD drawing is turned in AutoCAD, never here
   p.rot = obj(p.rot) ? Object.fromEntries(Object.entries(p.rot).filter(([k, r]) => pgOk(k) && !cadF(k) && [90, 180, 270].includes(num(r))).map(([k, r]) => [k, num(r)])) : {};   // pages turned in the project
   ["pageOrder", "pageHide", "flShare"].forEach(n => { p[n] = arr(p[n]) ? [...new Set(p[n].filter(pgOk))] : []; });   // the project's own page order, pages hidden from it, pages whose floors share their conditions
+  if (p.oldIssues != null) { p.oldIssues = obj(p.oldIssues) ? Object.fromEntries(Object.entries(p.oldIssues).filter(([k, x]) => pgOk(k) && obj(x)).map(([k, x]) => [k, {by: typeof x.by === "string" && x.by !== k ? x.by.slice(0, 80) : "", at: String(x.at || "").slice(0, 40)}])) : {}; if (!Object.keys(p.oldIssues).length) delete p.oldIssues; }   // sheets that are an old issue: in no total
   p.openings = p.openings.filter(o => { const ok = obj(o) && o.id != null && num(o.w) > 0 && num(o.h) > 0; if (!ok) note("Opening schedule mark " + (obj(o) ? o.mark : "?") + " has no valid size — removed"); else { o.w = num(o.w); o.h = num(o.h); o.mark = String(o.mark == null ? "" : o.mark); } return ok; });
   p.v = SCHEMA;
   return from;
@@ -588,9 +589,9 @@ if (TABCH) TABCH.onmessage = e => { const m = e.data || {}; if (!P.proj || m.tab
   if (m.t === "open") tabSay({t: "here", id: P.proj.id});
   const first = !S.otherTab; S.otherTab = m.t === "saved" ? "changed in another tab or window at " + dmyHm(m.at).slice(-5) : "also open in another tab or window";
   renderSheet(); if (first) toast("⚠ This project is " + S.otherTab + " — two open copies overwrite each other's work. Keep one open (the measurement sheet has Reload this one).", 9000); };
-const UNDO_KEYS = ["units", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "mkLayers", "mkStatuses", "mkFilters", "cadEd", "bbImp", "cols", "rot", "pageOrder", "pageHide", "flShare",
+const UNDO_KEYS = ["units", "conds", "items", "scales", "viewports", "floors", "marks", "sheets", "openings", "mkLayers", "mkStatuses", "mkFilters", "cadEd", "bbImp", "cols", "rot", "pageOrder", "pageHide", "flShare", "oldIssues",
   "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed", "beamNo", "beamOver", "floorTbl"];   // (not vec: scan lines are large and only change with the PDF)
-const UNDO_OPT = ["units", "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed", "beamNo", "beamOver", "floorTbl"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
+const UNDO_OPT = ["oldIssues", "units", "levels", "lvUnit", "matDef", "cfF", "finDH", "wallMat", "asmTpl", "steelF", "missed", "beamNo", "beamOver", "floorTbl"];   // fields a project may not have yet: taken back to none (the first spot level placed is undone too)
 function snapshot(){ const o = {}; UNDO_KEYS.forEach(k => { o[k] = P.proj[k]; }); return JSON.stringify(o); }
 /* every change goes through mutate(): the project before it is kept for Ctrl+Z (200 steps), with a name for the
    undo / redo buttons ("Undo: Move 3 measurements") */
@@ -1030,7 +1031,7 @@ async function addFiles(files){
         const here = !!(await dbGetRaw("pdfs", named.id)), n = P.proj.items.filter(i => i.file === named.id).length;
         const v = await choose("Different drawing, same name — " + f.name, `<p><b>${esc(f.name)}</b> is already in this project, but the file you added is a <b>different drawing</b> (its content does not match${here ? "" : " the one the project was measured on"}).</p>
           <p style="margin-top:6px"><b>${n}</b> measurement${n === 1 ? " is" : "s are"} on the drawing already here.</p>
-          <ul class="small" style="margin:6px 0 0 18px"><li><b>Add as new drawing</b> — kept side by side; nothing already measured moves.</li>
+          <ul class="small" style="margin:6px 0 0 18px"><li><b>Add as new drawing</b> — kept side by side; nothing already measured moves. If it is a revision, <b>Review › New issue</b> then copies over what did not change and shows you the rest.</li>
           <li><b>${here ? "Replace — it is a revision" : "Attach anyway"}</b> — the measurements stay where they are and now sit on this drawing: check them against it.${here ? " The project is backed up first." : ""}</li></ul>`,
           [{t: here ? "Replace — it is a revision" : "Attach anyway", v: "replace"}, {t: "Add as new drawing", v: "new", pri: true}]);
         if (!v) { toast(f.name + " not added"); continue; }
@@ -1271,7 +1272,7 @@ async function overlayCmp(ctx, w, h, scale, tx, ty, pn = ACT){
   tint(ctx, w, h, true);
   const o = document.createElement("canvas"); o.width = w; o.height = h;
   const c2 = o.getContext("2d", {willReadFrequently: true}); c2.fillStyle = "#fff"; c2.fillRect(0, 0, w, h);
-  try { await sliced(cmp.pg.render({...lay(cmp.file), canvasContext: thinLines(c2), viewport: vpOf(cmp.pg, pn.sess.proj, {scale}), transform: [1, 0, 0, 1, tx + cmp.dx * scale, ty + cmp.dy * scale]})).promise; } catch (e) { return; }
+  try { await sliced(cmp.pg.render({...lay(cmp.file), canvasContext: thinLines(c2), viewport: vpOf(cmp.pg, pn.sess.proj, {scale: scale * (cmp.k || 1)}), transform: [1, 0, 0, 1, tx + cmp.dx * scale, ty + cmp.dy * scale]})).promise; } catch (e) { return; }
   tint(c2, w, h, false);
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = "multiply"; ctx.drawImage(o, 0, 0); ctx.restore();
 }
@@ -1281,14 +1282,18 @@ async function compareDialog(){
   if (!opts.length && !S.cmp) return toast("Add the other revision's PDF first (+ PDF), then compare");
   const v = await ask("Compare with another revision", `<p>This page is drawn in <b style="color:#2a52d6">blue</b>, the page you pick in <b style="color:#d03b3b">red</b>. Lines on both come out dark; <b style="color:#2a52d6">blue</b> = only on this page (added), <b style="color:#d03b3b">red</b> = only on the other (removed).</p>
     <div class="fg w2" style="margin-top:8px"><label>Compare with</label><select id="cmpSel">${S.cmp ? '<option value="off">— Turn compare off —</option>' : ""}${opts.map((o, n) => `<option value="${n}">${esc(o.f.name.replace(/\.pdf$/i, ""))} — p.${o.i}</option>`).join("")}</select></div>
-    <p class="small" style="margin-top:8px">If the sheets are not lined up, nudge the red one with <b>Alt + arrow keys</b> (Shift for bigger steps).</p>`, "Compare", () => ({v: $("cmpSel").value}));
+    <p class="small" style="margin-top:8px">The red sheet is laid on this one by the words written on both. <b>Line up by the grid</b> (beside the drawing) reads the lines of both; <b>Alt + arrow keys</b> nudge it (Shift for bigger steps). <b>New issue</b> copies the measurements the new issue did not touch.</p>`, "Compare", () => ({v: $("cmpSel").value}));
   if (!v) return;
   if (v.v === "off") { S.cmp = null; $("cmpLegend").style.display = "none"; renderLow(); renderHi(true); return; }
   const o = opts[+v.v];
   try { await loadLayers(o.f.id); S.cmp = {file: o.f.id, page: o.i, pg: await (await doc(o.f.id)).getPage(o.i), dx: 0, dy: 0, name: o.f.name.replace(/\.pdf$/i, "") + " p." + o.i}; } catch (e) { return toast(e.message, 5000); }
-  $("cmpLegend").innerHTML = `<b style="color:#2a52d6">■ this page</b> · <b style="color:#d03b3b">■ ${esc(S.cmp.name)}</b> · dark = same <button class="btn sm" id="cmpDiff" title="List the measurements that sit on changed drawing and flag them for review">Diff → quantities</button> <button class="btn sm" id="cmpOff">Off</button>`; $("cmpLegend").style.display = "flex";
+  try { await revReady; const here = S.key, cmp = S.cmp; if (REV) { const T = REV.lineUp({texts: await pageSeen(o.f.id, o.i)}, {texts: await pageSeen(S.fileId, S.pageNo)}); if (T && !T.rot && S.key === here && S.cmp === cmp) Object.assign(cmp, {k: T.k, dx: T.dx, dy: T.dy}); } } catch (e) {}   // (laid on it by the words both carry)
+  $("cmpLegend").innerHTML = `<b style="color:#2a52d6">■ this page</b> · <b style="color:#d03b3b">■ ${esc(S.cmp.name)}</b> · dark = same <button class="btn sm" id="cmpDiff" title="List the measurements that sit on changed drawing and flag them for review">Diff → quantities</button> <button class="btn sm" id="cmpGrid" title="Lay the red sheet on this one by the grid lines both have">Line up by the grid</button> <button class="btn sm" id="cmpOff">Off</button>`; $("cmpLegend").style.display = "flex";
   $("cmpOff").onclick = () => { S.cmp = null; $("cmpLegend").style.display = "none"; renderLow(); renderHi(true); };
   $("cmpDiff").onclick = revisionDiff;
+  $("cmpGrid").onclick = async () => { const cmp = S.cmp, here = S.key; if (!cmp) return; await revReady; const r = await issueSheets(keyOf(cmp.file, cmp.page), here), T = r && r.T; if (S.key !== here || S.cmp !== cmp) return;
+    if (!T || T.rot) return toast(T ? "The other sheet is turned on its page: turn it in the Pages tab first, then line it up" : "No grid lines or words were found on both sheets to line them up by — nudge the red sheet with Alt + arrow keys", 5000);
+    Object.assign(cmp, {k: T.k, dx: T.dx, dy: T.dy}); renderLow(); renderHi(true); toast(issueBy(T) + (T.moved.length ? " · moved: " + issueMoved(T, r.kB) : ""), 5000); };
   renderLow(); renderHi(true);
 }
 /* ------------------------------------------------------------------ revision diff → the measurements to re-check
@@ -1321,14 +1326,14 @@ async function revisionDiff(){
   const key = S.key, base = S.base, sc = Math.min(2.5, 2400 / Math.max(base.width, base.height)), cell = 4, w = Math.ceil(base.width * sc), h = Math.ceil(base.height * sc), Wc = Math.ceil(w / cell), Hc = Math.ceil(h / cell);
   busy("Comparing the two sheets…");
   try {
-    const ink = async (pg, file, dx, dy) => {
+    const ink = async (pg, file, dx, dy, kk) => {
       const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const cx = cv.getContext("2d", {willReadFrequently: true}); cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h);
-      await sliced(pg.render({...lay(file), canvasContext: cx, viewport: pg.getViewport({scale: sc}), transform: [1, 0, 0, 1, dx * sc, dy * sc]})).promise;
+      await sliced(pg.render({...lay(file), canvasContext: cx, viewport: pg.getViewport({scale: sc * (kk || 1)}), transform: [1, 0, 0, 1, dx * sc, dy * sc]})).promise;
       const d = cx.getImageData(0, 0, w, h).data, g = new Uint8Array(Wc * Hc);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (d[i + 3] > 40 && d[i] + d[i + 1] + d[i + 2] < 510) g[((y / cell) | 0) * Wc + ((x / cell) | 0)] = 1; }
       return g;
     };
-    const A = await ink(S.page, S.fileId, 0, 0), B = await ink(cmp.pg, cmp.file, cmp.dx, cmp.dy);
+    const A = await ink(S.page, S.fileId, 0, 0), B = await ink(cmp.pg, cmp.file, cmp.dx, cmp.dy, cmp.k);
     if (key !== S.key) return;
     const {add, rem} = diffCells(A, B, Wc, Hc), ch = new Uint8Array(Wc * Hc), inkU = new Uint8Array(Wc * Hc); let nAdd = 0, nRem = 0;
     for (let i = 0; i < ch.length; i++) { if (add[i]) nAdd++; if (rem[i]) nRem++; ch[i] = add[i] | rem[i]; inkU[i] = A[i] | B[i]; }
@@ -3913,7 +3918,7 @@ function rowsOf(it, k, one){   // one: a single floor — a typical floor folder
     const x = dedCut(it, k);
     if (x) { const q = x.ring ? rectilinear(x.ring.map(ft), 0.002 * Math.max(1, Math.sqrt(x.a / k / k))) : null, one1 = q && q.length === 1 && Math.abs(q[0].L * q[0].W - x.a / k / k) <= Math.max(0.005, 1e-6 * x.a / k / k);
       rows = [R(Object.assign({nos, H: rows[0].H, how: "cut", sides: x.sides, out: x.out / k / k, dup: x.dup / k / k, whole: x.whole / k / k}, one1 ? {L: rD(q[0].L), W: rD(q[0].W)} : {A: rA(x.a / k / k)}))]; rows[0].below = x.below; } }
-  const rp = one ? 1 : repOf(it); if (rp > 1) rows.forEach(r => { r.T = rp; });   // in a typical floor folder (× N floors): one more printed factor, after the threshold test (that is per floor)
+  const rp = one ? 1 : repOf(it); if (rp !== 1) rows.forEach(r => { r.T = rp; });   // in a typical floor folder (× N floors): one more printed factor, after the threshold test (that is per floor)
   rows.forEach(r => { r.qty = r.below || r.bad ? 0 : qty(r); });
   return rows;
 }
@@ -7219,7 +7224,7 @@ function renderPages(){
   const opt = (v, t, cur) => `<option value="${esc(v)}"${cur === v ? " selected" : ""}>${esc(t)}</option>`;
   const po = S.pgSort === "po", cad = new Set(P.proj.files.filter(f => cadMeta(f.id)).map(f => f.id));
   const card = o => { const st = scaleState(P.proj.scales[o.key]), th = S.thumbs[o.key], t = o.sh.title || "", on = S.pgSel.has(o.key), r = xRot(o.key);
-    return `<div class="pgt${o.key === S.key ? " on" : ""}${on ? " sel" : ""}${o.hid ? " hid" : ""}" data-pg="${esc(o.f.id)}|${o.i}"${po ? ` draggable="true" data-pgdrag="${esc(o.key)}"` : ""} title="${esc(o.f.name)} p.${o.i}${t ? " — " + esc(t) : ""} · scale: ${esc(st.t)}"><input type="checkbox" class="pgck" data-pgck="${esc(o.key)}"${on ? " checked" : ""} title="Tick to export, read or OCR several pages at once (Shift+click: a range)" aria-label="Tick page"><button type="button" class="pgpin${o.pin ? " on" : ""}" data-pin="${esc(o.key)}" title="${o.pin ? "Pinned to the top — click to unpin" : "Pin to the top (bookmark)"}">${o.pin ? "&#9733;" : "&#9734;"}</button><img data-th="${esc(o.key)}" alt="" ${th && th !== "x" ? `src="${th}"` : ""}><div class="pgl">${o.sh.no ? esc(o.sh.no) + " · " : ""}p.${o.i} · ${o.n}</div>${t ? `<div class="pgl pgtt">${esc(t)}</div>` : ""}<div class="pgl ${st.k}">${st.ic} ${esc(st.k === "bad" && !P.proj.scales[o.key] ? "no scale" : st.t.split(" — ")[0])}</div><div class="pgact"><button class="btn sm" data-sheet="${esc(o.f.id)}|${o.i}" title="Edit sheet number, title, revision, discipline, building and floor">Info</button><button class="btn sm" data-ocr="${esc(o.f.id)}|${o.i}" title="Read this sheet’s text (OCR for a scanned page) and suggest its sheet info">Read</button></div><div class="pgact">${cad.has(o.f.id) ? "" : `<button class="btn sm" data-rot="${esc(o.key)}|270" title="Turn the page 90° anticlockwise in this project (its takeoff turns with it; the PDF is not changed)">&#8634;</button><button class="btn sm${r ? " on" : ""}" data-rot="${esc(o.key)}|90" title="Turn the page 90° clockwise in this project${r ? " — turned " + r + "° now" : ""} (its takeoff turns with it; the PDF is not changed)">&#8635;</button>`}<button class="btn sm${o.hid ? " on" : ""}" data-hide="${esc(o.key)}" title="${o.hid ? "Hidden from the page list, the strip and PgUp / PgDn — click to show it again" : "Hide from the page list, the strip and PgUp / PgDn (its takeoff is kept)"}">${o.hid ? "&#9673;" : "&#9711;"}</button>${po ? `<button class="btn sm" data-mv="${esc(o.key)}|up" title="Earlier in the project's page order">&#9650;</button><button class="btn sm" data-mv="${esc(o.key)}|down" title="Later in the project's page order">&#9660;</button>` : ""}</div></div>`; };
+    return `<div class="pgt${o.key === S.key ? " on" : ""}${on ? " sel" : ""}${o.hid ? " hid" : ""}" data-pg="${esc(o.f.id)}|${o.i}"${po ? ` draggable="true" data-pgdrag="${esc(o.key)}"` : ""} title="${esc(o.f.name)} p.${o.i}${t ? " — " + esc(t) : ""} · scale: ${esc(st.t)}"><input type="checkbox" class="pgck" data-pgck="${esc(o.key)}"${on ? " checked" : ""} title="Tick to export, read or OCR several pages at once (Shift+click: a range)" aria-label="Tick page"><button type="button" class="pgpin${o.pin ? " on" : ""}" data-pin="${esc(o.key)}" title="${o.pin ? "Pinned to the top — click to unpin" : "Pin to the top (bookmark)"}">${o.pin ? "&#9733;" : "&#9734;"}</button><img data-th="${esc(o.key)}" alt="" ${th && th !== "x" ? `src="${th}"` : ""}><div class="pgl">${o.sh.no ? esc(o.sh.no) + " · " : ""}p.${o.i} · ${o.n}</div>${t ? `<div class="pgl pgtt">${esc(t)}</div>` : ""}${oldIssueOf(o.key) ? `<div class="pgl warn" title="${esc(oldSay(o.key))}">old issue</div>` : ""}<div class="pgl ${st.k}">${st.ic} ${esc(st.k === "bad" && !P.proj.scales[o.key] ? "no scale" : st.t.split(" — ")[0])}</div><div class="pgact"><button class="btn sm" data-sheet="${esc(o.f.id)}|${o.i}" title="Edit sheet number, title, revision, discipline, building and floor">Info</button><button class="btn sm" data-ocr="${esc(o.f.id)}|${o.i}" title="Read this sheet’s text (OCR for a scanned page) and suggest its sheet info">Read</button></div><div class="pgact">${cad.has(o.f.id) ? "" : `<button class="btn sm" data-rot="${esc(o.key)}|270" title="Turn the page 90° anticlockwise in this project (its takeoff turns with it; the PDF is not changed)">&#8634;</button><button class="btn sm${r ? " on" : ""}" data-rot="${esc(o.key)}|90" title="Turn the page 90° clockwise in this project${r ? " — turned " + r + "° now" : ""} (its takeoff turns with it; the PDF is not changed)">&#8635;</button>`}<button class="btn sm${o.hid ? " on" : ""}" data-hide="${esc(o.key)}" title="${o.hid ? "Hidden from the page list, the strip and PgUp / PgDn — click to show it again" : "Hide from the page list, the strip and PgUp / PgDn (its takeoff is kept)"}">${o.hid ? "&#9673;" : "&#9711;"}</button>${po ? `<button class="btn sm" data-mv="${esc(o.key)}|up" title="Earlier in the project's page order">&#9650;</button><button class="btn sm" data-mv="${esc(o.key)}|down" title="Later in the project's page order">&#9660;</button>` : ""}</div></div>`; };
   const grid = list => `<div class="pgg">${list.map(card).join("")}</div>`;
   const bar = `<div class="pgbar"><input type="search" id="pgQ" placeholder="Search sheet no., title, PDF…" value="${esc(S.pgQ || "")}" aria-label="Search the pages"><select id="pgF" title="Show only…">${[["", "All pages"], ["tk", "With takeoff"], ["none", "No takeoff yet"], ["noscale", "No scale"], ["unver", "Scale not verified"], ["pin", "★ Pinned"], ["hid", "Hidden pages"], ["ocr", "Read by OCR"]].concat(sets.map(s => ["set:" + s, "Set: " + s])).map(([v, t]) => opt(v, t, F)).join("")}</select><select id="pgSort" title="Order">${[["", "Drawing order"], ["po", "Project order (▲ ▼ / drag)"], ["no", "Sheet no."], ["title", "Title"], ["n", "Most measured"]].map(([v, t]) => opt(v, t, S.pgSort || "")).join("")}</select><button class="btn sm" data-pga="stitch" title="Put 2 – 4 pages side by side or one above another on one new sheet (a new PDF in the project)">&#10697; Stitch…</button></div>
     <div class="pgsel"><input type="checkbox" data-pgall="1" title="Tick / untick every page shown"${L.length && nShown === L.length ? " checked" : ""}>${ns ? `<b>${ns} ticked</b><button class="btn sm pri" data-pga="export" title="Export the ticked pages — PDF, PNG or JPEG">&#8681; Export…</button><button class="btn sm" data-pga="sheet" title="Read sheet no., title, revision and floor from their title blocks">&#127991; Sheet info</button><button class="btn sm" data-pga="ocr" title="Read scanned pages (OCR): their words and their lines">&#128292; OCR</button><button class="btn sm" data-pga="pin" title="Pin / unpin the ticked pages">&#9733;</button><button class="btn sm" data-pga="hide" title="Hide the ticked pages from the page list, the strip and PgUp / PgDn (or show them again)">&#9711; Hide</button>${ns >= 2 && ns <= 4 ? `<button class="btn sm" data-pga="stitch" title="Put the ticked pages on one new sheet">&#10697; Stitch</button>` : ""}<button class="btn sm" data-pga="clear" title="Untick all">&#10005;</button>`
@@ -7295,7 +7300,7 @@ async function removePdf(fid, moved){
   const pr = P.proj, mine = k => String(k).split(":")[0] === fid;
   pr.files = pr.files.filter(x => x.id !== fid); pr.items = pr.items.filter(i => i.file !== fid); pr.marks = (pr.marks || []).filter(m => m.file !== fid);
   ["missed", "beamNo", "blockLearn"].forEach(n => { if (pr[n]) pr[n] = pr[n].filter(m => m.file !== fid); });
-  ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec", "planCols"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) delete pr[n][k]; })); ["pageOrder", "pageHide", "flShare"].forEach(n => { if (pr[n]) pr[n] = pr[n].filter(k => !mine(k)); });
+  ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec", "planCols", "oldIssues"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) delete pr[n][k]; })); ["pageOrder", "pageHide", "flShare"].forEach(n => { if (pr[n]) pr[n] = pr[n].filter(k => !mine(k)); });
   ["cadEd", "bbImp"].forEach(n => { if (pr[n]) delete pr[n][fid]; }); if (pr.levels) pr.levels = pr.levels.filter(l => l.file !== fid);   // (its AutoCAD edits, Bluebeam import and spot levels: nothing left of it in the project)
   if (pr.pins) pr.pins = pr.pins.filter(k => !mine(k)); if (S.pgSel) [...S.pgSel].forEach(k => { if (mine(k)) S.pgSel.delete(k); });
   if (pr.layersOff) delete pr.layersOff[fid]; if (pr.clean) delete pr.clean[fid]; if (pr.last && pr.last.file === fid) pr.last = {};
@@ -7341,7 +7346,7 @@ async function moveFolder(fid){
     its.forEach(i => { const n = JSON.parse(JSON.stringify(i)); n.cond = cmap[i.cond] || n.cond; tp.items.push(n); });
     mks.forEach(m => { const n = JSON.parse(JSON.stringify(m)); if (Array.isArray(n.conds)) n.conds = n.conds.map(id => cmap[id]).filter(Boolean); if (n.layer != null) { if (lmap[n.layer]) n.layer = lmap[n.layer]; else delete n.layer; } (tp.marks = tp.marks || []).push(n); });
     ["missed", "beamNo", "blockLearn"].forEach(n => { const L = (pr[n] || []).filter(m => m.file === fid); if (L.length) tp[n] = (tp[n] || []).concat(JSON.parse(JSON.stringify(L))); });
-    ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec", "planCols"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) { (tp[n] = tp[n] || {})[k] = JSON.parse(JSON.stringify(pr[n][k])); } }));   // (its scan lines too)
+    ["scales", "viewports", "floors", "sheets", "ocr", "rot", "vec", "planCols", "oldIssues"].forEach(n => Object.keys(pr[n] || {}).forEach(k => { if (mine(k)) { (tp[n] = tp[n] || {})[k] = JSON.parse(JSON.stringify(pr[n][k])); } }));   // (its scan lines too)
     ["pageOrder", "pageHide", "flShare", "pins"].forEach(n => { const L = (pr[n] || []).filter(mine); if (L.length) tp[n] = (tp[n] || []).concat(L); });
     ["layersOff", "clean", "bbImp", "cadEd"].forEach(n => { if (pr[n] && pr[n][fid]) (tp[n] = tp[n] || {})[fid] = JSON.parse(JSON.stringify(pr[n][fid])); });
     if (pr.levels) { const L = pr.levels.filter(l => l.file === fid); if (L.length) tp.levels = (tp.levels || []).concat(JSON.parse(JSON.stringify(L))); }
@@ -10054,7 +10059,7 @@ async function verifyMeasure(){
 function sheetRows(){
   const out = [];
   P.proj.conds.forEach(c => {
-    const its = P.proj.items.filter(i => i.cond === c.id); if (!its.length) return;
+    const its = P.proj.items.filter(i => i.cond === c.id && repOf(i) !== 0); if (!its.length) return;   // (not those on an old issue of a sheet)
     const rows = [];
     its.forEach(it => { const k = qScale(it); if (!k) return; rowsOf(it, k).forEach((r, i) => rows.push({r, it, i})); });
     out.push({c, rows, t: condTotals(c)});
@@ -10095,7 +10100,7 @@ function saveBlob(blob, name){ const a = document.createElement("a"); a.href = U
 const fileBase = () => (P.proj.name || "takeoff").replace(/[^A-Za-z0-9]+/g, "_") + "_" + today();
 /* why a void counts less than it was drawn: "part of a 16.00 Sft cut-out: 12.00 outside the area, 0.00 taken off already" */
 const cutTxt = (r, f) => "part of a " + f(r.whole) + " " + uL("Sft") + " cut-out: " + [r.out > 0.005 ? f(r.out) + " outside the area" : "", r.dup > 0.005 ? f(r.dup) + " taken off already by another" : ""].filter(Boolean).join(", ");
-function rowDesc(x){ const {r, it, i} = x, c = cond(it.cond); return (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") + " " + uLenT(Math.abs(r.rise)) : "") + (r.F != null ? " × slope " + pitchIn(pitchOf(it, c)) + " (√(1 + p²) = " + r.F.toFixed(4) + ")" : "") + (r.T != null ? " × " + r.T + " floors (" + ((repFloor(it) || {}).name || "typical floor") + ")" : "") + (r.below ? " (≤ " + f2(+c.dedMin || 0) + " — not deducted)" : "") + (r.bad ? " — ⚠ OUTLINE CROSSES ITSELF: its area by coordinates is not the area drawn, left out of the total until the points are fixed" : r.how === "poly" ? " (plan area, " + r.sides + "-sided outline — area in the L column)" : r.how === "circle" ? " (circle dia " + uLenT(r.D) + (r.A != null ? ", π/4 × D² — area in the L column)" : ", π × D)") : r.how === "cut" ? " (" + cutTxt(r, v => fq(v, "Sft")) + (r.A != null ? " — area in the L column)" : ")") : "") + (r.tall ? " (drawn " + uLenT(r.tall) + " high, taken off to the wall's height)" : ""); }
+function rowDesc(x){ const {r, it, i} = x, c = cond(it.cond); return (r.sign < 0 ? "Ded. " : "") + (it.label || kindName(it, c)) + (r.part ? " — part " + String.fromCharCode(96 + r.part) : "") + (r.rise ? " — " + (r.rise > 0 ? "rise" : "drop") + " " + uLenT(Math.abs(r.rise)) : "") + (r.F != null ? " × slope " + pitchIn(pitchOf(it, c)) + " (√(1 + p²) = " + r.F.toFixed(4) + ")" : "") + (r.T === 0 ? " (old issue: not in the totals)" : r.T != null ? " × " + r.T + " floors (" + ((repFloor(it) || {}).name || "typical floor") + ")" : "") + (r.below ? " (≤ " + f2(+c.dedMin || 0) + " — not deducted)" : "") + (r.bad ? " — ⚠ OUTLINE CROSSES ITSELF: its area by coordinates is not the area drawn, left out of the total until the points are fixed" : r.how === "poly" ? " (plan area, " + r.sides + "-sided outline — area in the L column)" : r.how === "circle" ? " (circle dia " + uLenT(r.D) + (r.A != null ? ", π/4 × D² — area in the L column)" : ", π × D)") : r.how === "cut" ? " (" + cutTxt(r, v => fq(v, "Sft")) + (r.A != null ? " — area in the L column)" : ")") : "") + (r.tall ? " (drawn " + uLenT(r.tall) + " high, taken off to the wall's height)" : ""); }
 async function exportExcel(){
   busy("Building Excel…");
   try {
@@ -10274,6 +10279,7 @@ async function exportExcel(){
     Object.entries(P.proj.scales).forEach(([kk, sc]) => { if (!sc.verified) { const [fid, pg] = kk.split(":"), f = P.proj.files.find(x => x.id === fid); as.addRow([++an, `Scale of ${f ? f.name : fid} p.${pg} ${sc.how === "manual" ? "chosen by hand" : sc.how === "inherited" ? "copied from another page" : sc.how === "pdf" ? "read from the scale saved in the PDF" : sc.how === "dims" ? "read from its dimension strings" : "read from its note"} (${sc.text}) and not checked against a printed dimension`]).getCell(2).fill = YELLOW; } });
     P.proj.conds.filter(c => c.h || c.t).forEach(c => as.addRow([++an, `${c.name}: ${c.h ? "height H " + uLenT(+c.h) : ""}${c.h && c.t ? ", " : ""}${c.t ? "thickness T " + uLenT(+c.t) : ""} entered for the condition — confirm against the sections`]));
     P.proj.items.filter(i => i.kind === "open").forEach(i => as.addRow([++an, `Opening ${i.label || ""} on ${pageName(i)}: height ${uLenT(+i.oh || 0)} entered — confirm against the door / window schedule`]));
+    Object.keys(P.proj.oldIssues || {}).filter(k => oldIssueOf(k) && P.proj.items.some(i => flPk(i) === k)).forEach(k => as.addRow([++an, `${keyName(k)}: ${oldSay(k)} (${P.proj.items.filter(i => flPk(i) === k).length} measurements stay on it)`]));
     if (!an) as.addRow([1, "None"]);
     const buf = await wb.xlsx.writeBuffer();
     saveBlob(new Blob([buf], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}), fileBase() + "_Measurement.xlsx");
@@ -12933,7 +12939,7 @@ function ribbonInit(){
     el.addEventListener("drop", dropHere); });
   /* ribbon tabs added for Costing / Export / View: each button runs an existing control or dialog */
   const FN = {openings: () => openingsDialog(), revcost: () => revCompareDialog(), floors: () => floorsDialog(), quick: () => quickItemsDialog(), autowin: () => S.page ? autoWindowUI() : toast("Open a drawing first", 2000),
-    symbols: () => symCountDialog(), labels: () => labelsDialog(), levels: () => levelsMenu(), cutfill: () => cutFillDialog(), sheetlinks: () => sheetLinksMake(), hatchsplit: () => hatchSplitDialog(), cadcmp: () => cadCompareDialog(),   // (PlanSwift's: My symbols, earthworks, Auto Bookmark, ceilings by pattern)
+    symbols: () => symCountDialog(), labels: () => labelsDialog(), levels: () => levelsMenu(), cutfill: () => cutFillDialog(), sheetlinks: () => sheetLinksMake(), hatchsplit: () => hatchSplitDialog(), cadcmp: () => cadCompareDialog(), newissue: () => newIssueDialog(),   // (PlanSwift's: My symbols, earthworks, Auto Bookmark, ceilings by pattern)
     matview: () => matShow(), matkind: () => matShow("kind"), matfloor: () => matShow("floor"), matpage: () => matShow("page"), matitem: () => matShow("item"), matcond: () => matShow("cond"),   // the Material tab
     mattot: () => matDialog(), matset: () => matSetupDialog(), matdef: () => matDefDialog(), matsteel: () => steelDialog(), matxls: () => exportMatExcel(), workbook: () => openWb(), wbxls: () => wbXls(), boq: () => openBoq(), boqxls: () => boqXls(),
     backups: () => backupsDialog(), recover: () => recoverDialog()};   // the File tab
@@ -13427,7 +13433,13 @@ function repFloor(it){   // the typical floor folder (× N, N > 1) a measurement
   const pk = flPk(it), L = floorList(pk); if (!L.length || !L.some(f => flRep(f) > 1)) return null;
   const n = locOf(it).floor, f = n ? floorNamed(pk, n) : null; return f && flRep(f) > 1 ? f : null;
 }
-function repOf(it){ const f = repFloor(it); return f ? flRep(f) : 1; }
+function repOf(it){ if (!OLD_IN && P.proj.oldIssues && oldIssueOf(flPk(it))) return 0; const f = repFloor(it); return f ? flRep(f) : 1; }   // (0: on an old issue of a sheet, in no total)
+/* an old issue of a sheet: P.proj.oldIssues[pageKey] = {by: the page of the new issue ("" none said), at}. What is measured on it stays
+   on it and counts × 0, so one sheet's two issues are never both in a total. The revision compare looks at it whole (OLD_IN). The new
+   issue taken out of the project: the old one counts again */
+var OLD_IN = 0;
+function oldIssueOf(key){ const x = ((P.proj && P.proj.oldIssues) || {})[key]; return x && (!x.by || P.proj.files.some(f => f.id === fileOfKey(x.by))) ? x : null; }
+const oldSay = key => { const x = oldIssueOf(key); return !x ? "" : "old issue" + (x.by ? ", replaced by " + keyName(x.by) : "") + ": not in the totals"; };
 function flRepTag(pk, name){ const n = name ? flRep(floorNamed(pk, name)) : 1; return n > 1 ? " ×" + n : ""; }   // " ×8" after a typical floor's name
 /* the floors a typical floor stands for: f.lv, a list of levels (ground 0, basement 1 is -1) beside f.n, which is always its length — "Level 05"
    for 5–8 and 10–12, with Level 09 drawn on its own. A folder with only × N says no levels ([]) */
@@ -13447,6 +13459,11 @@ function flClash(only){
 function flRepAny(){ return !!(P.proj && P.proj.floors) && Object.values(P.proj.floors).some(L => (L || []).some(f => flRep(f) > 1)); }
 /* N read from a typical floor's name — "Typical 3rd to 10th" or "1st–8th floor" -> 8 (0: none) */
 function flRangeN(name){ const m = /(\d{1,3})\s*(?:st|nd|rd|th)?\s*(?:floors?\s*)?(?:to|[-–—~])\s*(\d{1,3})\s*(?:st|nd|rd|th)?/i.exec(String(name || "")); if (!m) return 0; const a = +m[1], b = +m[2]; return b > a && b - a + 1 <= FL_REP_MAX ? b - a + 1 : 0; }
+function twoIssues(){   // one sheet no. measured on two pages of another revision, both counted -> [{no, keys, rev: {key: revision}}]
+  const by = new Map(), low = v => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""), used = new Set(P.proj.items.map(flPk));
+  Object.entries(P.proj.sheets || {}).forEach(([k, sh]) => { if (!sh || !low(sh.no) || !used.has(k) || oldIssueOf(k)) return; const id = low(sh.no) + "|" + low(sh.bldg); (by.get(id) || by.set(id, {no: sh.no, keys: [], rev: {}}).get(id)).keys.push(k); by.get(id).rev[k] = sh.rev || ""; });
+  return [...by.values()].filter(g => g.keys.length > 1 && new Set(Object.values(g.rev).map(low)).size > 1);
+}
 /* the measurements of a floor with a Nos of their own above 1 — in a × N folder they count N × Nos (maybe twice by mistake) */
 const floorNosOwn = (pk, name) => floorItems(pk, name).filter(it => (+it.nos || 1) > 1);
 const floorRepNos = (pk, name) => flRep(floorNamed(pk, name)) > 1 ? floorNosOwn(pk, name) : [];
@@ -13912,12 +13929,13 @@ function sheetInfoSuggestions(T){
 }
 async function sheetInfoDialog(readFirst){
   if (!S.page) return;
-  const sh = Object.assign({}, (P.proj.sheets || {})[S.key] || {}), F = [["no", "Sheet no.", "e.g. A-103"], ["title", "Drawing title", "e.g. Typical floor plan"], ["rev", "Revision", "e.g. Rev-03"], ["revDate", "Revision date", ""], ["disc", "Discipline", "e.g. Architectural"], ["bldg", "Building / block", "e.g. Tower A"], ["floor", "Floor", "e.g. Level 12"]];
+  let old = false; const sh = Object.assign({}, (P.proj.sheets || {})[S.key] || {}), F = [["no", "Sheet no.", "e.g. A-103"], ["title", "Drawing title", "e.g. Typical floor plan"], ["rev", "Revision", "e.g. Rev-03"], ["revDate", "Revision date", ""], ["disc", "Discipline", "e.g. Architectural"], ["bldg", "Building / block", "e.g. Tower A"], ["floor", "Floor", "e.g. Level 12"]];
   const dlg = ask("Sheet info — " + pageName({file: S.fileId, page: S.pageNo}), `<div class="grid">${F.map(([k, l, ph]) => `<div class="fg"><label>${l}</label><input type="${k === "revDate" ? "date" : "text"}" id="si_${k}" value="${esc(sh[k] || "")}" placeholder="${esc(ph)}"${k === "bldg" || k === "floor" ? ` list="dl_${k}"` : ""}></div>`).join("")}</div>
     <datalist id="dl_bldg">${locValues("bldg").map(x => `<option value="${esc(x)}">`).join("")}</datalist><datalist id="dl_floor">${locValues("floor").map(x => `<option value="${esc(x)}">`).join("")}</datalist>
     <div style="display:flex;align-items:center;gap:8px;margin-top:8px"><button class="btn sm" type="button" id="siRead">Read text / OCR</button><span class="small" id="siReadStatus">Reads the title block from the PDF text (OCR for a scan) and fills empty fields only; review before saving.</span></div>
+    <label class="pk" style="margin-top:8px"><input type="checkbox" id="siOld"${oldIssueOf(S.key) ? " checked" : ""}> This is an old issue: what is measured on it is left out of every total${oldIssueOf(S.key) && oldIssueOf(S.key).by ? " (replaced by " + esc(keyName(oldIssueOf(S.key).by)) + ")" : ""}</label>
     <p class="small" style="margin-top:8px">Measurements on this sheet take its building and floor unless they are given their own. The sheet no. and revision are used by the revision quantity compare. Suggestions are not saved until you review and save them.</p>`, "Save",
-    () => { const o = {}; F.forEach(([k]) => { const x = $("si_" + k).value.trim(); if (x) o[k] = x; }); return o; }, "si_no");
+    () => { const o = {}; F.forEach(([k]) => { const x = $("si_" + k).value.trim(); if (x) o[k] = x; }); old = $("siOld").checked; return o; }, "si_no");
   $("siRead").onclick = async () => {
     const status = $("siReadStatus"); if (!status) return;
     $("siRead").disabled = true; status.textContent = "Reading PDF text…";
@@ -13939,8 +13957,9 @@ async function sheetInfoDialog(readFirst){
   if (readFirst) $("siRead").click();
   const v = await dlg;
   if (!v) return;
-  mutate(() => { P.proj.sheets[S.key] = v; });
+  mutate(() => { P.proj.sheets[S.key] = v; if (old !== !!oldIssueOf(S.key)) oldIssueSet(S.key, old); });
 }
+function oldIssueSet(key, on, by){ const O = P.proj.oldIssues = P.proj.oldIssues || {}; if (on) O[key] = {by: by || "", at: new Date().toISOString()}; else delete O[key]; if (!Object.keys(O).length) delete P.proj.oldIssues; }
 
 /* ------------------------------------------------------------------ QA: Measured → Checked, or Recheck required */
 const QA_NAMES = {"": "Measured", checked: "Checked", recheck: "Recheck required"};
@@ -14226,10 +14245,11 @@ function validate(){
   noSc.forEach((n, k) => E("ERROR", `${keyName(k)}: scale not set — ${n} measurement${n > 1 ? "s" : ""} left out of the totals`));
   Object.entries(P.proj.scales).forEach(([k, sc]) => { if (!sc.verified && P.proj.items.some(it => keyOf(it.file, it.page) === k)) E("WARNING", `${keyName(k)}: scale ${scaleState(sc).t.toLowerCase()} — verify with a known dimension`); });
   new Set(P.proj.items.map(i => keyOf(i.file, i.page))).forEach(k => { const n = +(S.geo[k] || {}).cut || 0; if (n) E("WARNING", `${keyName(k)}: ${n.toLocaleString("en-US")} lines of the drawing were not read (more than ${LIM.lines.toLocaleString("en-US")} on the page) — the agents may have missed something`); });
+  twoIssues().forEach(g => E("WARNING", `Sheet ${g.no} is measured on ${g.keys.length} issues of it (${g.keys.map(k => keyName(k) + " " + g.rev[k]).join(", ")}) and all are in the totals — Review › New issue leaves the old one out`));
   countOverlaps().forEach(x => E("WARNING", `${keyName(x.key)}: ${x.n} ${x.kind.toLowerCase()} are counted twice, in “${x.a}” and in “${x.b}” — keep one of the two`));
   P.proj.items.forEach(it => { if (!cond(it.cond)) E("ERROR", `A measurement on ${pageName(it)} belongs to a deleted condition`); });
   P.proj.conds.forEach(c => {
-    const its = P.proj.items.filter(i => i.cond === c.id); if (!its.length) return;
+    const its = P.proj.items.filter(i => i.cond === c.id && repOf(i) !== 0); if (!its.length) return;
     if (c.type === "linear" && c.unit !== "ft" && !(+c.h > 0)) E("ERROR", `${c.name}: height H missing (needed for ${c.unit})`);
     if (c.unit === "cft" && !(+c.t > 0) && !(c.cfCond && its.every(i => +i.dep > 0))) E("ERROR", `${c.name}: thickness T missing (needed for cft)`);
     if (!String(c.boq || "").trim()) E("WARNING", `${c.name}: no BOQ code`);
@@ -14339,8 +14359,8 @@ function qtyOn(keys){   // bill lines measured on the given pages only
 }
 async function revCompareDialog(){
   if (!P.proj.items.length) return toast("Measure both revisions first");
-  const pages = allPages(), sh = k => (P.proj.sheets || {})[k] || {}, cur = sh(S.key);
-  const isNew = o => o.key === S.key, isOld = o => o.key !== S.key && (S.cmp ? keyOf(S.cmp.file, S.cmp.page) === o.key : !!(cur.no && sh(o.key).no === cur.no && sh(o.key).rev !== cur.rev));
+  const pages = allPages(), sh = k => (P.proj.sheets || {})[k] || {}, cur = sh(S.key), OI = Object.keys(P.proj.oldIssues || {}).filter(oldIssueOf), NI = new Set(OI.map(k => oldIssueOf(k).by).filter(Boolean));
+  const isNew = o => NI.size ? NI.has(o.key) && !OI.includes(o.key) : o.key === S.key, isOld = o => NI.size ? OI.includes(o.key) : o.key !== S.key && (S.cmp ? keyOf(S.cmp.file, S.cmp.page) === o.key : !!(cur.no && sh(o.key).no === cur.no && sh(o.key).rev !== cur.rev));
   const lbl = o => `${esc(sh(o.key).no ? sh(o.key).no + (sh(o.key).rev ? " " + sh(o.key).rev : "") + " · " : "")}${esc(o.f.name.replace(/\.pdf$/i, ""))} — p.${o.i} <span class="small">${P.proj.items.filter(it => keyOf(it.file, it.page) === o.key).length} measurements</span>`;
   const A = pages.map(o => Object.assign({}, o, {on: isOld(o), html: lbl(o)})), B = pages.map(o => Object.assign({}, o, {on: isNew(o), html: lbl(o)}));
   const v = await ask("Revision quantity compare", `<p>Quantities measured on the <b>old</b> sheets against the <b>new</b> sheets, per condition and assembly item. Give each sheet its no. and revision in <b>Sheet info</b> to pick them faster.</p>
@@ -14363,8 +14383,9 @@ async function revCompareDialog(){
   $("rcCsv").onclick = () => revCsv(rows, v.o, v.n);
 }
 function revRows(oldKeys, newKeys){
-  const O = qtyOn(oldKeys), N = qtyOn(newKeys), id = l => l.c.id + "|" + (l.kind === "asm" ? l.a.id || l.name : ""), out = [];
-  const all = new Map(); O.forEach(l => all.set(id(l), {l, o: l.qty, n: 0})); N.forEach(l => { const x = all.get(id(l)); if (x) { x.n = l.qty; x.l = l; } else all.set(id(l), {l, o: 0, n: l.qty}); });
+  let O, N; OLD_IN++; try { O = qtyOn(oldKeys); N = qtyOn(newKeys); } finally { OLD_IN--; }   // (an old issue, in no total, whole here)
+  const id = l => (l.c.src || l.c.id) + "|" + flLow(l.c.fl) + "|" + (l.kind === "asm" ? l.a.id || l.name : ""), out = [];   // (each page's floors have their own copy of a condition: the same floor's of the two issues side by side)
+  const all = new Map(); O.forEach(l => { const x = all.get(id(l)); if (x) x.o += l.qty; else all.set(id(l), {l, o: l.qty, n: 0}); }); N.forEach(l => { const x = all.get(id(l)); if (x) { x.n += l.qty; x.l = l; } else all.set(id(l), {l, o: 0, n: l.qty}); });
   all.forEach(({l, o, n}) => { const v = n - o, rated = !l.na && l.rate > 0;
     if (Math.abs(o) < 1e-9 && Math.abs(n) < 1e-9) return;
     out.push({kind: l.kind, name: l.name, unit: l.unit, boq: l.boq || "", old: o, neu: n, var: v, pct: Math.abs(o) > 1e-9 ? v / o * 100 : null, rate: rated ? l.rate : null, cost: rated ? v * l.rate : null, na: l.na || (rated ? "" : "rate not set"), src: rated ? l.src + (l.date ? ", " + dmy(l.date) : "") : ""}); });
@@ -14382,6 +14403,128 @@ function revCsv(rows, oldKeys, newKeys){
   if (!L.length) return toast("No quantity changed between the two revisions");
   const t = [H].concat(L).map(r => r.map(v => { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(",")).join("\r\n");
   saveBlob(new Blob(["﻿" + t], {type: "text/csv;charset=utf-8"}), fileBase() + "_Revision_Change.csv");
+}
+
+/* ------------------------------------------------------------------ a new issue of a sheet (revise.js: pure geometry, tools/test_takeoff_revise.js)
+   The sheet measured before and its new issue are laid on each other by their grid lines (by the words on both when a sheet has no
+   grid), whatever the new one's place, size or turn on its page. The drawing under each measurement is then compared line by line,
+   with the tag beside a count and the name inside a room; what was not touched is copied to the new issue at the same place,
+   marked copied. What did change is listed with why, clouded on the new issue, and left to be measured. The old issue keeps its
+   measurements and goes out of the totals. One undo; run again it adds nothing. */
+var REV = null; const revReady = import("./revise.js" + CADV).then(m => (REV = m)).catch(() => null);
+const ISSUE_SUBJ = "New issue", pgOf = key => { const j = key.lastIndexOf(":"); return [key.slice(0, j), +key.slice(j + 1)]; };
+const issueBy = T => T.by === "grid" ? `lined up by ${T.n} of ${T.of} grid lines` : `lined up by ${T.n} words written on both`;
+const issueMoved = (T, k) => T.moved.map(m => "grid " + m.n + (k ? " by " + uLenT(Math.abs(m.by) / k) : "")).join(", ");
+async function sheetLines(key){   // a sheet's lines and words as they show (layers off left out), its size -> null when it cannot be read; opened when it was not read yet
+  const [f, p] = pgOf(key);
+  if (!S.geo[key]) { if (S.key !== key) await gotoPage(f, p); for (let n = 0; n < 600 && !S.geo[key]; n++) await new Promise(r => setTimeout(r, 100)); }
+  const g = S.geo[key], bs = await pageSize(f, p).catch(() => null); if (!g || g.err || !bs) return null;
+  const cfg = S.ocgs && S.ocgs[f], on = (g.layerIds || []).map(id => !id || ocOn(cfg, id)), segs = g.segs.filter(q => !(q[4] & 8) && !(q[7] >= 0 && on[q[7]] === false));
+  /* what each line's layer is, by its name: a hatch starts elsewhere when a floor is copied, a sofa or a dimension is moved, and the wall
+     is still the same wall */
+  const cg = cfg && cfg.getGroups ? cfg.getGroups() : {}, kind = (g.layerIds || []).map(id => { const o = id && (cg instanceof Map ? cg.get(id) : cg[id]); return o && CLN ? CLN.layerKind(o.name) : "other"; }), kd = q => q[7] >= 0 ? kind[q[7]] || "other" : "other";
+  return {key, segs, kd, texts: await pageSeen(f, p), W: bs[0], H: bs[1], scan: g.vec > 0.5 * g.segs.length};
+}
+const ISS_NOISE = new Set(["hatch", "hatchw", "dim", "grid", "sect", "cloud", "text", "tag", "title", "name", "extra"]), ISS_LOOSE = new Set(["furn", "mep", "elec", "beam"]);
+function issueIx(A){   // a sheet's lines in cells: all, the drawing (no hatch, dimensions, notes), the building (no furniture, services, beams either), the wall hatch
+  const f = t => REV.linesIx(A.segs.filter(t)); return {all: f(() => true), own: f(q => !ISS_NOISE.has(A.kd(q))), bld: f(q => { const k = A.kd(q); return !ISS_NOISE.has(k) && !ISS_LOOSE.has(k); }), hat: f(q => A.kd(q) === "hatchw")};
+}
+async function issueSheets(oldKey, newKey){   // the two sheets read and lined up -> {A, B, T, kA, kB} (T null: they could not be) or null
+  const key0 = S.key; await revReady; if (!REV) return null; let A, B;
+  busy("Reading the two sheets…"); try { A = await sheetLines(oldKey); B = A && await sheetLines(newKey); } finally { busy(""); if (key0 && S.key !== key0) await gotoPage(...pgOf(key0)); }
+  if (!A || !B) return null; const k1 = +((P.proj.scales[oldKey] || {}).ptPerFt) || 0, k2 = +((P.proj.scales[newKey] || {}).ptPerFt) || 0, k = k1 && k2 ? k2 / k1 : 0;
+  const T = REV.lineUp({grid: REV.gridOf(A.texts, A.segs, A.W, A.H), texts: A.texts}, {grid: REV.gridOf(B.texts, B.segs, B.W, B.H), texts: B.texts}, {k, tol: Math.min(1.2, Math.max(0.3, 0.2 * (k1 || 6)))});
+  return {A, B, T, kA: k1, kB: k2 || (T ? k1 * T.k : 0)};
+}
+function issueHas(it, q, f, p){   // the same measurement already on page (f, p), in the condition or a floor's copy of it
+  const c = cond(it.cond), F = famIds(c), on = P.proj.items.filter(x => x.file === f && x.page === p && F.has(x.cond)), nr = (a, b) => Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 1;
+  if (c.type === "count") return q.every(a => on.some(x => x.pts.some(b => nr(a, b))));
+  return on.some(x => (x.kind || "shape") === (it.kind || "shape") && (x.shape || "") === (it.shape || "") && x.pts.length === q.length && x.pts.every((b, j) => nr(b, q[j])));
+}
+function issueLook(it, pi, R0, kO){   // one measurement (one marker pi of a count) -> {same, why, at (new sheet)}
+  const {A, B, T} = R0, c = cond(it.cond), k = scaleAt(it.file, it.page, it.pts[pi || 0]) || kO, to = p => REV.apply(T, p), scan = A.scan || B.scan;
+  const o = {old: A.ix.own, neu: B.ix.own, T, k, tol: Math.max(0.15, (scan ? 0.25 : 0.08) * k * T.k), slack: scan ? 2 : 0.35}, no = (why, at) => ({same: false, why, at});
+  const tag = p => { const t = REV.tagSame(p, 2.5 * k, A.texts, B.texts, T); return t.same ? "" : t.was && t.now ? `“${t.was}” beside it now reads “${t.now}”` : t.was ? `“${t.was}” beside it is not there now` : `“${t.now}” is written beside it now`; };
+  if (c.type === "count") { const p = it.pts[pi], w = tag(p); if (w) return no(w, to(p)); const r = REV.sameUnder([[p]], Object.assign({r: 1.5 * k}, o)), named = REV.tagSame(p, 2.5 * k, A.texts, B.texts, T).was;
+    return r.same || (!r.ink && named) ? {same: true, at: to(p)} : no(r.ink ? "the drawing round it changed" : "nothing is drawn there to compare", to(p)); }
+  const poly = itemPoly(it), closed = c.type === "area" || it.shape === "circle", Q = closed ? poly.concat([poly[0]]) : poly, m = floorPt(it), at = to(m);
+  if (it.kind === "open") { const w = tag(m); if (w) return no(w, at); }
+  if (closed && it.label) { const n = REV.nameSame(it.label, poly, A.texts, B.texts, T); if (n && !n.same) return no(`its name on the drawing is now “${n.now || "none"}”`, at); }
+  const O = Object.assign({}, o, {r: (closed ? 0.4 : it.kind === "open" ? 0.75 : (+c.t > 0 ? +c.t / 2 + 0.15 : 0.5)) * k, along: true, inside: closed ? poly : null}), look = n => REV.sameUnder([Q], Object.assign({}, O, {old: A.ix[n], neu: B.ix[n]}));
+  /* the building's lines when it is drawn along them; else furniture, pipes, lights and beams too, and everything when nothing else is there */
+  const len = Q.reduce((a, p, i) => i ? a + Math.hypot(p[0] - Q[i - 1][0], p[1] - Q[i - 1][1]) : 0, 0) / k; let r = look("bld"); if (r.was < 0.5 * len) { const w = look("own"); if (w.was >= r.was + 0.2 * len) r = w; } if (!r.ink) r = look("all");
+  if (r.same && A.ix.hat.segs.length && B.ix.hat.segs.length > 0.1 * A.ix.hat.segs.length && A.ix.hat.segs.length > 0.1 * B.ix.hat.segs.length) {   // (a sheet whose walls are filled solid, or not hatched at all, says nothing by it)
+    const h = REV.hatchOf([Q], Object.assign({}, O, {old: A.ix.hat, neu: B.ix.hat})); if (Math.max(...h) > 3 && Math.min(...h) < 0.4 * Math.max(...h)) return no(h[1] < h[0] ? "the hatch in it is not there now" : "it is hatched now", at); }
+  if (r.same) return {same: true, at}; if (!r.ink) return no("nothing is drawn along it to compare", at);
+  return no(r.off > o.slack ? `${uLenT(r.off)} of the lines along it changed` : `${uLenT(r.inOff)} of lines inside it changed`, r.where.length ? r.where[r.where.length >> 1] : at);
+}
+async function issueCompare(oldKey, newKey, pr){   // -> {oldKey, newKey, T, kA, kB, same: [{it, pi, at}], changed: [{it, pi, why, at}], had, err}
+  const out = {oldKey, newKey, same: [], changed: [], had: 0, err: ""}, R0 = await issueSheets(oldKey, newKey), [nf, np] = pgOf(newKey);
+  if (!R0) return Object.assign(out, {err: "a sheet could not be read (its PDF is not in this browser?)"}); const {A, B, T, kA} = R0;
+  if (!A.segs.length || !B.segs.length) return Object.assign(out, {err: `no lines on ${keyName(A.segs.length ? newKey : oldKey)} to compare: a scan needs its lines read first (Pages › OCR › Lines)`});
+  if (!T) return Object.assign(out, {err: "the two could not be lined up: no grid, and too few words, that fit on both. Are they the same sheet?"}); Object.assign(out, {T, kA, kB: R0.kB});
+  const k2 = +((P.proj.scales[newKey] || {}).ptPerFt) || 0, off = kA && k2 ? k2 / (kA * T.k) - 1 : 0; if (Math.abs(off) > 0.005) return Object.assign(out, {err: `the new sheet's scale does not agree with the old one's: lengths would come out ${Math.abs(100 * off).toFixed(1)} % ${off > 0 ? "less" : "more"}. Check its scale (K), then run again`});
+  A.ix = issueIx(A); B.ix = issueIx(B); const its = P.proj.items.filter(i => flPk(i) === oldKey && cond(i.cond) && (i.pts || []).length), kO = kA || 8; let n = 0, t0 = performance.now();
+  for (const it of its) { const cnt = cond(it.cond).type === "count";
+    for (let pi = 0; pi < (cnt ? it.pts.length : 1); pi++) { n++; if (performance.now() - t0 > 60) { if (pr) { pr.sub(`${keyName(oldKey)}: ${n} measurements looked at`); if (pr.stop) return Object.assign(out, {err: "stopped"}); } await breathe(); t0 = performance.now(); }
+      const q = (cnt ? [it.pts[pi]] : it.pts).map(p => REV.apply(T, p)); if (issueHas(it, q, nf, np)) { out.had++; continue; }
+      const kN = scaleAt(nf, np, q[0]), k1 = scaleAt(it.file, it.page, it.pts[0]); if (!cnt && kN && k1 && Math.abs(kN / (k1 * T.k) - 1) > 0.005) { out.changed.push({it, pi, why: "its part of the new sheet has another scale", at: q[0]}); continue; }
+      const r = issueLook(it, pi, R0, kO); (r.same ? out.same : out.changed).push({it, pi, why: r.why || "", at: r.at}); } }
+  return out;
+}
+/* R: issueCompare's answers. o: {drop: the old issue out of the totals, cloud: the changed ones clouded, extra: Set of changed rows
+   copied all the same} -> {n: measurements copied, ids, clouds}. One undo */
+function issueCopy(R, o){
+  const now = new Date().toISOString(), ids = [], d = toolDefaults(); let clouds = 0; const extra = o.extra || new Set();
+  const todo = r => !r.err && !!r.T && (r.same.length > 0 || r.changed.some(x => extra.has(x)) || (o.drop && (oldIssueOf(r.oldKey) || {}).by !== r.newKey) || (o.cloud && r.changed.length > 0 && !(P.proj.marks || []).some(m => m.subject === ISSUE_SUBJ && keyOf(m.file, m.page) === r.newKey)));
+  if (!R.some(todo)) return {n: 0, ids: [], clouds: 0};   // (run again: nothing to add, no step to undo)
+  mutate(() => R.forEach(r => { if (!todo(r)) return; const {T, oldKey, newKey} = r, [nf, np] = pgOf(newKey), to = p => REV.apply(T, p), box = b => { const a = to([b[0], b[1]]), z = to([b[2], b[3]]); return [Math.min(a[0], z[0]), Math.min(a[1], z[1]), Math.max(a[0], z[0]), Math.max(a[1], z[1])]; };
+    const src = P.proj.scales[oldKey], S0 = P.proj.sheets = P.proj.sheets || {}, was = S0[oldKey] || {}, mine = S0[newKey] = S0[newKey] || {};
+    if (src && !P.proj.scales[newKey]) P.proj.scales[newKey] = {ptPerFt: src.ptPerFt * T.k, how: "inherited", from: oldKey, text: "from " + keyName(oldKey) + ", " + issueBy(T), factor: src.factor || 1, verified: false, at: now};
+    if ((P.proj.viewports[oldKey] || []).length && !(P.proj.viewports[newKey] || []).length) P.proj.viewports[newKey] = P.proj.viewports[oldKey].map(v => Object.assign({}, v, {id: uid("V"), r: box(v.r), ptPerFt: v.ptPerFt * T.k}));
+    ["bldg", "floor", "disc"].forEach(k => { if (was[k] && !mine[k]) mine[k] = was[k]; }); if (!Object.keys(mine).length) delete S0[newKey];
+    /* its floors, with their boxes; the old issue's own conditions go with the new one (what a BOQ item or a rate is linked to), the
+       old one's measurements to copies of them */
+    const F = floorList(oldKey), moved = F.length && !floorList(newKey).length; if (moved) { P.proj.floors[newKey] = F.map(f => Object.assign(JSON.parse(JSON.stringify(f)), {id: uid("FL"), r: f.r ? box(flBox(f.r) || f.r) : null})); if (flShared(oldKey) && !flShared(newKey)) P.proj.flShare = (P.proj.flShare || []).concat(newKey); }
+    if (o.drop && F.length && !P.proj.conds.some(c => c.flpk === newKey)) P.proj.conds.forEach(c => { if (c.flpk === oldKey && floorNamed(newKey, c.fl)) c.flpk = newKey; });
+    const L = r.same.concat(r.changed.filter(x => extra.has(x))), host = new Map();
+    L.forEach(x => { const cnt = cond(x.it.cond).type === "count", pts = (cnt ? [x.it.pts[x.pi]] : x.it.pts).map(to); if (cnt && host.has(x.it.id)) { host.get(x.it.id).pts.push(pts[0]); return; }
+      const it = Object.assign(JSON.parse(JSON.stringify(x.it)), {id: uid("I"), file: nf, page: np, pts, qa: "", qaBy: "", qaAt: "", copied: {from: oldKey, at: now, how: "same on the new issue"}}); ["locked", "revFlag"].forEach(k => delete it[k]);
+      P.proj.items.push(it); ids.push(it.id); if (cnt) host.set(x.it.id, it); });
+    if (o.cloud) { P.proj.marks = (P.proj.marks || []).filter(m => !(m.subject === ISSUE_SUBJ && keyOf(m.file, m.page) === newKey)); const k = r.kB || 8;
+      r.changed.filter(x => !extra.has(x)).forEach(x => { const c = cond(x.it.cond), a = 2 * k; clouds++; P.proj.marks.push({id: uid("M"), type: "cloud", file: nf, page: np, pts: [[x.at[0] - a, x.at[1] - a], [x.at[0] + a, x.at[1] + a]], subject: ISSUE_SUBJ, author: qaUser(), status: "", at: now, color: CMP_COL.chg, width: d.markWidth, text: `${x.it.label || kindName(x.it, c)} (${c.name}): ${x.why}`.slice(0, 200)}); }); }
+    if (o.drop) oldIssueSet(oldKey, true, newKey);
+  }), "New issue: unchanged measurements copied");
+  return {n: ids.length, ids: ids.filter(id => P.proj.items.some(i => i.id === id)), clouds};
+}
+async function issuePairs(){   // the sheets measured and the new issue of each by its sheet no. -> [{key, n, to, tick}]
+  const n = new Map(); P.proj.items.forEach(i => n.set(flPk(i), (n.get(flPk(i)) || 0) + 1)); const all = allPages(), low = v => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  busy("Looking at the sheets…"); let X = []; try { X = await sheetsOf(all.map(o => ({f: o.f, i: o.i}))); } finally { busy(""); } const at = x => all.findIndex(o => o.key === x.key);
+  const L = X.filter(x => n.has(x.key)).map(x => { const was = oldIssueOf(x.key); if (was) return {key: x.key, n: n.get(x.key), to: was.by || "", tick: false};
+    const same = X.filter(y => y.key !== x.key && !oldIssueOf(y.key) && ((x.no && low(y.no) === low(x.no)) || (x.title && low(y.title) === low(x.title) && (!x.no || !y.no))) && (!low(y.bldg) || !low(x.bldg) || low(y.bldg) === low(x.bldg))), newer = same.filter(y => String(y.rev).localeCompare(String(x.rev), undefined, {numeric: true}) > 0 || (y.rev === x.rev && at(y) > at(x)));
+    newer.sort((a, b) => String(b.rev).localeCompare(String(a.rev), undefined, {numeric: true}) || at(b) - at(a)); return {key: x.key, n: n.get(x.key), to: newer.length ? newer[0].key : "", tick: newer.length > 0}; });
+  if (!L.some(x => x.tick)) { const free = L.filter(x => !oldIssueOf(x.key)); if (free.length === 1 && S.key !== free[0].key) Object.assign(free[0], {to: S.key, tick: true}); }   // (one sheet measured, another open: that one is its new issue)
+  return L;
+}
+async function newIssueDialog(){
+  if (!P.proj) return; await revReady; if (!REV) return toast("The compare could not be loaded — reload the page", 4000); if (!P.proj.items.length) return toast("Nothing is measured yet: open the issue you measured, or measure one first", 4000);
+  const all = allPages(); if (all.length < 2) return toast("Add the new issue of the drawing first (+ PDF / CAD), then run this", 4000); const L = await issuePairs();
+  const v = await ask("New issue of a sheet", `<p>The new issue is laid on the one you measured by its grid lines. Measurements whose drawing did not change are copied to it; the changed ones are listed for you to measure.</p>
+    <div style="max-height:44vh;overflow:auto;margin-top:8px"><table class="sh"><thead><tr><th></th><th>Measured on</th><th class="n">Measurements</th><th>New issue</th></tr></thead><tbody>${L.map((x, i) => `<tr><td><input type="checkbox" data-nit="${i}"${x.tick ? " checked" : ""} aria-label="Carry ${esc(keyName(x.key))} over"></td><td>${esc(keyName(x.key))}${oldIssueOf(x.key) ? ' <span class="small">old issue already</span>' : ""}</td><td class="n">${x.n}</td><td><select data-nis="${i}"><option value="">Choose the new issue</option>${all.filter(o => o.key !== x.key).map(o => `<option value="${esc(o.key)}"${o.key === x.to ? " selected" : ""}>${esc(keyName(o.key))}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div>
+    <label class="pk" style="margin-top:8px"><input type="checkbox" id="niDrop" checked> Leave the old issue out of the totals (its measurements stay on it)</label>
+    <label class="pk"><input type="checkbox" id="niCloud" checked> Cloud on the new issue what has to be measured again</label>`, "Line up and compare", () => { const W = L.map((x, i) => ({x, on: document.querySelector(`[data-nit="${i}"]`).checked, to: document.querySelector(`[data-nis="${i}"]`).value})).filter(w => w.on);
+      if (!W.length) return "Tick at least one sheet"; if (W.some(w => !w.to)) return "Choose the new issue of each ticked sheet"; if (new Set(W.map(w => w.to)).size < W.length) return "Two sheets have the same new issue"; if (W.some(w => W.some(u => u.x.key === w.to))) return "A sheet cannot be an old and a new issue at once"; return {W: W.map(w => [w.x.key, w.to]), drop: $("niDrop").checked, cloud: $("niCloud").checked}; });
+  if (v) return newIssueRun(v);
+}
+async function newIssueRun(v){   // v: {W: [[old, new], …], drop, cloud}
+  const pr = progress("Comparing the issues"), R = []; try { for (const [i, w] of v.W.entries()) { if (pr.stop) break; pr.set(i, v.W.length, keyName(w[0])); R.push(await issueCompare(w[0], w[1], pr)); } } finally { pr.done(); } if (!R.length || R.some(r => r.err === "stopped")) return toast("Stopped: nothing was copied", 3000);
+  const ch = R.flatMap(r => r.changed.map(x => ({r, x}))), nS = R.reduce((a, r) => a + r.same.length, 0), many = 400, nm = x => `${esc(x.it.label || kindName(x.it, cond(x.it.cond)))} <span class="small">${esc(cond(x.it.cond).name)}</span>`;
+  const w = await ask("New issue: what changed", `${R.map(r => `<p style="margin-top:4px"><b>${esc(keyName(r.oldKey))}</b> → <b>${esc(keyName(r.newKey))}</b><br>${r.err ? `<span style="color:var(--red)">Not compared: ${esc(r.err)}.</span>` : `${esc(issueBy(r.T)[0].toUpperCase() + issueBy(r.T).slice(1))}${r.T.k !== 1 ? ", drawn × " + r3(r.T.k) : ""}${r.T.rot ? ", turned " + 90 * r.T.rot + "°" : ""}. <b>${r.same.length}</b> unchanged, <b>${r.changed.length}</b> changed${r.had ? `, ${r.had} already on it` : ""}.${r.T.moved.length ? ` <span style="color:#8a5a00">Moved: ${esc(issueMoved(r.T, r.kB))}.</span>` : ""}`}</p>`).join("")}
+    ${ch.length ? `<p style="margin-top:10px"><b>To measure again</b> <span class="small">(tick one to copy it as it was all the same)</span></p><div style="max-height:40vh;overflow:auto;margin-top:4px">${ch.slice(0, many).map((c, i) => `<label class="pk" style="display:block"><input type="checkbox" data-nix="${i}"> ${nm(c.x)}: ${esc(c.x.why)}</label>`).join("")}${ch.length > many ? `<p class="small">and ${ch.length - many} more, clouded on the drawing</p>` : ""}</div>` : ""}
+    <p class="small" style="margin-top:8px">The copies are marked copied, not checked. ${v.drop ? "The old issue goes out of the totals." : "Both issues stay in the totals."} Ctrl+Z takes the whole step back.</p>`, R.some(r => !r.err) ? (nS ? `Copy the ${nS} unchanged` : "Finish") : "", () => ({extra: new Set([...document.querySelectorAll("[data-nix]")].filter(x => x.checked).map(x => ch[+x.dataset.nix].x))}));
+  if (!w) return null; const good = R.filter(r => !r.err), r = issueCopy(good, {drop: v.drop, cloud: v.cloud, extra: w.extra}); if (good.length && S.key !== good[0].newKey) await gotoPage(...pgOf(good[0].newKey));
+  setSel(r.ids.filter(id => onPage(P.proj.items.find(i => i.id === id)))); refresh(); if (!r.n && !r.clouds) toast("Nothing to add: what did not change is on the new issue already", 5000); else toast(`${r.n} measurement${r.n === 1 ? "" : "s"} copied to the new issue` + (r.clouds ? ` · ${r.clouds} to measure again, clouded in amber` : "") + (v.drop ? " · the old issue is out of the totals (Costing › Revision variance shows what changed in PKR)" : ""), 8000);
+  return Object.assign(r, {R});
 }
 
 /* ------------------------------------------------------------------ backups: last 10 copies of each project in this browser */
@@ -14662,11 +14805,13 @@ async function mergeProject(text, pre, opt){
   const bbWas = new Set(Object.keys(pr.bbImp || {}).filter(f => pr.bbImp[f].off));
   const nAdd = scUse.length + iAdd.length + mAdd.length + cAdd.length + Object.keys(sc).length + Object.keys(vp).length + flAdd + Object.keys(sh).length + oAdd.length + kAdd.length + Object.keys(rAdd).length + Object.keys(eAdd).length + hAdd.length + flTake.length;
   if (fAdd.length) { pr.files.push(...fAdd); s.files.forEach(f => { const id = fmap[f.id]; if (fAdd.some(x => x.id === id) && s.layersOff && s.layersOff[id] && !(pr.layersOff || {})[id]) { pr.layersOff = pr.layersOff || {}; pr.layersOff[id] = s.layersOff[id]; } }); }   // drawings: kept, as after + PDF
+  const had = new Set(pr.items.map(flPk));   // the pages measured here before
   if (nAdd) mutate(() => {
     pr.conds.push(...cAdd); pr.items.push(...iAdd); pr.marks = (pr.marks || []).concat(mAdd);
     if (lAdd.length) pr.mkLayers = (pr.mkLayers || []).concat(lAdd);
     if (Array.isArray(s.mkStatuses) && s.mkStatuses.length) pr.mkStatuses = [...new Set((pr.mkStatuses || []).concat(s.mkStatuses))].slice(0, 60);
     Object.assign(pr.scales, sc); scUse.forEach(([k, v]) => { pr.scales[k] = Object.assign({}, v); }); Object.assign(pr.viewports, vp); if (flAdd) { pr.floors = pr.floors || {}; Object.entries(fl).forEach(([k, L]) => { pr.floors[k] = (pr.floors[k] || []).concat(L); }); if (flShAdd.length) pr.flShare = (pr.flShare || []).concat(flShAdd); } flTake.forEach(([y, b, lv]) => { y.n = b; if (Array.isArray(lv) && lv.length === b) y.lv = lv.slice(); else delete y.lv; }); pr.sheets = Object.assign(pr.sheets || {}, sh); pr.openings = (pr.openings || []).concat(oAdd);
+    Object.entries(s.oldIssues || {}).forEach(([k, x]) => { if (!(pr.oldIssues || {})[k] && !had.has(k)) (pr.oldIssues = pr.oldIssues || {})[k] = Object.assign({}, x); });   // (a page measured here already goes on counting: Check before export names a sheet counted on two issues)
     if (kAdd.length) pr.cols = (pr.cols || []).concat(kAdd); if (Object.keys(rAdd).length) pr.rot = Object.assign({}, pr.rot, rAdd);
     if (Object.keys(eAdd).length) pr.cadEd = Object.assign({}, pr.cadEd, eAdd); if (hAdd.length) pr.pageHide = (pr.pageHide || []).concat(hAdd);
     Object.entries(s.bbImp || {}).forEach(([f, v]) => { if (!v || !pr.files.some(x => x.id === f)) return; const w = (pr.bbImp || {})[f] || {};   // Bluebeam markups brought in there: not brought in twice here
@@ -18066,7 +18211,7 @@ async function sheetsOf(L){
     if (!kind) { const hs = textLines(T).filter(l => l.s.length < 60 && !other(l.s) && sheetKindOf(l.s)[0]).sort((a, b) => b.h - a.h)[0], m = textLines(T).map(l => l.h).sort((a, b) => a - b); if (hs && hs.h > 1.25 * (m[m.length >> 1] || 6)) { title = title || hs.s.trim(); [kind, why] = sheetKindOf(hs.s); } }   // (no title in the title block: the drawing's own title, written larger than the rest)
     const fm = FLOOR_RX.exec(title.toUpperCase()), floor = sh.floor || (fm ? fm[1] : ""); out.push({f: o.f, i: o.i, n: o.n, key, no: sh.no || "", rev: String(sh.rev || ""), title, floor, bldg: sh.bldg || "", kind, why, tick: !why}); }
   const nm = o => o.no || o.title || pageName({file: o.f.id, page: o.i}), low = v => String(v).toUpperCase().replace(/[^A-Z0-9]/g, ""), at = o => P.proj.files.indexOf(o.f) * 1e5 + o.i;
-  out.forEach(o => { if (o.n === 0) { o.tick = false; if (!o.why) o.why = "no door, window or ventilator marks on it"; } });
+  out.forEach(o => { if (o.n === 0) { o.tick = false; if (!o.why) o.why = "no door, window or ventilator marks on it"; } if (oldIssueOf(o.key)) { o.tick = false; o.old = true; o.why = oldSay(o.key); } });
   const byNo = new Map(); out.forEach(o => { if (o.no) { const k = low(o.no) + "|" + low(o.bldg); (byNo.get(k) || byNo.set(k, []).get(k)).push(o); } });
   byNo.forEach(G => { if (G.length < 2) return; G.sort((a, b) => String(a.rev).localeCompare(String(b.rev), undefined, {numeric: true}) || at(a) - at(b)); const N = G[G.length - 1]; if (G.some(o => low(o.title) !== low(N.title) && o.rev === N.rev)) return;   // (one number on different sheets: not revisions of one)
     G.slice(0, -1).forEach(o => { o.tick = false; o.why = `an older revision${o.rev ? " (" + o.rev + ")" : ""}: ${N.rev && N.rev !== o.rev ? N.rev + " is" : "a later one is"} ${pageName({file: N.f.id, page: N.i})}`; o.old = true; }); });
@@ -24426,7 +24571,7 @@ async function verCheck(force, now){   // -> the new version when one is out (lo
     floorsDialog, floorAddMany, floorNext, floorTitleIn, floorZoom, floorMenu, floorBoxStart, floorNewAsk, floorLegends, floorLegendSplit, legendFloorSet, legendFit, legendTitle, floorTitleOf,
     flRep, repOf, repFloor, floorRepSet, floorRepAsk, flRepOwn, floorRepNos, flRangeN, flGrpRep, repNote, repNotes, locTextN, billFloorCols, exportJson,
     STEEL_EL, steelF, steelOf, steelRows, steelHas, steelDialog, ASM_BUILTIN, asmDialog, rccMatch, rccApply, rccOfferLog, rccRows, rccOwnV, rccV, rccWhy, colNameOk, matOf, beamReport, slabReport, matUse, condDetailHtml,
-    contactPop, CONTACT_NO, quickItemsDialog, quickItemsAdd, qkCat, qkNeed, qkFind, PRESETS, QK_CATS, symList, symKeep, symCount, symCountDialog, sheetLinksMake, textPartBox, hatchSig, hatchIds, hatchSplitDialog, lvParse, lvTexts, lvHere, levelsRead, levelsPlace, levelsList, cutFillDialog, validate, followLink, itemPoly, cadCompareDialog, cadCompare, cadCompareClouds, cadCompareReport, cadQtyDialog, cadTakeoff, learnStore, learnFacts, learnSkills, learnProject, learnApply, learnDialog, learnTeamLoad, learnSend, learnSkip, learnWord, learnTake, learnPrompt, roomType, rulesPrompt, isRoomArea, condPop, condUse, condBack, condMru, renderCondPick, nosSet, nosNow, nosNew, nosMenu, nosTyped, nosSelDialog, autoMenu, autoWindowUI, mineSet, tbGroups, tbPref, MINE_START, applyChestProfile,
+    contactPop, CONTACT_NO, quickItemsDialog, quickItemsAdd, qkCat, qkNeed, qkFind, PRESETS, QK_CATS, symList, symKeep, symCount, symCountDialog, sheetLinksMake, textPartBox, hatchSig, hatchIds, hatchSplitDialog, lvParse, lvTexts, lvHere, levelsRead, levelsPlace, levelsList, cutFillDialog, validate, followLink, itemPoly, issuePairs, issueSheets, issueCompare, issueCopy, newIssueDialog, newIssueRun, sheetRows, oldIssueOf, oldIssueSet, twoIssues, revRows, get REV(){ return REV; }, cadCompareDialog, cadCompare, cadCompareClouds, cadCompareReport, cadQtyDialog, cadTakeoff, learnStore, learnFacts, learnSkills, learnProject, learnApply, learnDialog, learnTeamLoad, learnSend, learnSkip, learnWord, learnTake, learnPrompt, roomType, rulesPrompt, isRoomArea, condPop, condUse, condBack, condMru, renderCondPick, nosSet, nosNow, nosNew, nosMenu, nosTyped, nosSelDialog, autoMenu, autoWindowUI, mineSet, tbGroups, tbPref, MINE_START, applyChestProfile,
     pageZones, pageZonesAuto, zonesOf, zoneAt, zoneSay, zoneSkipOn, tagZoneSplit, symVariants, flipH, sameInk, findVariants, VAR_NAME, reviewMatches, countTextHits, labelsScan, labelsCount, labelsDialog, lblWord, tagPfxUser, condByName, aiCountItem,
     get SNAP_PX(){ return SNAP_PX; }, get HIT_PX(){ return HIT_PX; }};   // for tests and the console
   const last = localStorage.getItem("zdTakeoffLast");

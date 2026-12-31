@@ -47,6 +47,8 @@
   And for `takeoff/request.js` (reads a typed request, English or Roman Urdu, into action, item, floor, what is in and
   out, marks and sizes, and a typical floor's levels; a word with no place becomes one question. Unit-tested by
   `tools/test_takeoff_request.js` with every request in `tools/takeoff_requests.json`: add a misread one there first).
+  And for `takeoff/revise.js` (lays a new issue of a sheet on the old one by the grid and tells what was not touched; unit-tested by
+  `tools/test_takeoff_revise.js` in plain Node, the tool by `tools/test_takeoff_newissue.js`).
   And for `takeoff/floors.js` (which sheet is which floor's framing, floor heights from levels and notes, plans on one sheet told
   apart, the floors per Sft of slab; unit-tested by `tools/test_takeoff_floortable.js` in plain Node).
 - The agent's Claude route (`aiSend0` in takeoff.js) only ever adds to a chat: instructions and tools are fixed when a chat
