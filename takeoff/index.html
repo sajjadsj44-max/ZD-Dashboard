@@ -1752,6 +1752,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
         <div class="rg" data-g="1"><div class="rgb">
           <button class="tool" data-rv="compare" title="Compare — overlay another revision in colour to see what changed"><svg class="ic"><use href="#i-compare"/></svg><span class="tl">Compare</span></button>
           <button class="tool" data-fn="cadcmp" title="DWG compare — this AutoCAD drawing against another revision of it, object by object (as AutoCAD's DWG Compare): what was added, taken out or changed, clouded on the drawing, and what it does to each layer's lengths and areas and each block's count"><svg class="ic"><use href="#i-dwgcmp"/></svg><span class="tl">DWG compare</span></button>
+          <button class="tool" data-fn="newissue" title="New issue — a sheet you measured was issued again: the two are lined up by their grid, the measurements whose drawing did not change are copied to the new issue, and the changed ones are listed and clouded"><svg class="ic"><use href="#i-newissue"/></svg><span class="tl">New issue</span></button>
         </div><div class="rgl">Revisions</div></div>
       </div>
       <div class="rpanel" data-rp="costing" hidden>
@@ -1997,6 +1998,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
       <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M10.4 5.4c.5-.1 1-.2 1.6-.2 6.4 0 10 6.8 10 6.8a17.6 17.6 0 0 1-2.9 3.8M6.5 6.6C3.6 8.5 2 12 2 12s3.6 6.8 10 6.8c1.7 0 3.2-.5 4.5-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></symbol>
       <symbol id="i-slash" viewBox="0 0 24 24"><path d="M3 3l18 18" stroke-width="2.4"/></symbol>
       <symbol id="i-dims" viewBox="0 0 24 24"><path d="M3 4.5v6M21 4.5v6M3 7.5h18M6 6l-3 1.5L6 9M18 6l3 1.5L18 9"/><path d="M3 13.5v6M14 13.5v6M3 16.5h11" opacity=".6"/></symbol>
+      <symbol id="i-newissue" viewBox="0 0 24 24"><rect x="2.5" y="3" width="9" height="12" rx="1.5"/><rect x="12.5" y="9" width="9" height="12" rx="1.5"/><path d="M14.5 4.5h2.5a1.5 1.5 0 0 1 1.5 1.5v.5M7 18v.5A1.5 1.5 0 0 0 8.5 20H10"/><path d="m15 15.2 1.4 1.4 2.8-3"/></symbol>
       <symbol id="i-dwgcmp" viewBox="0 0 24 24"><rect x="3" y="3" width="12" height="15" rx="1.5"/><path d="M9 21h10.5a1.5 1.5 0 0 0 1.5-1.5V8"/><path d="M6.2 14 9 8.2 11.8 14z"/></symbol>
       <symbol id="i-boq" viewBox="0 0 24 24"><path d="M2.5 11L12 3.5l9.5 7.5"/><path d="M5 9.5V20.5h14V9.5"/><path d="M8.5 12.5h7M8.5 16h7"/></symbol>
       <symbol id="i-workbook" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/><path d="M17.5 11.5h-5l2.6 2.75-2.6 2.75h5"/></symbol>
@@ -2186,7 +2188,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-31f"></script>
+<script type="module" src="takeoff.js?v=2026-12-31g"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with

@@ -129,7 +129,7 @@ function linkLines(lk, flOf, memo, repOf){   // quantities of one floor: a line'
   const c = A.cond(lk.cond); if (!c) return {lines: [], issue: "a linked condition was deleted", name: "?"};
   if (lk.asm) {
     const a = (c.asm || []).find(x => x.id === lk.asm); if (!a) return {lines: [], issue: c.name + ": its assembly line was deleted", name: c.name};
-    const keys = new Map(), lines = []; A.P.proj.items.filter(i => i.cond === c.id).forEach(i => { const k = flOf(i), n = repOf(i); keys.set(n + "|" + k, [k, n]); });
+    const keys = new Map(), lines = []; A.P.proj.items.filter(i => i.cond === c.id && repOf(i)).forEach(i => { const k = flOf(i), n = repOf(i); keys.set(n + "|" + k, [k, n]); });
     keys.forEach(([k, n], kn) => { let B = memo.bill.get(kn); if (!B) { B = A.billLines(it => flOf(it) === k && repOf(it) === n); memo.bill.set(kn, B); }
       const l = B.find(x => x.kind === "asm" && x.c.id === c.id && x.a.id === a.id); if (!l || l.err) return;
       lines.push({d: c.name + " → " + a.name + (a.f ? " (" + a.f + (+a.w ? " + " + a.w + " % waste" : "") + ")" : ""), fl: k ? flName(k) : "", q: l.qty / n, m: n > 1 ? n : 0, sign: 1, src: c.name, asm: true}); });
@@ -140,7 +140,7 @@ function linkLines(lk, flOf, memo, repOf){   // quantities of one floor: a line'
   const unit = qt === "q" ? c.unit : QT_UNIT[qt] || c.unit, name = c.name + (qt !== "q" ? " · " + A.QT_NAMES[qt] : "");
   if (!ML.length && !A.P.proj.items.some(i => i.cond === c.id)) return {lines: [], unit, name};
   if (!ML.length) return {lines: [], unit, name, issue: c.name + " has no " + (A.QT_NAMES[qt] || "quantity").toLowerCase() + " (height / thickness not set)"};
-  const by = new Map(); ML.forEach(r => { const k = flOf(r.it), n = repOf(r.it), kn = n + "|" + k; if (!by.has(kn)) by.set(kn, {k, n, rs: []}); by.get(kn).rs.push(r); });
+  const by = new Map(); ML.forEach(r => { const k = flOf(r.it), n = repOf(r.it); if (!n) return; const kn = n + "|" + k; if (!by.has(kn)) by.set(kn, {k, n, rs: []}); by.get(kn).rs.push(r); });
   const lines = []; let issue = "";
   by.forEach(({k, n, rs}) => {
     const want = A.condQ(c, qt, it => flOf(it) === k && repOf(it) === n), exp = want ? want.v / n : 0, m = n > 1 ? n : 0, got = rs.reduce((a, r) => a + r.qty, 0);
