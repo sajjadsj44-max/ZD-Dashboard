@@ -15327,7 +15327,7 @@ function dxfBuild(opts){
   const ftU = cp ? cp.ptPerFt / cp.k : 1;   // drawing units in a foot
   const xy = (p, k) => cp ? [cp.x0 + (p[0] - cp.ox) / cp.k, cp.y1 - (p[1] - cp.oy) / cp.k] : [p[0] / k, (H - p[1]) / k];
   const layers = new Map(), used = new Set(), lname = c => { if (layers.has(c.id)) return layers.get(c.id).name; const u = dxfLayer(c.name || "TAKEOFF", used, 28); layers.set(c.id, {name: u, aci: dxfAci(c.color)}); return u; };
-  const E = [], put = (...pairs) => E.push(pairs), txt = (L, p, h, s) => put([0, "TEXT"], [8, L], [10, n4(p[0])], [20, n4(p[1])], [30, 0], [40, n4(h)], [1, dxfTxt(s)]), PL = dxfPlacer(ftU);
+  const E = [], put = (...pairs) => E.push(pairs), txt = (L, p, h, s) => put([0, "TEXT"], [8, L], [10, n4(p[0])], [20, n4(p[1])], [30, 0], [40, n4(h)], [1, dxfTxt(s)]), PL = dxfPlacer(ftU, null, cp ? dxfWords(S.texts[S.key], p => xy(p, 1), 1 / cp.k) : []);
   const lab1 = (L, q, s) => { const w = q.mid ? 0.475 * q.h * dxfTxt(s).length : 0, A = (q.rot || 0) * Math.PI / 180; put([0, "TEXT"], [8, L], [10, n4(q.p[0] - w * Math.cos(A) + (q.mid ? q.h / 2 * Math.sin(A) : 0))], [20, n4(q.p[1] - w * Math.sin(A) - (q.mid ? q.h / 2 * Math.cos(A) : 0))], [30, 0], [40, n4(q.h)], [1, dxfTxt(s)], ...(q.rot ? [[50, n4(q.rot)]] : []), ...(q.mid ? [[72, 1], [11, n4(q.p[0])], [21, n4(q.p[1])], [31, 0], [73, 2]] : [])); };
   let skipped = 0, count = 0;
   P.proj.items.filter(it => it.file === S.fileId && it.page === S.pageNo).forEach(it => {
@@ -15374,22 +15374,24 @@ function dxfOwn(){   // the one AutoCAD drawing everything is measured on: its p
   const m = cadMeta([...F][0]), a = m && m.map; if (!a || !(a.den > 0) || !(a.uIn > 0) || !(m.ptPerFt > 0)) return null; const k = 72 * a.uIn / a.den; return {to: p => [a.x0 + (p[0] - a.ox) / k, a.y1 - (p[1] - a.oy) / k], ft: m.ptPerFt / k};
 }
 /* the words on a DXF's marks, each centred in its room (along its run), no wider than it and clear of those already written: 0.7 ft high
-   where there is room, 0.25 ft at the least. ft: the drawing's units in a foot, B: the sheet's frame, which no word leaves -> room / leg / mark: {p, h, rot, mid: written from its middle} */
-function dxfPlacer(ft, B){
-  const G = 6 * ft, grid = new Map(), CW = 0.95, len = s => Math.max(1, dxfTxt(s).length), cells = (b, f) => { for (let x = Math.floor(b[0] / G), x1 = Math.floor(b[2] / G); x <= x1; x++) for (let y = Math.floor(b[1] / G), y1 = Math.floor(b[3] / G); y <= y1; y++) f(x + "," + y); };
-  const free = q => { let ok = true; cells(q.bb, k => { if (ok && (grid.get(k) || []).some(r => lblHit(q, r))) ok = false; }); return ok; }, inB = x => { if (!B) return x; const A = x.ang || 0, hx = Math.abs(x.w / 2 * Math.cos(A)) + Math.abs(x.h / 2 * Math.sin(A)), hy = Math.abs(x.w / 2 * Math.sin(A)) + Math.abs(x.h / 2 * Math.cos(A)), mid = (v, a, b, h) => b - a < 2 * h ? (a + b) / 2 : Math.min(b - h, Math.max(a + h, v)); return Object.assign({}, x, {p: [mid(x.p[0], B[0], B[2], hx), mid(x.p[1], B[1], B[3], hy)]}); };
-  const take = C0 => { const C = C0.map(inB); let c = C[0], q = null; for (const x of C) { const b = lblObb(x, 0.04 * ft); if (free(b)) { c = x; q = b; break; } } q = q || lblObb(c, 0.04 * ft); cells(q.bb, k => { const A = grid.get(k); if (A) A.push(q); else grid.set(k, [q]); }); return c; };
+   where there is room, 0.25 ft at the least — and off the words printed on the sheet (words) wherever a clear place is left. ft: the drawing's units in a foot, B: the sheet's frame, which no word leaves -> room / leg / mark: {p, h, rot, mid: written from its middle} */
+function dxfPlacer(ft, B, words){
+  const G = 6 * ft, grid = new Map(), print = new Map(), CW = 0.95, len = s => Math.max(1, dxfTxt(s).length), cells = (b, f) => { for (let x = Math.floor(b[0] / G), x1 = Math.floor(b[2] / G); x <= x1; x++) for (let y = Math.floor(b[1] / G), y1 = Math.floor(b[3] / G); y <= y1; y++) f(x + "," + y); };
+  const put = (M, q) => cells(q.bb, k => { const A = M.get(k); if (A) A.push(q); else M.set(k, [q]); }), free = (q, M = grid) => { let ok = true; cells(q.bb, k => { if (ok && (M.get(k) || []).some(r => lblHit(q, r))) ok = false; }); return ok; }, inB = x => { if (!B) return x; const A = x.ang || 0, hx = Math.abs(x.w / 2 * Math.cos(A)) + Math.abs(x.h / 2 * Math.sin(A)), hy = Math.abs(x.w / 2 * Math.sin(A)) + Math.abs(x.h / 2 * Math.cos(A)), mid = (v, a, b, h) => b - a < 2 * h ? (a + b) / 2 : Math.min(b - h, Math.max(a + h, v)); return Object.assign({}, x, {p: [mid(x.p[0], B[0], B[2], hx), mid(x.p[1], B[1], B[3], hy)]}); };
+  (words || []).forEach(x => put(print, lblObb(x, 0)));
+  const take = (...Ls) => { const L = Ls.map(C => C.map(inB).map(x => ({x, q: lblObb(x, 0.04 * ft)}))); let c = null; for (const C of L) { const F = C.filter(o => free(o.q)); c = F.find(o => free(o.q, print)) || F[0]; if (c) break; } c = c || L.find(C => C.length)[0]; put(grid, c.q); return c.x; };
   const fit = (room, H, s) => Math.max(0.25 * ft, Math.min(H, room / (CW * len(s)))), step = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6, -7, 7, -8, 8];
   const span = (Q, y) => { const X = []; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const a = Q[i], b = Q[j]; if ((a[1] > y) !== (b[1] > y)) X.push((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]); } X.sort((a, b) => a - b); let w = 0, x = null; for (let i = 0; i + 1 < X.length; i += 2) if (X[i + 1] - X[i] > w) { w = X[i + 1] - X[i]; x = (X[i] + X[i + 1]) / 2; } return x == null ? null : {x, w}; };
   return {
     room(Q, H, s){ const m = inside1(Q), at = span(Q, m[1]), h = fit(0.94 * (at ? at.w : 0), H, s), w = CW * h * len(s), C = [], out = [];
       step.forEach(i => { const y = m[1] + i * 1.45 * h, q = [y - h * 0.6, y, y + h * 0.6].map(v => span(Q, v)); if (q.every(Boolean) && Math.min(...q.map(v => v.x + v.w / 2)) - Math.max(...q.map(v => v.x - v.w / 2)) >= w) C.push({p: [(Math.min(...q.map(v => v.x + v.w / 2)) + Math.max(...q.map(v => v.x - v.w / 2))) / 2, y], ang: 0, w, h}); else out.push({p: [m[0], y], ang: 0, w, h}); });
-      return {p: take(C.concat(out)).p, h, rot: 0, mid: true}; },
+      return {p: take(C, out).p, h, rot: 0, mid: true}; },
     leg(u, v, H, s){ const L = dist(u, v), A = Math.atan2(v[1] - u[1], v[0] - u[0]), h = fit(0.96 * L, H, s), w = CW * h * len(s), C = [];
       for (let i = 0; i < 6; i++) for (const sd of [1, -1]) for (const f of [0.5, 0.3, 0.7]) { const o = sd * (0.25 * ft + h / 2 + i * 1.4 * h), x = f === 0.5 ? 0.5 : w < 0.55 * L ? f : 0; if (x) C.push({p: [u[0] + (v[0] - u[0]) * x - Math.sin(A) * o, u[1] + (v[1] - u[1]) * x + Math.cos(A) * o], ang: A, w, h}); }
       return {p: take(C).p, h, rot: A * 180 / Math.PI, mid: true}; },
     mark(a, H0, s){ const H = B ? fit(B[2] - B[0], H0, s) : H0, w = CW * H * len(s), c = take(step.map(i => ({p: [a[0] + 0.7 * ft + w / 2, a[1] + H / 2 + i * 1.4 * H], ang: 0, w, h: H}))); return {p: [c.p[0] - w / 2, c.p[1] - H / 2], h: H, rot: 0}; }};
 }
+const dxfWords = (T, to, k) => (T || []).filter(t => String(t.s).trim()).map(t => { const h = 0.72 * (t.h || 6) * k, w = 0.95 * h * dxfTxt(t.s).length, a = -(t.r || 0), q = to([t.x, t.y]); return {p: [q[0] + w / 2 * Math.cos(a) - h / 2 * Math.sin(a), q[1] + w / 2 * Math.sin(a) + h / 2 * Math.cos(a)], ang: a, w, h}; });   // a sheet's own words, as the DXF writes them (k: drawing units in a page unit)
 const dxfLeg = Q => { let b = 0, bl = -1; for (let q = 1; q < Q.length; q++) { const d = dist(Q[q - 1], Q[q]); if (d > bl) { bl = d; b = q; } } if (!b) return null; const u = Q[b - 1], v = Q[b]; return v[0] < u[0] - 1e-6 || (Math.abs(v[0] - u[0]) <= 1e-6 && v[1] < u[1]) ? [v, u] : [u, v]; };   // the longest leg, read left to right
 const dxfRing = (c, r) => Array.from({length: 24}, (_, i) => [c[0] + r * Math.cos(Math.PI * i / 12), c[1] + r * Math.sin(Math.PI * i / 12)]);
 const inside1 = Q => {   // a point well inside an outline: the middle of its widest part at the height of its centre
@@ -15415,11 +15417,12 @@ async function dxfJob(o){
     z.r = z.v ? z.v.r : bs ? [0, 0, bs[0], bs[1]] : [Math.min(...X) - 20, Math.min(...Y) - 20, Math.max(...X) + 20, Math.max(...Y) + 20];
     const xs = x0, to = own ? own.to : p => [xs + (p[0] - z.r[0]) / k, (z.r[3] - p[1]) / k], ft = own ? own.ft : 1, w = (z.r[2] - z.r[0]) / k, h = (z.r[3] - z.r[1]) / k, sh = P.proj.sheets && P.proj.sheets[z.key] || {};
     if (!own) { body.push(poly("SHEETS", [[xs, 0], [xs + w, 0], [xs + w, h], [xs, h]], true) + txt("SHEETS", [xs, h + 0.015 * w], Math.max(1, w / 80), [sh.no, sh.title || sh.floor, sh.rev].filter(Boolean).join(" ") + (sh.no || sh.title || sh.floor ? " - " : "") + keyName(z.key) + (z.v ? " - " + z.v.name : "") + (z.k ? "" : " (no scale set: not to size)"))); x0 += w + Math.max(10, 0.06 * w); }
+    const inR = (x, y) => x >= z.r[0] && x <= z.r[2] && y >= z.r[1] && y <= z.r[3] && (z.v || own || !viewportAt(z.f, z.p, [x, y]));
     if (o.under) { const s = await sheetLines(z.key), part = []; if (!s || !s.segs.length) bare++;
-      else { const inR = (x, y) => x >= z.r[0] && x <= z.r[2] && y >= z.r[1] && y <= z.r[3] && (z.v || own || !viewportAt(z.f, z.p, [x, y])); layers.set("_drawing", {name: "DRAWING", aci: 8});
+      else { layers.set("_drawing", {name: "DRAWING", aci: 8});
         s.segs.forEach(q => { if (/^hatch/.test(s.kd(q)) || !inR((q[0] + q[2]) / 2, (q[1] + q[3]) / 2)) return; part.push(line("DRAWING", to([q[0], q[1]]), to([q[2], q[3]]))); });
         s.texts.forEach(t => { if (inR(t.x, t.y) && String(t.s).trim()) part.push(txt("DRAWING", to([t.x, t.y]), 0.72 * (t.h || 6) / k * ft, t.s, 0, -(t.r || 0) * 180 / Math.PI)); }); body.push(part.join("")); } }
-    const part = [], PL = dxfPlacer(ft, own ? null : [xs, 0, xs + w, h]), lab = (L, q, s, col) => txt(L, q.p, q.h, s, col, q.rot, q.mid);
+    const part = [], PL = dxfPlacer(ft, own ? null : [xs, 0, xs + w, h], dxfWords((S.texts[z.key] || []).filter(t => inR(t.x, t.y)), to, ft / k)), lab = (L, q, s, col) => txt(L, q.p, q.h, s, col, q.rot, q.mid);
     z.its.forEach(it => { const c = cond(it.cond), ded = it.kind === "ded" || it.kind === "open"; marks++;
       N.at.get(it.id).forEach(r => { const l = layers.get(r.lay), L = l.name, own1 = dxfAci(c.color), col = ded ? 1 : own1 !== l.aci ? own1 : 0, H = (c.type === "count" ? 0.5 : 0.7) * ft; sns.add(r.sn);
         const say = r.sn + (o.labels ? (it.label ? " " + it.label : it.kind === "open" ? " opening" : it.kind === "ded" ? " less" : "") + (r.q ? " " + r.q : "") + (repOf(it) > 1 ? " (" + repOf(it) + " floors)" : "") : "");
