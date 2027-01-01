@@ -2,7 +2,9 @@
    from Costing → Workbook, kept with the project (P.proj.wb), loaded only when it is opened (with takeoff.js's ?v=).
 
    A workbook is a Summary (level 1) of sections — bills or trades, each a sheet (level 2) of rows: headings (in levels), items and
-   notes. An item is Code · Description · Quantity · Unit · Rate · Total (Qty × Rate), with user columns beside, and:
+   notes. An item is Code · Description · Quantity · Unit · Rate · Total (Qty × Rate), with user columns beside. A Total is the
+   quantity as shown × the rate as shown, to the paisa, and every sum is of the figures shown — here, in Excel and as a reader checks
+   it with a calculator (the quantities' decimals: Columns…). An item has:
    - its quantity typed, a formula (=12*3*WASTE), or live-linked to the takeoff — a condition's own quantity, length, wall area,
      volume, area, perimeter, perimeter less doors or count (CostX's quantity types), or one of its assembly lines — one line or a
      quantity breakdown of many (typed, formulas and links, each × a factor), worked out again from the takeoff whenever it opens;
@@ -65,6 +67,7 @@ function norm(wb){
   const v = wb.view = wb.view && typeof wb.view === "object" ? wb.view : {};   // the sheet's layout: column order, hidden ones, widths, frozen, zoom, wrap, the split
   v.order = Array.isArray(v.order) ? v.order : []; v.hide = Array.isArray(v.hide) ? v.hide : []; v.w = v.w && typeof v.w === "object" ? v.w : {};
   v.freeze = Math.max(0, Math.floor(+v.freeze || 0)); v.zoom = Math.min(200, Math.max(50, +v.zoom || 100)); v.wrap = !!v.wrap; v.split = !!v.split;
+  v.qd = v.qd === 0 || v.qd === 2 ? v.qd : 3;   // the quantities' decimals: 3 as measured, 2, or whole numbers
   wb.secs.forEach(s => { s.rows = Array.isArray(s.rows) ? s.rows : []; s.rows.forEach(r => { r.t = r.t || "item"; r.lvl = +r.lvl || 0; }); });
   return wb;
 }
@@ -220,20 +223,34 @@ function rateOfRow(r, vars){   // → {v, err, src, comp: [M, L, P, O] per unit,
     return x.na ? {v: 0, err: x.na, src: "RA " + r.ra, ra: true} : {v: x.rate, src: x.src || "RA " + r.ra, comp: x.comp ? [x.comp.mat, x.comp.lab, x.comp.eqp, x.comp.oth] : null, ra: true, assumed: x.assumed}; }
   const y = val(r.re, vars); return {v: inR(y.v, r.rm, r.unit), err: y.err, f: y.f, src: y.v == null ? "" : y.f ? "formula" : "typed"};
 }
+/* figures as the sheet shows them, in the project's units: a quantity to the decimals set (tons always 3; Nos whole unless a formula
+   gives a part of one), a rate to the paisa. A total is those two multiplied — never the longer figures behind them, which a reader
+   cannot see — and r2 rounds as Excel's ROUND does, so the sheet, its Excel and a calculator give the same amount */
+const TON = /^\s*(ton|mt|m\.t|tonne)s?\s*\.?\s*$/i, NOS = /^\s*nos?\.?\s*$/i;
+const r2 = v => { v = +v || 0; const x = Math.round(+(Math.abs(v) * 100).toPrecision(15)) / 100; return v < 0 && x ? -x : x; };
+const qDp = (v, u) => TON.test(u || "") ? 3 : NOS.test(u || "") && Math.abs(v - Math.round(v)) < 1e-9 ? 0 : WB().view.qd;
+const qSh = (v, u) => { v = A.uV(+v || 0, u); const p = 10 ** qDp(v, u), x = Math.round(v * p) / p; return x === 0 ? 0 : x; };
+const rSh = (v, u) => { const x = Math.round(A.uR(+v || 0, u) * 100) / 100; return x === 0 ? 0 : x; };
+const amtOf = (q, r, u) => r2(qSh(q, u) * rSh(r, u));
+function splitOf(comp, rate, q, u, t){   // the total's material, labour, plant and rest: to the paisa, and adding up to it (what rounding leaves goes to the largest)
+  const k = qSh(q, u), sp = comp.map(x => r2(A.uR(x || 0, u) * k)), sum = comp.reduce((a, x) => a + (x || 0), 0);
+  if (Math.abs(sum - rate) <= 1e-6 * Math.max(1, Math.abs(rate))) { let j = 0; sp.forEach((x, i) => { if (Math.abs(x) > Math.abs(sp[j])) j = i; }); sp[j] = r2(sp[j] + t - sp.reduce((a, x) => a + x, 0)); }
+  return sp;
+}
 /* the whole workbook worked out: each row's quantity, rate and total, headings' subtotals, sections, markups, grand total */
 function calc(){
   const wb = WB(), vars = varsOf(), memo = {v: new Map()}, R = new Map(), S = new Map(); let net = 0;
   wb.secs.forEach(s => {
     let tot = 0; const split = [0, 0, 0, 0], user = {};
     s.rows.forEach(r => { if (r.t !== "item") return;
-      const q = qtyOf(r, vars, memo), rt = rateOfRow(r, vars), t = (q.v || 0) * (rt.v || 0);
-      const sp = rt.comp ? rt.comp.map(x => x * (q.v || 0)) : null; if (sp) sp.forEach((x, i) => { split[i] += x; });
+      const q = qtyOf(r, vars, memo), rt = rateOfRow(r, vars), t = amtOf(q.v, rt.v, r.unit);
+      const sp = rt.comp ? splitOf(rt.comp, rt.v, q.v, r.unit, t) : null; if (sp) sp.forEach((x, i) => { split[i] = r2(split[i] + x); });
       R.set(r.id, {q, r: rt, t, sp}); tot += t;
       wb.cols.forEach(c => { if (c.kind === "num") { const x = val((r.u || {})[c.id], vars); if (x.v != null) user[c.id] = (user[c.id] || 0) + x.v; } }); });
     // a heading's subtotal: the items after it down to the next heading of its level or above
-    s.rows.forEach((r, i) => { if (r.t !== "head") return; let t = 0; for (let j = i + 1; j < s.rows.length; j++) { const x = s.rows[j]; if (x.t === "head" && x.lvl <= r.lvl) break; if (x.t === "item") t += R.get(x.id).t; } R.set(r.id, {t}); });
-    S.set(s.id, {t: tot, split, user}); net += tot; });
-  let run = net; const M = wb.marks.map(m => { const x = val(m.e, vars), v = x.v == null ? 0 : m.kind === "sum" ? x.v : (m.base === "run" ? run : net) * x.v / 100; run += v; return {m, v, err: x.err}; });
+    s.rows.forEach((r, i) => { if (r.t !== "head") return; let t = 0; for (let j = i + 1; j < s.rows.length; j++) { const x = s.rows[j]; if (x.t === "head" && x.lvl <= r.lvl) break; if (x.t === "item") t += R.get(x.id).t; } R.set(r.id, {t: r2(t)}); });
+    tot = r2(tot); S.set(s.id, {t: tot, split, user}); net = r2(net + tot); });
+  let run = net; const M = wb.marks.map(m => { const x = val(m.e, vars), v = x.v == null ? 0 : r2(m.kind === "sum" ? x.v : (m.base === "run" ? run : net) * x.v / 100); run = r2(run + v); return {m, v, err: x.err}; });
   return {R, S, net, M, grand: run, vars};
 }
 
@@ -315,7 +332,7 @@ function build(){
 }
 const $w = s => document.querySelector("#wbRoot " + s);
 const money = v => A.f2(v);
-const qShow = (v, u) => v == null ? "" : A.fq(v, u);
+const qShow = (v, u) => { if (v == null) return ""; const d = qDp(A.uV(+v || 0, u), u); return qSh(v, u).toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d}); };
 const rShow = (v, u) => v == null ? "" : A.f2(A.uR(v, u));
 const focusGrid = () => { const g = $w(".wbGridW"); if (g) g.focus({preventScroll: true}); };
 const colW = k => { const w = WB().view.w[k]; return w > 0 ? w : WIDTH[k] || (k.startsWith("u:") ? 130 : 110); };
@@ -335,6 +352,16 @@ function arrange(C){   // columns in the workbook's order — one not in it (new
 const colsAll = () => arrange(colsBase());
 function cols(){ const h = WB().view.hide, C = colsAll(), V = C.filter(c => !h.includes(c.k)); return V.length ? V : C; }
 const revOf = id => WB().revs.find(r => r.id === id) || null;
+/* a revision's totals, from its own quantities and rates, worked out as the sheet is now (its units, its decimals): one kept in feet and
+   read in metres, or kept before the totals were of the figures shown, has no variance where nothing changed → {t (per row), secs, net, grand} */
+function revNow(rv){
+  const t = {}, secs = Object.assign({}, rv.secs); let dn = 0;
+  WB().secs.forEach(s => s.rows.forEach(r => { const p = r.t === "item" && rv.rows[r.id]; if (!p) return; t[r.id] = amtOf(p[0], p[1], r.unit);
+    const d = t[r.id] - p[2]; dn += d; if (secs[s.id] != null) secs[s.id] += d; }));
+  Object.keys(secs).forEach(k => { secs[k] = r2(secs[k]); });
+  return {t, secs, net: r2(rv.net + dn), grand: r2(rv.grand + (rv.net ? dn * rv.grand / rv.net : dn))};
+}
+const revX = () => { const rv = UI.cmp ? revOf(UI.cmp) : null; return rv ? (UI.RN && UI.RN.rv === rv ? UI.RN : (UI.RN = Object.assign(revNow(rv), {rv}))) : null; };
 function visRows(s, X){   // the rows shown: the find text and the filter — with neither, every row but those under a collapsed heading
   const q = UI.q.trim().toLowerCase(), rv = UI.cmp ? revOf(UI.cmp) : null, plain = !q && UI.flt === "all", out = []; let hid = null, fh = null; UI.foldN = new Map();
   const keep = r => {
@@ -346,7 +373,7 @@ function visRows(s, X){   // the rows shown: the find text and the filter — wi
     if (UI.flt === "linked") return !!x.q.links;
     if (UI.flt === "typed") return !x.q.links;
     if (UI.flt === "issue") return !!(x.q.err || x.q.dead || x.r.err || x.q.mis || !(x.q.v > 0) || !(x.r.v > 0));
-    if (UI.flt === "changed") { const p = rv && rv.rows[r.id]; return !p || Math.abs(p[2] - x.t) > 0.005 || Math.abs(p[0] - (x.q.v || 0)) > 1e-6; }
+    if (UI.flt === "changed") { const p = rv && rv.rows[r.id]; return !p || Math.abs(revX().t[r.id] - x.t) > 0.005 || Math.abs(p[0] - (x.q.v || 0)) > 1e-6; }
     return true; };
   s.rows.forEach(r => {
     if (hid != null) { if (r.t === "head" && r.lvl <= hid) hid = null; else { UI.foldN.set(fh.id, (UI.foldN.get(fh.id) || 0) + 1); return; } }
@@ -355,7 +382,7 @@ function visRows(s, X){   // the rows shown: the find text and the filter — wi
   return out;
 }
 function render(keepPane){
-  if (!UI) return; const wb = WB(), X = calc(); UI.X = X; UI.memo = {v: new Map()};
+  if (!UI) return; const wb = WB(), X = calc(); UI.X = X; UI.RN = null; UI.memo = {v: new Map()};
   $w(".wbP").textContent = "— " + (A.P.proj.name || "project") + (wb.gen ? " · generated " + A.dmy(wb.gen.at) : "");
   $w(".wbTot").innerHTML = `Net <b>${money(X.net)}</b> · Grand total <b>PKR ${money(X.grand)}</b>`;
   const cmp = $w(".wbCmp"); cmp.innerHTML = `<option value="">Compare with…</option>` + wb.revs.map(r => `<option value="${A.esc(r.id)}"${r.id === UI.cmp ? " selected" : ""}>${A.esc(r.name)} — ${A.dmy(r.at)}</option>`).join("");
@@ -402,12 +429,12 @@ function renderSheet(s, X){
     else if (c.k[0] === "s" && c.k.length === 2) { const j = "MLPO".indexOf(c.k[1]); h = x.sp ? money(x.sp[j]) : ""; }
     else if (c.k.startsWith("u:")) h = A.esc((r.u || {})[c.k.slice(2)] || "");
     else if (rv && r.t === "item") { const p = rv.rows[r.id];
-      if (c.k === "pq") h = p ? qShow(p[0], r.unit) : "new"; else if (c.k === "pr") h = p ? rShow(p[1], r.unit) : ""; else if (c.k === "pt") h = p ? money(p[2]) : "";
-      else if (c.k === "dv") { const d = (x.t || 0) - (p ? p[2] : 0); h = Math.abs(d) < 0.005 ? "" : (d > 0 ? "+" : "") + money(d); if (d > 0.005) cls.push("up"); else if (d < -0.005) cls.push("dn"); } }
+      if (c.k === "pq") h = p ? qShow(p[0], r.unit) : "new"; else if (c.k === "pr") h = p ? rShow(p[1], r.unit) : ""; else if (c.k === "pt") h = p ? money(revX().t[r.id]) : "";
+      else if (c.k === "dv") { const d = (x.t || 0) - (p ? revX().t[r.id] : 0); h = Math.abs(d) < 0.005 ? "" : (d > 0 ? "+" : "") + money(d); if (d > 0.005) cls.push("up"); else if (d < -0.005) cls.push("dn"); } }
     return `<td class="${cls.join(" ")}${fzc(ci)}" data-ck="${c.k}" data-ri="${i}"${fzs(ci)}${tip ? ` title="${A.esc(tip)}"` : ""}>${h}</td>`;
   };
   const rowsH = V.map((r, i) => `<tr class="${r.t}${r.col ? " c-" + r.col : ""}" data-ri="${i}" style="--lv:${r.lvl || 0}"><td class="gut" data-gi="${i}">${pos.get(r) + 1}</td>${C.map((c, ci) => cell(r, c, i, ci)).join("")}</tr>`).join("");
-  const st = X.S.get(s.id), lab = C.some(c => c.k === "desc") ? "desc" : C[0].k, pt = rv ? rv.secs[s.id] : null, d = st.t - (pt || 0);
+  const st = X.S.get(s.id), lab = C.some(c => c.k === "desc") ? "desc" : C[0].k, pt = rv ? revX().secs[s.id] : null, d = st.t - (pt || 0);
   const ft = c => c.k === lab ? `<b>Total ${A.esc(s.name)}</b>` : c.k === "tot" ? `<b>${money(st.t)}</b>` : c.k[0] === "s" && c.k.length === 2 ? money(st.split["MLPO".indexOf(c.k[1])]) : c.k.startsWith("u:") ? (c.n && st.user[c.k.slice(2)] != null ? A.f2(st.user[c.k.slice(2)]) : "")
     : rv && c.k === "pt" ? (pt != null ? money(pt) : "") : rv && c.k === "dv" ? (Math.abs(d) < 0.005 ? "" : (d > 0 ? "+" : "") + money(d)) : "";
   const foot = `<tr class="tot"><td class="gut"></td>${C.map((c, ci) => `<td class="${c.n ? "n" : ""}${c.k === "dv" ? (d > 0.005 ? " up" : d < -0.005 ? " dn" : "") : ""}${fzc(ci)}"${fzs(ci)}>${ft(c)}</td>`).join("")}</tr>`;
@@ -421,15 +448,15 @@ function renderSheet(s, X){
 function renderSummary(X){
   const wb = WB(), C = [{k: "ref"}, {k: "code"}, {k: "desc"}, {k: "tot"}, {k: "pct"}]; UI.V = []; UI.C = C;
   const rv = UI.cmp ? revOf(UI.cmp) : null;
-  const sec = wb.secs.map((s, i) => { const t = X.S.get(s.id).t, p = rv ? rv.secs[s.id] : null, d = rv ? t - (p || 0) : 0;
+  const sec = wb.secs.map((s, i) => { const t = X.S.get(s.id).t, p = rv ? revX().secs[s.id] : null, d = rv ? t - (p || 0) : 0;
     return `<tr class="sumr" data-open="${A.esc(s.id)}"><td>${i + 1}</td><td>${A.esc(s.code || "")}</td><td><a href="#" data-open="${A.esc(s.id)}">${A.esc(s.name)}</a></td><td class="n">${money(t)}</td><td class="n">${X.net ? (t / X.net * 100).toFixed(1) + " %" : ""}</td>${rv ? `<td class="n">${p != null ? money(p) : "new"}</td><td class="n ${d > 0.005 ? "up" : d < -0.005 ? "dn" : ""}">${Math.abs(d) < 0.005 ? "" : (d > 0 ? "+" : "") + money(d)}</td>` : ""}</tr>`; }).join("");
   const mk = X.M.map(({m, v, err}, i) => `<tr class="mk"><td></td><td><select data-mk="${i}" data-mf="kind"><option value="pct"${m.kind !== "sum" ? " selected" : ""}>%</option><option value="sum"${m.kind === "sum" ? " selected" : ""}>Lump sum</option></select></td>
     <td><input type="text" data-mk="${i}" data-mf="name" value="${A.esc(m.name)}" aria-label="Markup name"> ${m.kind !== "sum" ? `<input type="text" data-mk="${i}" data-mf="e" value="${A.esc(m.e)}" style="width:70px" aria-label="Percent"> % of <select data-mk="${i}" data-mf="base"><option value="run"${m.base !== "net" ? " selected" : ""}>the running total</option><option value="net"${m.base === "net" ? " selected" : ""}>the net</option></select>` : `<input type="text" data-mk="${i}" data-mf="e" value="${A.esc(m.e)}" style="width:110px" aria-label="Amount"> PKR`}${err ? ` <span style="color:var(--red)">${A.esc(err)}</span>` : ""}</td>
     <td class="n">${money(v)}</td><td><button class="rn" data-mkdel="${i}" title="Remove (it waits in the bin: Recover)">&times;</button></td></tr>`).join("");
   $w(".wbGrid").innerHTML = `<table class="wbT2 sum"><colgroup><col style="width:44px"><col style="width:110px"><col><col style="width:150px"><col style="width:${rv ? 150 : 90}px">${rv ? '<col style="width:150px"><col style="width:130px">' : ""}</colgroup><thead><tr><th>#</th><th>Code</th><th>Section</th><th class="n">Total PKR</th><th class="n">% of net</th>${rv ? '<th class="n">Prev total</th><th class="n">Variance</th>' : ""}</tr></thead><tbody>${sec || `<tr><td colspan="5" class="wbE">No sections yet — Generate / update builds them from the takeoff.</td></tr>`}
-    <tr class="tot"><td></td><td></td><td><b>Net total</b></td><td class="n"><b>${money(X.net)}</b></td><td class="n">100 %</td>${rv ? `<td class="n">${money(rv.net)}</td><td></td>` : ""}</tr>${mk}
+    <tr class="tot"><td></td><td></td><td><b>Net total</b></td><td class="n"><b>${money(X.net)}</b></td><td class="n">100 %</td>${rv ? `<td class="n">${money(revX().net)}</td><td></td>` : ""}</tr>${mk}
     <tr class="mk"><td></td><td colspan="4"><button class="btn sm" data-w="addmk">+ Markup</button> ${MARK_PRE.map(([n, p]) => `<button class="btn sm" data-mkpre="${A.esc(n)}|${p}">${A.esc(n)} ${p} %</button>`).join(" ")}</td></tr>
-    <tr class="tot grand"><td></td><td></td><td><b>Grand total</b></td><td class="n"><b>PKR ${money(X.grand)}</b></td><td></td>${rv ? `<td class="n">${money(rv.grand)}</td><td class="n">${(X.grand - rv.grand > 0 ? "+" : "") + money(X.grand - rv.grand)}</td>` : ""}</tr></tbody></table>
+    <tr class="tot grand"><td></td><td></td><td><b>Grand total</b></td><td class="n"><b>PKR ${money(X.grand)}</b></td><td></td>${rv ? `<td class="n">${money(revX().grand)}</td><td class="n">${(X.grand - revX().grand > 0.005 ? "+" : "") + money(X.grand - revX().grand)}</td>` : ""}</tr></tbody></table>
     <p class="small" style="margin:10px 4px">Click a section to open it. Markups are applied in order: a % of the running total (or of the net), or a lump sum.</p>`;
   $w(".wbGrid").querySelectorAll("[data-mk]").forEach(el => el.addEventListener("change", () => { const i = +el.dataset.mk, f = el.dataset.mf; edit(() => { WB().marks[i][f] = el.value; }); }));
 }
@@ -466,13 +493,13 @@ function paintSel(noScroll){   // the selection drawn on the sheet as it is (no 
 }
 function numOf(r, k, X){   // an item's figure as shown (null: none)
   if (!r || r.t !== "item") return null; const x = X.R.get(r.id); if (!x) return null;
-  if (k === "qty") return x.q.v == null ? null : A.uV(x.q.v, r.unit);
-  if (k === "rate") return x.r.v ? A.uR(x.r.v, r.unit) : null;
+  if (k === "qty") return x.q.v == null ? null : qSh(x.q.v, r.unit);
+  if (k === "rate") return x.r.v ? rSh(x.r.v, r.unit) : null;
   if (k === "tot") return x.t || 0;
   if (k.length === 2 && k[0] === "s") return x.sp ? x.sp["MLPO".indexOf(k[1])] : null;
   if (k.startsWith("u:")) { const c = WB().cols.find(c => "u:" + c.id === k); return c && c.kind === "num" ? val((r.u || {})[c.id], X.vars).v : null; }
   const rv = UI && UI.cmp ? revOf(UI.cmp) : null, p = rv && rv.rows[r.id];
-  if (k === "pq") return p ? A.uV(p[0], r.unit) : null; if (k === "pr") return p ? A.uR(p[1], r.unit) : null; if (k === "pt") return p ? p[2] : null; if (k === "dv") return rv ? (x.t || 0) - (p ? p[2] : 0) : null;
+  if (k === "pq") return p ? qSh(p[0], r.unit) : null; if (k === "pr") return p ? rSh(p[1], r.unit) : null; if (k === "pt") return p ? revX().t[r.id] : null; if (k === "dv") return rv ? (x.t || 0) - (p ? revX().t[r.id] : 0) : null;
   return null;
 }
 function plainOf(r, k, X){   // a cell as plain text, as Excel reads it: figures unformatted
@@ -538,7 +565,7 @@ function renderPane(){
   const X = UI.X, x = X.R.get(r.id), u = r.unit || "", lines = Array.isArray(r.qb) ? r.qb : [];
   const qLine = (l, i) => `<tr><td><input type="text" data-ql="${i}" data-qf="desc" value="${A.esc(l.desc || "")}" placeholder="where / what"></td>
     <td>${l.link ? (() => { const k = linkOf(l.link, {v: new Map()}); return `<span class="${k.dead ? "dead" : "lnk"}" title="${A.esc(k.why || "")}">&#9939; ${A.esc(k.dead ? "dead link — " + k.why : k.name)}</span>`; })() : `<input type="text" data-ql="${i}" data-qf="e" value="${A.esc(l.e || "")}" placeholder="12.5 or =L*H" style="width:90px">`}</td>
-    <td>× <input type="text" data-ql="${i}" data-qf="x" value="${A.esc(l.x == null ? "1" : l.x)}" style="width:52px"></td><td class="n">${qShow(l._v, u)}</td><td><button class="rn" data-qdel="${i}" title="Remove">&times;</button></td></tr>`;
+    <td>× <input type="text" data-ql="${i}" data-qf="x" value="${A.esc(l.x == null ? "1" : l.x)}" style="width:52px"></td><td class="n">${A.fq(l._v, u)}</td><td><button class="rn" data-qdel="${i}" title="Remove">&times;</button></td></tr>`;
   const rb = r.rb && Array.isArray(r.rb.lines) ? r.rb : null, rt = x.r;
   const src = rb ? "bu" : String(r.ra || "").trim() ? "ra" : "typed";
   const buLine = (l, i) => `<tr><td><select data-bl="${i}" data-bf="k">${KINDS.map(([k, n]) => `<option value="${k}"${(l.k || "M") === k ? " selected" : ""}>${n}</option>`).join("")}</select></td><td><input type="text" data-bl="${i}" data-bf="desc" value="${A.esc(l.desc || "")}" placeholder="cement, mason…"></td>
@@ -1111,17 +1138,18 @@ async function colsDialog(){   // the columns: shown or hidden and in what order
   const urow = (c, i) => `<tr data-i="${i}"><td><input type="text" data-k="name" value="${A.esc(c.name || "")}" placeholder="e.g. Remarks"></td><td><select data-k="kind"><option value="text"${c.kind !== "num" ? " selected" : ""}>Text</option><option value="num"${c.kind === "num" ? " selected" : ""}>Number (totalled)</option></select></td><td><button class="rn" type="button" data-del="${i}">&times;</button></td></tr>`;
   const lrow = (o, i) => `<tr><td><label class="pk"><input type="checkbox" data-on="${i}"${o.on ? " checked" : ""}> ${A.esc(o.t)}</label></td><td style="white-space:nowrap"><button class="rn" type="button" data-lu="${i}" title="Earlier (left)"${i ? "" : " disabled"}>&#8593;</button><button class="rn" type="button" data-ld="${i}" title="Later (right)"${i < L.length - 1 ? "" : " disabled"}>&#8595;</button></td></tr>`;
   const body = `<label class="pk"><input type="checkbox" id="wbSp"${vw.split ? " checked" : ""}> Show each total split into material, labour, plant and OH / profit (from the Rate Analysis rate or the build-up)</label>
+    <div class="fg" style="margin-top:8px"><label>Quantities to</label><select id="wbQd" title="Each total is the quantity as shown × the rate as shown. Tons keep 3 decimals">${[[3, "3 decimals, as measured"], [2, "2 decimals"], [0, "whole numbers, as the BOQ is usually rounded"]].map(([d, t]) => `<option value="${d}"${vw.qd === d ? " selected" : ""}>${t}</option>`).join("")}</select></div>
     <div class="grid" style="align-items:start"><div class="fg"><h4 style="margin:12px 0 4px">Shown, in order (left to right)</h4><table class="asm"><tbody id="wbLo">${L.map(lrow).join("")}</tbody></table><button class="btn sm" type="button" id="wbLr" title="Every column shown, in its first order, widths and freeze as they came">Reset layout</button></div>
     <div class="fg"><h4 style="margin:12px 0 4px">User columns</h4><table class="asm"><tbody id="wbCb">${U.map(urow).join("")}</tbody></table><button class="btn sm" id="wbCa" type="button">+ Column</button></div></div>`;
   const readL = () => document.querySelectorAll("#wbLo [data-on]").forEach(b => { L[+b.dataset.on].on = b.checked; });
   const readU = () => document.querySelectorAll("#wbCb tr").forEach(tr => { const c = U[+tr.dataset.i]; tr.querySelectorAll("[data-k]").forEach(inp => { c[inp.dataset.k] = inp.value.trim(); }); });
-  const p = A.ask("Columns", body, "Save", () => { readL(); readU(); if (!L.some(o => o.on)) return "One column at least stays shown"; return {C: U.filter(c => c.name), split: document.getElementById("wbSp").checked, order: L.map(o => o.k), hide: L.filter(o => !o.on).map(o => o.k), reset}; });
+  const p = A.ask("Columns", body, "Save", () => { readL(); readU(); if (!L.some(o => o.on)) return "One column at least stays shown"; return {C: U.filter(c => c.name), split: document.getElementById("wbSp").checked, qd: +document.getElementById("wbQd").value, order: L.map(o => o.k), hide: L.filter(o => !o.on).map(o => o.k), reset}; });
   const wire = () => { document.getElementById("wbCa").onclick = () => { readU(); U.push({id: nid("C"), name: "", kind: "text"}); document.getElementById("wbCb").innerHTML = U.map(urow).join(""); wire(); };
     document.querySelectorAll("#wbCb [data-del]").forEach(b => b.onclick = () => { readU(); U.splice(+b.dataset.del, 1); document.getElementById("wbCb").innerHTML = U.map(urow).join(""); wire(); });
     document.querySelectorAll("#wbLo [data-lu], #wbLo [data-ld]").forEach(b => b.onclick = () => { readL(); const i = +(b.dataset.lu || b.dataset.ld), j = b.dataset.lu ? i - 1 : i + 1; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; document.getElementById("wbLo").innerHTML = L.map(lrow).join(""); wire(); });
     document.getElementById("wbLr").onclick = () => { reset = true; L = colsBase().map(c => ({k: c.k, t: c.t, on: true})); document.getElementById("wbLo").innerHTML = L.map(lrow).join(""); wire(); }; };
   wire(); const v = await p; if (!v) return;
-  edit(() => { wb.cols.forEach((c, i) => { if (!v.C.some(x => x.id === c.id)) toBin({kind: "col", c, i}); }); wb.cols = v.C; vw.split = v.split; vw.order = v.order; vw.hide = v.hide; if (v.reset) { vw.w = {}; vw.freeze = 0; vw.wrap = false; } });
+  edit(() => { wb.cols.forEach((c, i) => { if (!v.C.some(x => x.id === c.id)) toBin({kind: "col", c, i}); }); wb.cols = v.C; vw.split = v.split; vw.qd = v.qd; vw.order = v.order; vw.hide = v.hide; if (v.reset) { vw.w = {}; vw.freeze = 0; vw.wrap = false; } });
 }
 async function revDialog(){
   const wb = WB(), X = calc();
@@ -1210,18 +1238,18 @@ async function exportXls(){
       ws.columns = ord.map(k => ({width: vw.w[k] > 0 ? Math.max(4, Math.round(vw.w[k] / 7)) : XW[k] || 16}));
       ord.forEach((k, i) => { if (vw.hide.includes(k)) ws.getColumn(i + 1).hidden = true; });
       ws.mergeCells("A1:" + A.xlLetter(Math.max(NC, 3)) + "1"); ws.getCell("A1").value = (s.code ? s.code + " — " : "") + s.name; ws.getCell("A1").font = {bold: true, size: 13};
-      ws.getCell("A2").value = "Quantities live from the takeoff at " + A.dmy(A.today()) + (A.isM() ? " · metres" : " · feet") + " · Total = Qty × Rate"; ws.getCell("A2").font = {size: 9, color: {argb: "FF52514E"}};
+      ws.getCell("A2").value = "Quantities live from the takeoff at " + A.dmy(A.today()) + (A.isM() ? " · metres" : " · feet") + " · Total = Qty × Rate, to the paisa"; ws.getCell("A2").font = {size: 9, color: {argb: "FF52514E"}};
       const hr = ws.getRow(3); hr.values = ord.map(k => TT[k] || (UC.find(c => "u:" + c.id === k) || {}).name || ""); hr.font = {bold: true, color: {argb: "FFFFFFFF"}}; hr.eachCell(c => { c.fill = HEAD; });
       let row = 4, n = 0; const first = row, heads = [];
       s.rows.forEach((r, i) => { const xr = ws.getRow(row), x = X.R.get(r.id) || {};
         if (r.t === "head") { xr.getCell(ci("code")).value = r.code || ""; xr.getCell(ci("desc")).value = (r.lvl ? "  ".repeat(r.lvl) : "") + (r.desc || ""); xr.font = {bold: true}; heads.push({row, r, i}); }
         else if (r.t === "note") { xr.getCell(ci("desc")).value = r.desc || ""; xr.getCell(ci("desc")).font = {italic: true}; }
         else { xr.getCell(ci("ref")).value = (si + 1) + "." + (++n); xr.getCell(ci("code")).value = r.code || ""; xr.getCell(ci("desc")).value = r.desc || ""; xr.getCell(ci("desc")).alignment = {wrapText: true, vertical: "top"};
-          const q = xr.getCell(ci("qty")); q.value = x.q && x.q.v != null ? +A.uX(x.q.v, r.unit).toFixed(6) : null; q.numFmt = A.qFmt(r.unit); q.fill = BLUE;
+          const q = xr.getCell(ci("qty")); q.value = x.q && x.q.v != null ? qSh(x.q.v, r.unit) : null; const qd = qDp(q.value || 0, r.unit); q.numFmt = "#,##0" + (qd ? "." + "0".repeat(qd) : ""); q.fill = BLUE;
           if (x.q && x.q.links) q.note = "Live from the takeoff: " + (r.qb || []).map(l => (l.desc || "") + (l.link ? " [" + linkOf(l.link, {v: new Map()}).name + "]" : " " + (l.e || "")) + (l.x && l.x !== "1" ? " × " + l.x : "")).join("; ");
           xr.getCell(ci("unit")).value = A.uL(r.unit || "");
-          const rt = xr.getCell(ci("rate")); rt.value = x.r && x.r.v ? +A.uX(x.r.v, r.unit, 1).toFixed(4) : null; rt.numFmt = "#,##0.00"; rt.fill = BLUE; if (x.r && x.r.src) rt.note = x.r.src;
-          const t = xr.getCell(ci("tot")), Q = L("qty") + row, P = L("rate") + row; t.value = {formula: `IF(ISNUMBER(${Q}),${Q},0)*IF(ISNUMBER(${P}),${P},0)`, result: x.t || 0}; t.numFmt = "#,##0.00"; t.fill = GREEN; }
+          const rt = xr.getCell(ci("rate")); rt.value = x.r && x.r.v ? rSh(x.r.v, r.unit) : null; rt.numFmt = "#,##0.00"; rt.fill = BLUE; if (x.r && x.r.src) rt.note = x.r.src;
+          const t = xr.getCell(ci("tot")), Q = L("qty") + row, P = L("rate") + row; t.value = {formula: `ROUND(IF(ISNUMBER(${Q}),${Q},0)*IF(ISNUMBER(${P}),${P},0),2)`, result: x.t || 0}; t.numFmt = "#,##0.00"; t.fill = GREEN; }
         UC.forEach(c => { const v = (r.u || {})[c.id]; if (v == null || v === "") return; const cl = xr.getCell(ci("u:" + c.id)); cl.value = c.kind === "num" && NUMS.test(String(v)) ? +String(v).replace(/,/g, "") : v; });
         if (r.note) xr.getCell(ci("desc")).note = r.note;
         row++; });
@@ -1239,9 +1267,9 @@ async function exportXls(){
     const netRow = r0 + sheets.length, nr = sm.getRow(netRow); nr.getCell(3).value = "Net total"; nr.getCell(4).value = {formula: sheets.length ? `SUM(D${r0}:D${netRow - 1})` : "0", result: X.net}; nr.getCell(4).numFmt = "#,##0.00"; nr.font = {bold: true}; for (let k = 1; k <= 5; k++) nr.getCell(k).fill = GREY;
     sheets.forEach((x, i) => { const c = sm.getRow(r0 + i).getCell(5); c.value = {formula: `IF(D${netRow}=0,0,D${r0 + i}/D${netRow})`, result: X.net ? X.S.get(x.s.id).t / X.net : 0}; c.numFmt = "0.0%"; });
     let rr = netRow + 1, runCell = "D" + netRow, runV = X.net;
-    X.M.forEach(({m, v}) => { runV += v; const r = sm.getRow(rr), pct = m.kind !== "sum"; r.getCell(3).value = m.name + (pct ? " — " + m.e + " % of the " + (m.base === "net" ? "net" : "running total") : "");
+    X.M.forEach(({m, v}) => { runV = r2(runV + v); const r = sm.getRow(rr), pct = m.kind !== "sum"; r.getCell(3).value = m.name + (pct ? " — " + m.e + " % of the " + (m.base === "net" ? "net" : "running total") : "");
       const xv = val(m.e, X.vars).v || 0; r.getCell(5).value = pct ? xv / 100 : null; if (pct) { r.getCell(5).numFmt = "0.00%"; r.getCell(5).fill = BLUE; }
-      r.getCell(4).value = {formula: pct ? `${m.base === "net" ? "D" + netRow : runCell}*E${rr}` : String(xv), result: v}; r.getCell(4).numFmt = "#,##0.00";
+      r.getCell(4).value = {formula: pct ? `ROUND(${m.base === "net" ? "D" + netRow : runCell}*E${rr},2)` : String(v), result: v}; r.getCell(4).numFmt = "#,##0.00";
       const cum = sm.getRow(rr); cum.getCell(6).value = {formula: `${runCell}+D${rr}`, result: runV}; cum.getCell(6).numFmt = "#,##0.00"; runCell = "F" + rr; rr++; });
     const gr = sm.getRow(rr); gr.getCell(3).value = "GRAND TOTAL"; gr.getCell(4).value = {formula: X.M.length ? runCell : "D" + netRow, result: X.grand}; gr.getCell(4).numFmt = "#,##0.00"; gr.font = {bold: true}; for (let k = 1; k <= 5; k++) gr.getCell(k).fill = GREY;
     if (X.M.length) { sm.getColumn(6).width = 16; sm.getRow(3).getCell(6).value = "Running total"; sm.getRow(3).getCell(6).fill = HEAD; sm.getRow(3).getCell(6).font = {bold: true, color: {argb: "FFFFFFFF"}}; }
@@ -1252,7 +1280,7 @@ async function exportXls(){
     wb.secs.forEach((s, si) => { let n = 0; s.rows.forEach(r => { if (r.t !== "item") return; const ref = (si + 1) + "." + (++n);
       (r.qb || []).forEach(l => { const k = l.link ? linkOf(l.link, {v: new Map()}) : null; qs.addRow([ref, r.desc || r.code || "", l.desc || "", k ? (k.dead ? "DEAD LINK — " + k.why : "takeoff: " + k.name) : l.e || "", l.x || "1", +A.uX(l._v || 0, r.unit).toFixed(6), A.uL(r.unit || "")]); });
       if (r.rb && r.rb.lines) { r.rb.lines.forEach(l => bs.addRow([ref, r.desc || r.code || "", (KINDS.find(k => k[0] === l.k) || ["", "Other"])[1], l.desc || "", l.q || "1", l.unit || "", l.r || "", +(l._v || 0).toFixed(2)]));
-        bs.addRow([ref, "", "", "Waste " + (r.rb.w || 0) + " % on material · OH " + (r.rb.oh || 0) + " % · profit " + (r.rb.pf || 0) + " % → rate", "", "", "", +(X.R.get(r.id).r.v || 0).toFixed(2)]); } }); });
+        bs.addRow([ref, "", "", "Waste " + (r.rb.w || 0) + " % on material · OH " + (r.rb.oh || 0) + " % · profit " + (r.rb.pf || 0) + " % → rate", "", "", "", rSh(X.R.get(r.id).r.v, r.unit)]); } }); });
     const buf = await wbx.xlsx.writeBuffer();
     A.saveBlob(new Blob([buf], {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}), A.fileBase() + "_Workbook.xlsx");
     A.toast("Workbook exported — Summary, " + wb.secs.length + " section sheet" + (wb.secs.length === 1 ? "" : "s") + ", Quantities, Rate build-ups", 2600);
