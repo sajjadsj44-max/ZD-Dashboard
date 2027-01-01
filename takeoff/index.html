@@ -144,7 +144,7 @@ input.gs{background:#fff8d6!important;border-color:#e8c766!important}span.gs{bac
 .tbbox{position:absolute;display:none;border:2px solid var(--purple);background:rgba(75,59,143,.12)}
 .tbtip{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;border-radius:16px;padding:6px 14px;font-size:12px;pointer-events:none;white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis}
 /* minimap (Forma); icons-only toolbar; the import split button */
-.rvbox{position:fixed;z-index:30;width:340px;max-width:calc(100vw - 12px);max-height:min(520px,calc(100vh - 24px));display:flex;flex-direction:column;background:#fff;border:1px solid #9fb0c6;border-radius:8px;box-shadow:0 8px 28px rgba(15,41,66,.28);font-size:12px;color:var(--ink,#1c2733);outline:none}
+.rvbox{position:fixed;z-index:9;width:340px;max-width:calc(100vw - 12px);max-height:min(520px,calc(100vh - 24px));display:flex;flex-direction:column;background:#fff;border:1px solid #9fb0c6;border-radius:8px;box-shadow:0 8px 28px rgba(15,41,66,.28);font-size:12px;color:var(--ink,#1c2733);outline:none}
 .rvh{display:flex;gap:8px;align-items:center;padding:7px 8px 7px 11px;border-bottom:1px solid var(--line);cursor:move;touch-action:none}.rvh b{font-size:13px}.rvh .btn{margin-left:auto}
 .rvf{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line)}.rvf select{flex:1;min-width:0}.rvf label{white-space:nowrap}
 .rvl2{overflow:auto;flex:1;min-height:70px}.rvr{display:flex;gap:8px;justify-content:space-between;padding:6px 10px;border-bottom:1px solid #edf1f6;cursor:pointer}.rvr:hover{background:#f5f8fd}.rvr.on{background:#e8f0fe;box-shadow:inset 3px 0 0 var(--blue)}.rvr.m b{color:#b93b08}
@@ -159,7 +159,7 @@ table.sh.bill td:first-child{width:52%}
 table.sh tr.ch2 td{background:#f7f9fc;font-weight:600;border-top:1px solid var(--line)}
 table.asm{width:100%;border-collapse:collapse;font-size:11.5px}table.asm th{font-size:9.5px;text-align:left;color:var(--muted);padding:3px}table.asm td{padding:2px}table.asm input{width:100%;min-width:0;padding:4px 5px;font-size:11.5px}table.asm input.asmnote{margin-top:2px;padding:2px 5px;font-size:10.5px;color:var(--muted)}
 .dlg:has(table.asm){width:min(980px,100%)}
-.dlg:has(.wide){width:min(860px,100%)}
+.dlg:has(.wide){width:min(860px,100%)}.dlg:has(.flw){width:min(960px,100%)}
 .pk{display:flex!important;gap:6px;align-items:center;padding:3px 0;text-transform:none!important;letter-spacing:0!important;font-size:12px!important;font-weight:400!important;color:var(--txt)!important}.pk input{width:auto}
 #shBar{display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line);background:#fbfcfe}#shBar input{flex:1;min-width:0;padding:3px 8px;font-size:12px}#shBar select{padding:2px 4px;font-size:11.5px;max-width:120px}
 #qaBar{display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line);background:#fbfcfe}
@@ -416,6 +416,7 @@ table.sh .ds{font-size:10.5px;color:var(--muted)}
 .dlg .err{color:var(--red);font-size:11.5px;margin-top:8px;min-height:1em}
 .dlg .small{font-size:11px;color:var(--muted)}
 .dlg .cand{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin:4px 0;cursor:pointer}
+.dlg:has(.wide) .cand{flex-wrap:wrap}
 .dlg .cand:hover{border-color:var(--purple)}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:8px 16px;border-radius:8px;font-size:12px;display:none;z-index:20;max-width:90vw;text-align:center}
 #toast .tundo{pointer-events:auto;margin-left:10px;padding:3px 12px;border:1px solid rgba(255,255,255,.7);border-radius:6px;background:#fff;color:#0f2942;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
@@ -434,6 +435,7 @@ table.sh .ds{font-size:10.5px;color:var(--muted)}
 .aimsg{font-size:12.5px;line-height:1.5;padding:8px 10px;border-radius:8px;max-width:92%;word-wrap:break-word}
 .aimsg.user{align-self:flex-end;background:var(--purple);color:#fff}
 .aimsg.bot{align-self:flex-start;background:#f1f4f9;color:var(--txt)}
+#aiLog>*{flex:none}
 .aimsg.tool{display:block;border:0;cursor:auto;overflow-x:auto;align-self:flex-start;background:#eaf6ef;color:#16582f;font-size:11.5px;padding:5px 9px}
 .aimsg.err{align-self:flex-start;background:#fdecec;color:#9b2222}
 .aimsg.wait{align-self:flex-start;color:var(--muted);font-style:italic;background:none;padding:2px 0}
@@ -2191,7 +2193,7 @@ body.onstart #sBar{display:none}   /* the projects screen: no status bar over it
 
 <!-- ?v= changes with every release of takeoff.js: GitHub Pages lets a browser keep a file for 10 minutes, and a new
      page must never run under the old script -->
-<script type="module" src="takeoff.js?v=2026-12-31l"></script>
+<script type="module" src="takeoff.js?v=2027-01-01a"></script>
 <script>if ("serviceWorker" in navigator && location.protocol !== "file:") addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });   /* offline use on site: see sw.js */</script>
 <script>
 /* ZD Dashboard lock. The password is asked every time a page is opened, and again when the browser brings a page back with
