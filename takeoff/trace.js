@@ -18,7 +18,7 @@
       it is open to (Bed room + Dress) is split on the written size when the walls fit it, else kept as one (open plan)
 
    Units: page points (y down) in, the page's scale k (pt per ft). */
-export const TRACE_VER = 4;   // 4: fences; the floor balance; the room each door opens into; a wall end the drawing leaves open closed; tags and names written twice no longer split a room; kitchen + lounge one floor whatever else is open to them; opt.open "floor": one floor where there is no door; a wing at its own angle. 3: a plan drawn at an angle to the page traced along its own walls; a room the trace split by itself is “to check”. 2: plans of an AutoCAD sheet one by one at 9 pt per ft, solid fills as hatch, open plans split on wall lines, foyers
+export const TRACE_VER = 5;   // 5: two doors exactly opposite each other do not cut the passage between them; 4: fences; the floor balance; the room each door opens into; a wall end the drawing leaves open closed; tags and names written twice no longer split a room; kitchen + lounge one floor whatever else is open to them; opt.open "floor": one floor where there is no door; a wing at its own angle. 3: a plan drawn at an angle to the page traced along its own walls; a room the trace split by itself is “to check”. 2: plans of an AutoCAD sheet one by one at 9 pt per ft, solid fills as hatch, open plans split on wall lines, foyers
 
 const NOTE_RX = /Ø|\bT\s*\/\s*B\b|\bRWP\b|\bF\s*\/\s*B\b|\b[SWVB]\.\s*[SDF]\b|VALVE|BREECH|\bRISER\b|\bPIPES?\b|\bGAS\b|\bFHC\b|SPRINKL|HYDRANT|\bC\.?\s*H\s*=|F\.?F\.?L\b|^LEV\b|\bRATIO\b|^TYPE\s*[-–]|\bS\.?\s*FT\b|\bSQ\.?\s*FT\b|FIRE\s+DEPART|WALK\s+THROUGH|ENTRANCE\s+GATE|PLOT\s+LINE|TALL\s+UNIT|^\(?TYPICAL\)?$|OPENING\s+IN\b|^SIZE\s*:|\bSLAB\b|\bCOUNTER\b|\bSINK\b|FRIDGE|\bW\s*\/\s*M\b|VANITY|\bHOB\b|CUPBOARD|\bABOVE\b|SKY\s*-?\s*LIGHT|\bOVER\s*-?\s*HEAD\b|^LINE\s+OF\b|\bTO\s+D\.?\s*B[A-Z]?\b|^(?:E\.?\s?P|P|D\.?\s?B[A-Z]?|S\.?\s?D?B|L\.?\s?P|J\.?\s?B|F\.?\s?P|C\.?\s?P)\s*-?\s*\d{1,3}[A-Z]?$/i;   // notes in a space, never its name (an electrical tag — "TO DB-203", "EP1" — names no room: Phoenix) (what is above it — a skylight, a beam, a loft — is no floor space)
 // what stands beside a name on the drawing and is no part of it: a dimension (8" ENTRANCE …, BATH 4'-0 1/2"), an electrical tag (P7 STUDY,
@@ -494,7 +494,7 @@ function traceOne(inp, opt){
   for (let i = 0; i < N; i++) { if (lines[i]) { body[i] = 1; continue; } const w = wide[pl[i]]; if (w === 1) body[i] = 1; else if (w === 2) { if (!hc) hc = boxMax(G, boxMin(G, boxMax(G, hatchM, 3), 3), 4); if (hc[i]) body[i] = 1; } }   // (the hatch filled out to the wall's lines: no slivers left along its faces)
   mark("bodies");
   // ---- 2 openings: in-line face runs bridged; wall ends carried to the next wall
-  const B = new Uint8Array(N), GMAX = Math.round(pxft(o.gap)), GEXT = Math.round(pxft(o.ext)), TMIN = Math.max(2, Math.round(pxft(2.5 / 12))), TMAX = Math.round(pxft(15 / 12)), RMIN = Math.max(3, Math.round(pxft(0.3))), FMIN = Math.round(pxft(1.2));
+  const B = new Uint8Array(N), GMAX = Math.round(pxft(o.gap)), GEXT = Math.round(pxft(o.ext)), TMIN = Math.max(2, Math.round(pxft(2.5 / 12))), TMAX = Math.round(pxft(15 / 12)), RMIN = Math.max(3, Math.round(pxft(0.3))), FMIN = Math.round(pxft(1.2)), JMIN = Math.round(pxft(1.5)), JMAX = Math.round(pxft(5));
   const face = new Uint8Array(N); for (let i = 0; i < N; i++) face[i] = body[i] && !(diag[i] && lines[i]) ? 1 : 0;   // wall pixels a face can run along
   const bridgeRuns = (get, set, A, Bn, isF) => {   // A rows of Bn pixels; get(r, c) = wall, isF(r, c) = a wall pixel a face may run along
     // (the face on the far side of the gap may be up to 2 px out of line — a column a little proud of its wall: the gap is closed on
@@ -503,14 +503,18 @@ function traceOne(inp, opt){
       if (r >= 0 && r < A) for (let c = 0; c <= Bn; c++) { const f = c < Bn && isF(r, c) && !(r + side >= 0 && r + side < A && get(r + side, c)) && r + side >= 0 && r + side < A;
         if (f && s < 0) s = c; else if (!f && s >= 0) { runs.push([s, c - 1]); s = -1; } }
       M0.set(r, runs); if (M0.size > 8) M0.delete(M0.keys().next().value); return runs; };
+    // a door's jamb seen along the wall's thickness: a wall's end, both its edges free, the same wall going on 1½ to 5 ft further. The
+    // jambs of two doors that face each other across a lobby line up, but nothing closes the lobby between them
+    const jamb = (r, side, [s, e]) => { if (e - s > TMAX || (s > 0 && get(r, s - 1)) || (e + 1 < Bn && get(r, e + 1))) return false; const cm = (s + e) >> 1;
+      for (let t = 1; t <= JMAX; t++) { const q = r + side * t; if (q < 0 || q >= A) return false; if (get(q, cm)) return t >= JMIN && get(q, s + 1) && get(q, e - 1) && !(s >= 3 && get(q, s - 3)) && !(e + 3 < Bn && get(q, e + 3)); } return false; };
     for (let r = 1; r < A; r++) for (const side of [-1, 1]) {   // wall pixels with free space above (side -1) / below (+1)
       const runs = runsAt(r, side);
       for (let a = 0; a < runs.length; a++) { const c1 = runs[a][1]; if (runs[a][1] - runs[a][0] < RMIN) continue;
-        let nx = null; for (const dr of [0, -1, 1, -2, 2]) { const R2 = runsAt(r + dr, side); for (const q of R2) { if (q[0] <= c1 + 1) continue; if (!nx || q[0] < nx.c2) nx = {c2: q[0], len: q[1] - q[0], dr}; break; } }
+        let nx = null; for (const dr of [0, -1, 1, -2, 2]) { const R2 = runsAt(r + dr, side); for (const q of R2) { if (q[0] <= c1 + 1) continue; if (!nx || q[0] < nx.c2) nx = {c2: q[0], len: q[1] - q[0], dr, run: q}; break; } }
         if (!nx) continue; const c2 = nx.c2, g = c2 - c1 - 1;
         if (g < 2 || g > GMAX || nx.len < RMIN || (nx.dr && Math.min(nx.len, runs[a][1] - runs[a][0]) < FMIN)) continue;
         let clear = true; for (let c = c1 + 1; c < c2; c++) if (get(r, c)) { clear = false; break; }
-        if (!clear) continue;
+        if (!clear || (jamb(r, side, runs[a]) && jamb(r + nx.dr, side, nx.run))) continue;
         for (let c = c1 + 1; c < c2; c++) set(r, c);
         if (nx.dr) for (let d = 0; d !== nx.dr; d += Math.sign(nx.dr)) if (!get(r + d, c2)) set(r + d, c2); } } };
   bridgeRuns((r, c) => body[r * W + c], (r, c) => { B[r * W + c] = 1; }, H, W, (r, c) => face[r * W + c]);

@@ -58,11 +58,14 @@ function lenRead(){   // -> {ft, t: as typed, with its unit} or {err}
   if (!(ft > 0)) return {err: "Enter a length, e.g. " + (u === "mm" ? "3000" : u === "m" ? "3.05" : "12.5 or 12'-6\"") + " — or with its unit: 3000 mm, 3.05 m, 12'-6\""};
   return {ft, t: bare ? s + " " + u : s};
 }
+/* a cut / fill measurement says its formation level and average depth in the project's units, and again when they are changed (a label typed over stays) */
+const cfLabel = (w, cf, dep) => { const m = isM() && cf.u !== "m"; return w + " — " + cf.n + " spot levels, formation " + lvFmt(m ? cf.F * 0.3048 : +cf.F) + " " + (m ? "m" : cf.u) + " (average depth " + uLenT(dep) + ")"; };
+function cfRelabel(){ P.proj.items.forEach(i => { const w = i.cf && isFinite(i.cf.F) && /^(Cut|Fill) — \d+ spot levels, formation \S+ (?:ft|m) \(average depth [^)]*\)$/.exec(i.label || ""); if (w) i.label = cfLabel(w[1], i.cf, +i.dep || 0); }); }
 /* the units changed: one step of the history (Ctrl+Z), every figure redrawn; the choice is also the next new project's */
 function setUnits(u){
   u = u === "m" ? "m" : "ft"; pref("zdTakeoffUnits", u);
   if (!P.proj) return;
-  if ((isM() ? "m" : "ft") !== u) mutate(() => { if (u === "m") P.proj.units = "m"; else delete P.proj.units; }, u === "m" ? "Units: metres" : "Units: feet");
+  if ((isM() ? "m" : "ft") !== u) mutate(() => { if (u === "m") P.proj.units = "m"; else delete P.proj.units; cfRelabel(); }, u === "m" ? "Units: metres" : "Units: feet");
   toast(u === "m" ? "Units: metres — m, m², m³ everywhere (kept in feet underneath; switch back any time)" : "Units: feet — ft, Sft, cft everywhere", 3500);
 }
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -702,6 +705,7 @@ async function openProject(id){
     if (PANES.some(p => p !== ACT && p.sess === ACT.sess)) ACT.sess = mkSess(null);   // this window leaves the project it shared with the other one
     P.proj = pr; S.undo = []; S.redo = []; S.sel = null; S.multi.clear(); S.selMark = null; S.otherTab = "";
     S.pgSel = new Set(); S.pgLast = null; S.pgQ = ""; S.pgF = ""; S.condSel = new Set();
+    if (isM()) cfRelabel();   // (cut / fill written in feet by an earlier version)
     if (floorSplitSafe()) save();   // (a project from before each floor had its own conditions)
   }
   draftClear(); S.page = null; S.fileId = null; S.iso = null; S.docs = S.docs || {}; freeCadBitmap();
@@ -713,7 +717,7 @@ async function openProject(id){
   $("projName").value = pr.name; saveShow(pr);
   buildPageSel();
   const first = pr.last && pr.last.file && pr.files.some(f => f.id === pr.last.file) ? pr.last : pr.files[0] ? {file: pr.files[0].id, page: 1} : null;
-  if (first) await gotoPage(first.file, first.page || 1); else showDrop(true);
+  if (first) await gotoPage(first.file, first.page || 1); else paneBlank(ACT);   // (the drawing of the project before it goes, not only its takeoff)
   S.ribHold = true; try { setTool(S.cond ? "draw" : "select"); } finally { S.ribHold = false; }   // opening a project leaves the ribbon on its tab (My tools after a refresh)
   refresh();
   backupNow("opened").catch(() => {});
@@ -5991,7 +5995,8 @@ function drawNow(){
     h.push(label([a[0] + w / 2 + 4, a[1] + 13], nm, "#0b6e64")); });
   if (!keep && !S.hideMk) lvHere().forEach(l => { const q = toScr(l.p).map(v => +v.toFixed(1));   // spot levels: a triangle on the point, its level beside it
     h.push(`<g class="splv" pointer-events="none"><path d="M${q[0] - 5} ${q[1] - 9}h10l-5 9z" fill="#0f9d8f" stroke="#fff" stroke-width="1"/><text x="${q[0] + 7}" y="${q[1] - 3}" font-size="11" font-weight="700" fill="#0b6e64" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(lvFmt(l.z))}</text></g>`); });
-  if (!keep && !S.hideMk) (P.proj.marks || []).filter(m => m.file === S.fileId && m.page === S.pageNo && !mkHidden(m)).forEach(m => h.push(markSvg(m, toScr, 1)));
+  const CLD = [];   // the clouds' notes: placed with the labels, below
+  if (!keep && !S.hideMk) (P.proj.marks || []).filter(m => m.file === S.fileId && m.page === S.pageNo && !mkHidden(m)).forEach(m => { if (m.type === "cloud" && m.text) { CLD.push(m); m = Object.assign({}, m, {text: ""}); } h.push(markSvg(m, toScr, 1)); });
   if (!keep && S.cadSel) h.push(cadSelSvg(cadSelIds()) + cadXSvg(cadSelXs()));   // AutoCAD objects selected (Shift+V)
   if (S.tool === "cadsel" && S.cadHovX && !S.cbox && !(S.cadSel && S.cadSel.xs && S.cadSel.xs.has(S.cadHovX))) dyn.push(cadXSvg([S.cadHovX], true));
   if (S.tool === "cadxf" && S.cadXf) dyn.push(cadXfSvg());
@@ -6025,6 +6030,7 @@ function drawNow(){
     dyn.push(label([Math.min(a[0], b[0]) + 52, Math.min(a[1], b[1]) - 12], cr ? "touching ← crossing" : "window → wholly inside", cr ? "#0e7a52" : "#1d5fae")); }
   if (S.lasso && S.lasso.pts.length > 1) dyn.push(`<polygon points="${S.lasso.pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}" fill="rgba(27,175,122,.10)" stroke="#139a68" stroke-width="1.5" stroke-dasharray="6 4"/>`);
   if (S.zbox) { const a = S.zbox.a, b = S.zbox.b; dyn.push(`<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" fill="rgba(15,41,66,.06)" stroke="#0f2942" stroke-width="1.5" stroke-dasharray="3 3"/>`); }
+  const OPN = [], CNB = [];   // the openings' labels (each opening once) and the count marks they keep off
   const LB = !keep ? [] : null, lz = lblZ(S.view.s), LD = S.drag && S.drag.lbl && S.lblDrag ? S.lblDrag : null;   // the labels, placed after every object so none covers another
   if (!keep && !S.hideMk) P.proj.items.filter(i => i.file === S.fileId && i.page === S.pageNo && !hiddenItem(i)).forEach(it => {
     const c = cond(it.cond); if (!c) return;
@@ -6036,14 +6042,14 @@ function drawNow(){
       else h.push(`<${c.type === "area" || it._pts ? "polygon" : "polyline"} points="${ptsS(it.pts)}" fill="none" stroke="${gc}" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" opacity="${sel ? 0.28 : 0.22}"/>`);
     }
     if (c.type === "count") {
-      h.push(countSvg(c, it.pts, toScr, cntZ(), sel ? S.selPt : -1));
+      h.push(countSvg(c, it.pts, toScr, cntZ(), sel ? S.selPt : -1)); { const r = 11 * cntZ(); it.pts.forEach(p => { const q = toScr(p); CNB.push(lblRect([q[0] - r, q[1] - r, q[0] + r, q[1] + r])); }); }
       if (it.locked && sel) it.pts.forEach(p => { const q = toScr(p); h.push(lockBadge([q[0] + 9, q[1] - 12])); });
       return;
     }
     if (it.kind === "open") {
       const a = toScr(it.pts[0]), b = toScr(it.pts[1]);
       h.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${isBeamDed(it) ? "#7c3aed" : "#d03b3b"}" stroke-width="${sel ? 6 : isBeamDed(it) ? 2 : Math.max(1, +c.sw || 4)}"${isBeamDed(it) ? ' stroke-dasharray="7 4"' : ""} stroke-linecap="round" opacity=".85"/>`);
-      if (k && (sel || !isBeamDed(it))) { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], r = rowsOf(it, k)[0]; h.push(label(m, (it.label ? it.label + " " : "") + uLen(r.L) + " × " + uLen(+it.oh || 0), "#9b2222")); }
+      if (k && (sel || !isBeamDed(it))) { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], r = rowsOf(it, k)[0]; openLabel(LB, OPN, CNB, a, b, (it.label ? it.label + " " : "") + uLen(r.L) + " × " + uLen(+it.oh || 0), sel, 1.5 * k * S.view.s); }
     } else h.push(measSvg(it._pts ? Object.assign({}, it, {pts: it._pts}) : it, c, {T: toScr, z: 1, lz, lps: lblPS() && S.lbl.zoom !== false, lblOut: LB, lo: LD && LD.id === it.id ? LD.lo : undefined, sp: S.view.s, sel: sel && S.multi.size <= 1, selMany: sel && S.multi.size > 1, k, lbl: S.lbl.on, seg: S.lbl.on && S.lbl.seg, small: S.lbl.small, screen: true}));   // as its appearance says (the exports draw it the same way)
     if (sel && !S.multi.size) {
       (it._pts || it.pts).forEach((p, i) => { const q = toScr(p); h.push(`<rect x="${(q[0] - 4).toFixed(1)}" y="${(q[1] - 4).toFixed(1)}" width="8" height="8" fill="${it.locked ? "#e8ecf1" : i === S.selPt ? "#0b0b0b" : "#fff"}" stroke="${it.locked ? "#8a97a6" : i === S.selPt ? "#0b0b0b" : col}" stroke-width="2"/>`); });
@@ -6054,7 +6060,7 @@ function drawNow(){
       if (it.locked) { const q = toScr((it._pts || it.pts)[0]); h.push(lockBadge([q[0] + 10, q[1] - 14])); }
     }
   });
-  if (LB) h.push(placeLabels(LB, {screen: true}));
+  if (LB) { cloudNotes(LB, CLD, toScr, 1); h.push(placeLabels(LB, {screen: true})); }
   { const it = S.hover && S.tool === "select" && !S.drag && !S.hideMk ? P.proj.items.find(i => i.id === S.hover) : null;   // hover glow (Bluebeam), drawn with the cursor so a hover never redraws the takeoff
     if (it && it.file === S.fileId && it.page === S.pageNo && !hiddenItem(it) && !(S.multi.size && (it.id === S.sel || S.multi.has(it.id)))) dyn.push(hoverGlow(it)); }
   const c = S.cond ? cond(S.cond) : null, cur = S.cursor;
@@ -6530,6 +6536,26 @@ const LBL_SHOW = {full: "Full", nameqty: "Name + qty", inline: "Name · qty on o
 const LBL_MIN_PX = 6, LBL_SEL_Z = 0.85, LBL_CAD_PPF = 9;
 function lblPageK(fid, pn){ const m = pn === 1 && cadMeta(fid); return m && m.ptPerFt > 0 ? Math.min(1, m.ptPerFt / LBL_CAD_PPF) : 1; }   // a label's size on this sheet, × its set size
 function lblZ(s){ return S.lbl && S.lbl.zoom === false ? 1 : s * lblPageK(S.fileId, S.pageNo); }
+const lblRect = b => ({bb: b, ang: 0, K: [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]});   // a plain box to keep off
+/* an opening's label (its mark and size): on the opening, else beside it, never on a room's tag, another label or a count mark; the same
+   opening taken off the wall, the plaster and the paint is labelled once (near: px within which two are one opening) */
+function openLabel(LB, done, clear, a, b, text, sel, near){
+  const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], key = text.replace(/^\s*d\/d\s+(?:of\s+)?/i, ""), two = done.find(q => q.key === key && dist(q.m, m) <= Math.max(6, near));
+  if (two) { if (!sel || two.j.sel) return; LB.splice(LB.indexOf(two.j), 1); done.splice(done.indexOf(two), 1); }
+  const w = text.length * 6.4 + 10, h = 18, dx = Math.abs(a[0] - b[0]) / 2 + w / 2 + 6, dy = Math.abs(a[1] - b[1]) / 2 + 15, C = [[0, 0], [0, -dy], [0, dy], [dx, 0], [-dx, 0], [0, -dy - 20], [0, dy + 20]].map(([x, y]) => ({p: [m[0] + x, m[1] + y], ang: 0, w, h}));
+  const j = {cands: C, svgAt: c => label(c.p, text, "#9b2222"), id: null, sel: sel ? 1 : 0, pin: 0, many: 0, pri: 0, clear}; done.push({key, m, j}); LB.push(j);
+}
+/* a cloud's note in short lines: above its cloud, else beside or below it, off the other clouds, their notes and the rooms' tags; always shown */
+function noteLines(s, n){ const out = []; String(s).split(/:\s+|\n/).forEach((part, i, A) => { let l = ""; (part + (i < A.length - 1 ? ":" : "")).split(/\s+/).filter(Boolean).forEach(w => { if (l && (l + " " + w).length > n) { out.push(l); l = w; } else l = l ? l + " " + w : w; }); if (l) out.push(l); }); return out.length > 1 && out.join(" ").length <= n ? [out.join(" ")] : out; }
+function cloudNote(m, T, z){
+  const a = T(m.pts[0]), b = T(m.pts[1]), e = 5 * z, B = [Math.min(a[0], b[0]) - e, Math.min(a[1], b[1]) - e, Math.max(a[0], b[0]) + e, Math.max(a[1], b[1]) + e], L = noteLines(m.text, 26), w = (Math.max(...L.map(t => t.length)) * 6.4 + 10) * z, h = (L.length * 14 + 4) * z, g = 2 * z;
+  const cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2, up = B[1] - g - h / 2, dn = B[3] + g + h / 2, rt = B[2] + g + w / 2, lf = B[0] - g - w / 2;
+  return {B, L, C: [[cx, up], [B[2] - w / 2, up], [B[0] + w / 2, up], [rt, cy], [lf, cy], [cx, dn], [B[2] - w / 2, dn], [B[0] + w / 2, dn], [rt, up], [lf, up], [rt, dn], [lf, dn], [cx, up - h - g], [cx, dn + h + g]].map(p => ({p, ang: 0, w, h}))};
+}
+function cloudNotes(LB, marks, T, z){
+  const N = marks.map(m => ({m, n: cloudNote(m, T, z)})), R = N.map(x => lblRect(x.n.B));
+  N.forEach((x, i) => LB.push({cands: x.n.C, svgAt: c => labelBox(c.p, x.n.L, x.m.color || "#d03b3b", z), id: null, sel: 0, pin: 0, many: 0, pri: 0.5, must: 1, clear: R.filter((_, j) => j !== i)}));
+}
 /* labels that would sit on one another: the selected object's and then the biggest object's stay, the others are left out (hover still shows them) */
 function placeLabels(L, opt){   // L: label jobs (measSvg) -> their SVG; a label placed by hand is never left out; on screen every label drawn is remembered (S.lblBoxes) so it can be grabbed
   opt = opt === true || opt === false ? {mode: opt ? lblCollide() : "overlap"} : opt || {};
@@ -6541,7 +6567,8 @@ function placeLabels(L, opt){   // L: label jobs (measSvg) -> their SVG; a label
   for (const j of L) {
     const C = lblCands(j, mode); let pick = null, q = null;
     if (j.sel || j.pin || mode === "overlap") { pick = C[0]; q = lblObb(pick, pad); }
-    else for (const c of C) { const q2 = lblObb(c, pad); if (free(q2)) { pick = c; q = q2; break; } }
+    else for (const c of C) { const q2 = lblObb(c, pad); if (free(q2) && !(j.clear && j.clear.some(r => lblHit(q2, r)))) { pick = c; q = q2; break; } }
+    if (!pick && j.must) { pick = C[0]; q = lblObb(pick, pad); }
     if (!pick) continue;
     add(q); out.push(lblJobSvg(j, pick));
     if (j.id && (j.area || j.lo)) boxes.push({id: j.id, b: lblObb(pick, 0).bb, ao: !j.lo && j.p0 && (pick.lead || Math.hypot(pick.p[0] - j.p0[0], pick.p[1] - j.p0[1]) > 1) && !pick.along ? [(pick.p[0] - j.p0[0]) / j.sp, (pick.p[1] - j.p0[1]) / j.sp] : null});
@@ -6632,6 +6659,7 @@ function segLabels(scr, pts, k, closed, z, ap, jobs){   // the length of every s
    "move aside" spots round the object with a leader line — or is left out (hover still names the object). */
 function lblCands(j, mode){   // -> [{p, ang, w, h, along, lead}] best first
   if (j.fixed) return [j.fixed];
+  if (j.cands) return j.cands;
   const d = j.d, z = j.z, C = [], hz = {p: null, ang: 0, w: d.w, h: d.hh};
   if (j.lo) { const p = [j.p0[0] + j.lo[0] * j.sp, j.p0[1] + j.lo[1] * j.sp]; return [Object.assign({}, hz, {p, lead: Math.hypot(p[0] - j.p0[0], p[1] - j.p0[1]) > d.hh * 0.9 + 6 * z ? j.p0 : null})]; }
   const S0 = j.scr, segs = [];
@@ -6682,6 +6710,7 @@ function lblHit(A, B){   // do two (turned) boxes overlap — separating axes
 }
 function lblJobSvg(j, c){   // a placed label: its tag (turned with its run), and a leader back to its object when it stands away from it
   if (j.fixed) return j.svg;
+  if (j.svgAt) return j.svgAt(c);
   const L = c.along ? j.LA : j.L, z = j.z, lc = j.lc;
   let lead = "";
   if (c.lead) { const q = c.lead, b = lblObb(c, 0).bb, dx = c.p[0] - q[0], dy = c.p[1] - q[1], t = Math.min(dx ? (Math.abs(dx) - (b[2] - b[0]) / 2) / Math.abs(dx) : 1, dy ? (Math.abs(dy) - (b[3] - b[1]) / 2) / Math.abs(dy) : 1), e = [q[0] + dx * Math.max(0, t), q[1] + dy * Math.max(0, t)];   // to the box's edge, not under the text
@@ -8155,17 +8184,22 @@ function areaBoxed(r){ if (r[2] - r[0] < 2 || r[3] - r[1] < 2) return toast("Box
   S.area = {key: S.key, r}; const w = S.areaWait; S.areaWait = null; setTool(S.areaPrev || "select"); S.areaPrev = null; draw(); if (w) w(r); }
 function boxArea(){ return new Promise(res => { if (S.areaWait) S.areaWait(false); S.areaPrev = S.tool === "area" ? "select" : S.tool; setTool("area"); S.areaWait = res; toast("Box the takeoff area: click two opposite corners (Esc cancels)", 6000); }); }
 /* where to work -> a box [x0,y0,x1,y1] in page points, null for the whole page, false when cancelled */
+let REQ_GO = null;   // a typed request that names no place: {key, r: where it works on that page} once it is known — asked once for all its steps; a count alone does not stop to ask on a sheet with one plan
+const reqOnce = async fn => { const was = REQ_GO; REQ_GO = was || {}; try { return await fn(); } finally { REQ_GO = was; } };
 let REQ_AT = null;   // the request named its floor: {r: the floor's box on this page, or null for the whole page}
 async function askArea(what){
   if (!S.page) return null; if (REQ_AT && REQ_AT.key === S.key) return REQ_AT.r;
+  const G = REQ_GO, goes = r => { if (G && r !== false) Object.assign(G, {key: S.key, r}); return r; };
+  if (G && G.key === S.key) return G.r;
+  if (G && /^count/.test(what)) { const b = areaOf(); if (b || floorList(S.key).filter(f => f.r).length < 2) { aiLog("bot", `<span class="small">${b ? "Inside the takeoff area boxed on this page." : "On the whole page. For a part of it, box a takeoff area first or name the floor."}</span>`); return goes(b || null); } }
   let v; const cur = areaOf(), opt = (v, t, on) => `<label class="pk" style="display:block;margin:4px 0"><input type="radio" name="arW" value="${v}"${on ? " checked" : ""}> ${t}</label>`;
   v = await ask("Where — " + what, `<p>Take off a part of this drawing, or all of it?</p><div style="margin-top:8px">${cur ? opt("cur", "<b>The takeoff area already boxed</b> <span class=\"small\">(dashed orange)</span>", true) : ""}${opt("box", "<b>Box an area now</b> — click two opposite corners on the drawing", !cur)}${opt("all", "The whole page", false)}</div>
     <p class="small" style="margin-top:8px">Only what is found inside the box is kept: rooms and tags by their place, wall runs cut at its edge. The box stays shown (on screen only) for the next run — press Esc or right-click → Clear the takeoff area box to remove it.</p>`, "Next", () => ({w: (document.querySelector('input[name="arW"]:checked') || {}).value || "all"}));   // (a string back would read as an error)
   if (!v) return false;
   v = v.w;
-  if (v === "all") { if (S.area && S.area.key === S.key) { S.area = null; draw(); } return null; }
-  if (v === "cur" && cur) return cur;
-  return boxArea();
+  if (v === "all") { if (S.area && S.area.key === S.key) { S.area = null; draw(); } return goes(null); }
+  if (v === "cur" && cur) return goes(cur);
+  return goes(await boxArea());
 }
 /* the "Where" list of an agent's own dialog (the box is asked for here, not after Run): the area already boxed, an area to box next, the part on
    screen (o.view), the whole page, then o.more. whereBox: what was picked -> the box, null for no box, false when cancelled */
@@ -8864,7 +8898,7 @@ function markSvg0(m, T, z){
     return `<g><line x1="${e1[0]}" y1="${e1[1]}" x2="${a[0]}" y2="${a[1]}" stroke="${col}" stroke-width="${w}"/><line x1="${e2[0]}" y1="${e2[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${col}" stroke-width="${w}"/><line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${col}" stroke-width="${w}"/>${arrow(a[0], a[1], -1)}${arrow(b[0], b[1], 1)}<text x="${mx}" y="${my}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${col}" stroke="#fff" stroke-width="${Math.max(2, fs * .22)}" paint-order="stroke">${esc(val)}</text></g>`;
   }
   if (m.type === "hilite") { const a = T(m.pts[0]), b = T(m.pts[1]); return `<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" fill="${m.color || "#ffe14d"}" fill-opacity="${Math.max(0.05, Math.min(1, +m.opacity || .38))}" stroke="${sel ? "#0b0b0b" : "none"}"/>`; }
-  if (m.type === "cloud") { const a = T(m.pts[0]), b = T(m.pts[1]); return `<path d="${cloudPath(a, b, 9 * z)}" fill="none" stroke="${col}" stroke-width="${sel ? 3 * z : Math.max(hairPx(z), swN(m.width, 2) * z)}"/>` + (m.text ? label([Math.max(a[0], b[0]), Math.min(a[1], b[1]) - 12 * z], m.text, col) : ""); }
+  if (m.type === "cloud") { const a = T(m.pts[0]), b = T(m.pts[1]); return `<path d="${cloudPath(a, b, 9 * z)}" fill="none" stroke="${col}" stroke-width="${sel ? 3 * z : Math.max(hairPx(z), swN(m.width, 2) * z)}"/>` + (m.text ? (n => labelBox(n.C[0].p, n.L, col, z))(cloudNote(m, T, z)) : ""); }
   if (m.type === "arrow") { const a = T(m.pts[0]), b = T(m.pts[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), hl = 12 * z;
     const h1 = [b[0] - hl * Math.cos(ang - 0.4), b[1] - hl * Math.sin(ang - 0.4)], h2 = [b[0] - hl * Math.cos(ang + 0.4), b[1] - hl * Math.sin(ang + 0.4)];
     return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${col}" stroke-width="${sel ? 3 * z : Math.max(hairPx(z), swN(m.width, 2) * z)}"/><path d="M${h1[0]} ${h1[1]}L${b[0]} ${b[1]}L${h2[0]} ${h2[1]}" fill="none" stroke="${col}" stroke-width="${sel ? 3 * z : Math.max(hairPx(z), swN(m.width, 2) * z)}"/>` + (m.text ? label([a[0], a[1] - 12 * z], m.text, col) : ""); }
@@ -10374,7 +10408,8 @@ function expLegendSvg(o, pos, tot, file, page, sh, W, H, z, lz, ox, ext){   // e
   const nameMax = (Math.max(...rows.map(r => r.c.name.length), 4) + 1) * cw, headMax = Math.max(...head.map(l => l[0].length)) * cw + pad * 2;
   const lw = lwSet || Math.min(W - 16 * z, Math.max(fixed + nameMax, headMax)), wn = Math.max(4 * cw, lw - fixed), room = Math.max(3, Math.floor(wn / cw + 1e-6) - 1), hroom = Math.max(6, Math.floor((lw - pad * 2) / cw));
   const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t, colHead = cols.size ? 1 : 0, lh = ((head.length + colHead + rows.length) * 17 + 10) * lz;
-  const x = pos === "margin" ? 8 * lz : pos === "tr" || pos === "br" ? W - lw - 8 * z : ox + 8 * z, y = pos === "bl" || pos === "br" ? H - lh - 8 * z : 8 * z;
+  if (pos === "size") return [lw, lh];
+  const x = pos === "margin" ? 8 * lz : pos === "at" ? ox + o.atx[0] : pos === "tr" || pos === "br" ? W - lw - 8 * z : ox + 8 * z, y = pos === "at" ? o.atx[1] : pos === "bl" || pos === "br" ? H - lh - 8 * z : 8 * z;
   const T = (tx, ty, t, w, anc) => `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}"${anc ? ' text-anchor="end"' : ""} font-family="Segoe UI,Arial" font-size="${12 * lz}" font-weight="${w}" fill="#0b0b0b">${esc(t)}</text>`;
   h.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" fill="rgba(255,255,255,.93)" stroke="#c9d6e4"/>`);
   head.forEach((l, i) => h.push(T(x + pad, y + (16 + i * 17) * lz, cut(l[0], hroom), l[1])));
@@ -10389,9 +10424,44 @@ function expLegendSvg(o, pos, tot, file, page, sh, W, H, z, lz, ox, ext){   // e
     if (cols.has("qty")) h.push(T(xq, ty, r.qty, 400, 1)); if (cols.has("unit")) h.push(T(xu, ty, r.unit, 400)); if (cols.has("per")) h.push(T(xp, ty, r.per, 400, 1)); if (cols.has("amt")) h.push(T(xa, ty, r.amt, 400, 1)); });
   return h.join("");
 }
+/* the legend of an export, "where there is room": the page is drawn small and the cells with ink in them are kept (legInk); the takeoff and
+   the markups are added to them (legSpot), and the legend goes on the free place nearest a corner, a little smaller if that is what it
+   takes. A sheet with no such place gets it in a strip beside the drawing, so it never covers a plan. */
+async function legInk(f, pg){
+  const b = pg.getViewport({scale: 1}), s = 380 / Math.max(b.width, b.height), vp = pg.getViewport({scale: s}), cv = document.createElement("canvas"), w = cv.width = Math.max(1, Math.ceil(vp.width)), h = cv.height = Math.max(1, Math.ceil(vp.height)), ctx = cv.getContext("2d", {willReadFrequently: true});
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h); await loadLayers(f); await sliced(pg.render({...lay(f), canvasContext: ctx, viewport: vp})).promise;
+  const D = ctx.getImageData(0, 0, w, h).data, lum = new Uint8Array(w * h), hist = new Int32Array(256); for (let i = 0; i < lum.length; i++) hist[lum[i] = (D[4 * i] * 3 + D[4 * i + 1] * 6 + D[4 * i + 2]) / 10]++;
+  let bg = 255; for (let v = 0; v < 256; v++) if (hist[v] > hist[bg]) bg = v; const m = new Uint8Array(w * h); for (let i = 0; i < m.length; i++) m[i] = Math.abs(lum[i] - bg) > (bg > 250 ? 6 : 24) ? 1 : 0;   // (the paper is the commonest tone: white, or a scan's grey)
+  return {w, h, s, m};
+}
+function legSpot(o, tot, file, page, W, H, sc, marks, ext){   // -> {none} no condition on the page, {at: [x, y] page pt, lk: × its size}, or {strip: pt}
+  const cs = P.proj.conds.filter(c => tot[c.id] !== undefined); if (!cs.length) return {none: true};
+  const I = o.probe, w = I.w, h = I.h, M = I.m.slice(), g = p => [p[0] * I.s, p[1] * I.s], dot = (x, y, r) => { for (let b = Math.max(0, Math.floor(y - r)), b1 = Math.min(h - 1, Math.floor(y + r)); b <= b1; b++) for (let a = Math.max(0, Math.floor(x - r)), a1 = Math.min(w - 1, Math.floor(x + r)); a <= a1; a++) M[b * w + a] = 1; };
+  const seg = (p, q) => { const n = Math.max(1, Math.ceil(dist(p, q))); for (let i = 0; i <= n; i++) dot(p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n, 1); }, rect = b => { for (let y = Math.max(0, Math.floor(b[1])); y <= Math.min(h - 1, b[3]); y++) for (let x = Math.max(0, Math.floor(b[0])); x <= Math.min(w - 1, b[2]); x++) M[y * w + x] = 1; };
+  Object.values(ext.its || {}).forEach(L => L.forEach(it => { const c = cond(it.cond), Q = (c.type === "count" ? it.pts : itemPoly(it)).map(g); if (c.type === "count") return Q.forEach(p => dot(p[0], p[1], 2)); for (let i = 1; i < Q.length; i++) seg(Q[i - 1], Q[i]);
+    if (c.type !== "area" || it.kind === "open") return; const X = Q.map(p => p[0]), Y = Q.map(p => p[1]); for (let y = Math.max(0, Math.floor(Math.min(...Y))); y <= Math.min(h - 1, Math.max(...Y)); y++) for (let x = Math.max(0, Math.floor(Math.min(...X))); x <= Math.min(w - 1, Math.max(...X)); x++) if (pointInPoly([x + 0.5, y + 0.5], Q)) M[y * w + x] = 1; }));
+  const byFl = {}; Object.values(ext.its || {}).forEach(L => L.forEach(it => { const k = floorOf(it) || ""; (byFl[k] = byFl[k] || []).push(...(cond(it.cond).type === "count" ? it.pts : itemPoly(it)).map(g)); }));   // the plan the takeoff lies on (a floor of the sheet each): an empty room of it is not a free place
+  Object.values(byFl).forEach(P => { const Q = [...P].sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = L => { const H = []; L.forEach(p => { while (H.length > 1 && (H[H.length - 1][0] - H[H.length - 2][0]) * (p[1] - H[H.length - 2][1]) - (H[H.length - 1][1] - H[H.length - 2][1]) * (p[0] - H[H.length - 2][0]) <= 0) H.pop(); H.push(p); }); return H.slice(0, -1); }, C = half(Q).concat(half(Q.reverse())); if (C.length < 3) return;
+    const X = C.map(p => p[0]), Y = C.map(p => p[1]); for (let y = Math.max(0, Math.floor(Math.min(...Y))); y <= Math.min(h - 1, Math.max(...Y)); y++) for (let x = Math.max(0, Math.floor(Math.min(...X))); x <= Math.min(w - 1, Math.max(...X)); x++) if (pointInPoly([x + 0.5, y + 0.5], C)) M[y * w + x] = 1; });
+  const bounds = P => [Math.min(...P.map(p => p[0])) - 4, Math.min(...P.map(p => p[1])) - 4, Math.max(...P.map(p => p[0])) + 4, Math.max(...P.map(p => p[1])) + 4];
+  marks.forEach(m => { if (!m.pts || !m.pts.length) return; rect(bounds(m.pts).map(v => v * I.s)); if (m.type === "cloud" && m.text) { const n = cloudNote(m, p => p, Math.max(1, sc / 1.6) / sc), c = n.C[0]; rect([c.p[0] - c.w / 2, c.p[1] - c.h / 2, c.p[0] + c.w / 2, c.p[1] + c.h / 2].map(v => v * I.s)); } });
+  const z = o.z > 0 ? o.z : Math.max(1, sc / 1.6); if (o.stamp) rect([0, h - 30 * z / sc * I.s, w * 0.75, h]);   // (the title stamp along the bottom)
+  const S2 = new Int32Array((w + 1) * (h + 1)); for (let y = 0; y < h; y++) { let r = 0; for (let x = 0; x < w; x++) { r += M[y * w + x]; S2[(y + 1) * (w + 1) + x + 1] = S2[y * (w + 1) + x + 1] + r; } }
+  const size = lk => expLegendSvg(o, "size", tot, file, page, (P.proj.sheets || {})[keyOf(file, page)] || {}, W, H, z, z * ({s: 0.8, m: 1, l: 1.3}[o.lsz] || 1) * lk, 0, ext).map(v => v / sc), e = Math.ceil(6 * I.s);
+  for (const lk of [1, 0.88, 0.76]) { const [lw, lh] = size(lk), a = Math.ceil(lw * I.s) + 2, b = Math.ceil(lh * I.s) + 2; let best = null;
+    for (let y = e; y + b <= h - e; y++) for (let x = e; x + a <= w - e; x++) { if (S2[(y + b) * (w + 1) + x + a] - S2[y * (w + 1) + x + a] - S2[(y + b) * (w + 1) + x] + S2[y * (w + 1) + x]) continue;
+      const d = Math.min(Math.hypot(x - e, y - e), 1 + Math.hypot(w - e - a - x, y - e), 2 + Math.hypot(x - e, h - e - b - y), 3 + Math.hypot(w - e - a - x, h - e - b - y)); if (!best || d < best.d) best = {d, x, y}; }
+    if (best) return {at: [(best.x + 1) / I.s, (best.y + 1) / I.s], lk}; }
+  return {strip: Math.round(Math.max(170, Math.min(420, size(1)[0] + 16)))};
+}
+async function legFor(f, p, pg, o, sc){   // an export's options for this page, its "auto" legend settled
+  if (o.legend !== "auto") return o; const b = pg.getViewport({scale: 1}), W = b.width * sc, H = b.height * sc, its = P.proj.items.some(i => i.file === f && i.page === p), q = its && o.meas !== false ? pageOverlaySvg(f, p, sc, W, H, Object.assign({}, o, {probe: await legInk(f, pg)})) : {none: true};
+  return Object.assign({}, o, q.at ? {legend: "at", at: q.at, lk: q.lk} : q.strip ? {legend: "margin", lw: q.strip} : {legend: "none"});
+}
+const legStrip = o => o.legend === "margin" ? (+o.lw > 0 ? +o.lw : EXP_STRIP[o.lsz] || EXP_STRIP.m) : 0;   // the strip beside the drawing, pt
 function pageOverlaySvg(file, page, sc, W, H, legend){ const ex0 = S.mkExport; S.mkExport = true; try { return pageOverlaySvg0(file, page, sc, W, H, legend); } finally { S.mkExport = ex0; } }
 function pageOverlaySvg0(file, page, sc, W, H, legend){
-  const o = legend && typeof legend === "object" ? legend : {legend: legend ? "tl" : "none"}, ox = +o.ox || 0, lblOn = o.lbl == null ? S.lbl.on : !!o.lbl;
+  const o = legend && typeof legend === "object" ? legend : {legend: legend ? "tl" : "none"}, ox = +o.ox || 0, probe = !!o.probe, lblOn = o.lbl == null ? S.lbl.on : !!o.lbl;
   const T = p => [p[0] * sc + ox, p[1] * sc], z = o.z > 0 ? o.z : Math.max(1, sc / 1.6), wz = o.wz > 0 ? o.wz : 1, h = [];
   const ps = P => P.map(p => T(p).map(v => v.toFixed(1)).join(",")).join(" ");
   const tot = {}, per = {}, its = {}, shown = it => o.conds ? o.conds.has(it.cond) : !hiddenItem(it), LBX = [];   // LBX: the labels, placed together after every object (none on another)
@@ -10401,13 +10471,17 @@ function pageOverlaySvg0(file, page, sc, W, H, legend){
     const k = qScale(it), rows = k ? rowsOf(it, k) : [], q = rows.reduce((a, r) => a + r.qty, 0), col = c.color, ded = it.kind === "ded";
     tot[c.id] = (tot[c.id] || 0) + q; (its[c.id] = its[c.id] || []).push(it);
     if (c.type === "area" && it.kind === "shape" && k && !crossed(it)) per[c.id] = (per[c.id] || 0) + (+it.nos || 1) * repOf(it) * itemPerimFt(it, k);   // (as P in the bill)
+    if (probe) return;   // (only where the legend goes is asked)
     if (c.type === "count") { h.push(countSvg(c, it.pts, T, z, -1)); return; }
     if (it.kind === "open") { const a = T(it.pts[0]), b = T(it.pts[1]); h.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#d03b3b" stroke-width="${4 * z * wz}" stroke-linecap="round"/>`); return; }
     h.push(measSvg(it, c, {T, z, lz: o.z > 0 ? z : z * lblPageK(file, page), lps: lblPS() && !(o.z > 0), wz, sp: sc, k, lbl: lblOn, seg: lblOn && S.lbl.seg, small: false, lblOut: LBX}));   // (a plot gives its labels' size on paper)
   });
-  if (LBX.length) h.push(placeLabels(LBX, {screen: false}));
-  (P.proj.marks || []).filter(m => m.file === file && m.page === page && (m.type === "redact" || (o.mk !== false && m.type !== "fence" && !mkHidden(m)))).forEach(m => h.push(markSvg(Object.assign({}, m, {id: ""}), T, z)));
-  const sh = (P.proj.sheets || {})[keyOf(file, page)] || {}, lz = z * ({s: 0.8, m: 1, l: 1.3}[o.lsz] || 1), pos = o.legend || "none";
+  const MK = (P.proj.marks || []).filter(m => m.file === file && m.page === page && (m.type === "redact" || (o.mk !== false && m.type !== "fence" && !mkHidden(m)))), noted = m => m.type === "cloud" && !!m.text;
+  if (o.probe) return legSpot(o, tot, file, page, W, H, sc, MK, {per, its});
+  cloudNotes(LBX, MK.filter(noted), T, z);
+  const LBS = LBX.length ? placeLabels(LBX, {screen: false}) : "";
+  MK.forEach(m => h.push(markSvg(Object.assign({}, m, {id: ""}, noted(m) ? {text: ""} : {}), T, z))); h.push(LBS);
+  const sh = (P.proj.sheets || {})[keyOf(file, page)] || {}, lz = z * ({s: 0.8, m: 1, l: 1.3}[o.lsz] || 1) * (+o.lk || 1), pos = o.legend === "auto" ? "tl" : o.legend || "none"; if (pos === "at") o.atx = [o.at[0] * sc, o.at[1] * sc];
   if (pos !== "none") h.push(expLegendSvg(o, pos, tot, file, page, sh, W, H, z, lz, ox, {per, its}));
   if (o.stamp) {   // project · sheet · page · date, along the bottom of the drawing
     const t = [P.proj.name, [sh.no, sh.title].filter(Boolean).join(" "), pageName({file, page}), "takeoff " + dmy(today())].filter(Boolean).join("  ·  "), sw = t.length * 5.9 * z + 16 * z, sx = pos === "bl" ? W - sw - 8 * z : ox + 8 * z, sy = H - 26 * z;
@@ -10429,11 +10503,11 @@ async function exportPng(){
   if (!S.page) return;
   busy("Rendering marked-up page…");
   try {
-    const sc = Math.min(4, 6000 / Math.max(S.base.width, S.base.height)), vp = S.page.getViewport({scale: sc}), cv = document.createElement("canvas");
-    cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+    const sc = Math.min(4, 6000 / Math.max(S.base.width, S.base.height)), vp = S.page.getViewport({scale: sc}), cv = document.createElement("canvas"), o = await legFor(S.fileId, S.pageNo, S.page, {legend: "auto"}, sc), ox = legStrip(o) * sc;
+    cv.width = Math.ceil(vp.width + ox); cv.height = Math.ceil(vp.height);
     const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
-    await sliced(S.page.render({...lay(S.fileId), canvasContext: ctx, viewport: vp})).promise;
-    await mkAssetsFor(S.fileId, S.pageNo); await svgOnto(ctx, pageOverlaySvg(S.fileId, S.pageNo, sc, cv.width, cv.height, true));
+    await sliced(S.page.render(Object.assign({...lay(S.fileId), canvasContext: ctx, viewport: vp}, ox ? {transform: [1, 0, 0, 1, ox, 0]} : {}))).promise;
+    await mkAssetsFor(S.fileId, S.pageNo); await svgOnto(ctx, pageOverlaySvg(S.fileId, S.pageNo, sc, cv.width, cv.height, Object.assign(o, {ox})));
     cv.toBlob(b => saveBlob(b, fileBase() + "_p" + S.pageNo + "_markup.png"), "image/png");
   } catch (e) { toast(e.message || String(e), 5000); }
   busy("");
@@ -10453,16 +10527,18 @@ async function exportPdf(all, how){   // how "ui": shown in the preview first wh
     for (const {f, p} of pages) {
       busy("Building marked-up PDF… page " + (pages.findIndex(x => x.f === f && x.p === p) + 1) + " of " + pages.length);
       const pg = await (await doc(f)).getPage(p), base = pg.getViewport({scale: 1}), sc = Math.min(3, 4000 / Math.max(base.width, base.height));
-      const W = Math.ceil(base.width * sc), H = Math.ceil(base.height * sc), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const o = await legFor(f, p, pg, {legend: "auto"}, sc), strip = legStrip(o), W = Math.ceil((base.width + strip) * sc), H = Math.ceil(base.height * sc), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const ctx = cv.getContext("2d");
       if (!(f in srcCache)) srcCache[f] = await libDoc(L, f);
       const flat = pgRot(pg) !== 0 || !srcCache[f] || srcCache[f].isEncrypted || mkRedacted(f, p);   // (a PDF too big for pdf-lib: its pages as pictures) an encrypted PDF cannot be copied page for page (its content would stay encrypted), and a redacted page must lose what is under the redaction: flattened like a turned page
-      if (flat) { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); await loadLayers(f); await sliced(pg.render({...lay(f), canvasContext: ctx, viewport: pg.getViewport({scale: sc})})).promise; }
-      await mkAssetsFor(f, p); await svgOnto(ctx, pageOverlaySvg(f, p, sc, W, H, true));
+      if (flat) { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); await loadLayers(f); await sliced(pg.render(Object.assign({...lay(f), canvasContext: ctx, viewport: pg.getViewport({scale: sc})}, strip ? {transform: [1, 0, 0, 1, strip * sc, 0]} : {}))).promise; }
+      await mkAssetsFor(f, p); await svgOnto(ctx, pageOverlaySvg(f, p, sc, W, H, Object.assign(o, {ox: strip * sc})));
       const png = await out.embedPng(await (await new Promise(r => cv.toBlob(r, "image/png"))).arrayBuffer());
-      if (flat) { const np = out.addPage([base.width, base.height]); np.drawImage(png, {x: 0, y: 0, width: base.width, height: base.height}); byKey[keyOf(f, p)] = np; mkPdfLinks(L, out, np, f, p, (x, y) => [x, base.height - y], linkQ); continue; }
-      const [cp] = await out.copyPages(srcCache[f], [p - 1]); out.addPage(cp);
+      if (flat) { const np = out.addPage([base.width + strip, base.height]); np.drawImage(png, {x: 0, y: 0, width: base.width + strip, height: base.height}); byKey[keyOf(f, p)] = np; mkPdfLinks(L, out, np, f, p, (x, y) => [strip + x, base.height - y], linkQ); continue; }
       const vb = pg.view;   // [x0, y0, x1, y1] of the shown box, in PDF space
+      if (strip) { const vw = vb[2] - vb[0], vh = vb[3] - vb[1], ep = await out.embedPage(srcCache[f].getPage(p - 1), {left: vb[0], bottom: vb[1], right: vb[2], top: vb[3]}), np = out.addPage([vw + strip, vh]); np.drawPage(ep, {x: strip, y: 0, width: vw, height: vh}); np.drawImage(png, {x: 0, y: 0, width: vw + strip, height: vh});
+        byKey[keyOf(f, p)] = np; mkPdfLinks(L, out, np, f, p, (x, y) => [strip + x, vh - y], linkQ); continue; }
+      const [cp] = await out.copyPages(srcCache[f], [p - 1]); out.addPage(cp);
       cp.drawImage(png, {x: vb[0], y: vb[1], width: vb[2] - vb[0], height: vb[3] - vb[1]});
       byKey[keyOf(f, p)] = cp; mkPdfLinks(L, out, cp, f, p, (x, y) => [vb[0] + x, vb[3] - y], linkQ);
     }
@@ -10809,9 +10885,10 @@ function pgAct(a){
 
 /* export: one dialog for every page format (Forma "Export sheets to PDF": this sheet / sheets with takeoff / chosen
    sheets, filtered by condition, legend with or without quantities, small / medium / large) */
-const EXP_DEF = {fmt: "pdf", dpi: 300, legend: "tl", lsz: "m", lq: true, meas: true, lbl: true, mk: true, stamp: true, fade: 0};
+const EXP_DEF = {fmt: "pdf", dpi: 300, legend: "auto", lsz: "m", lq: true, meas: true, lbl: true, mk: true, stamp: true, fade: 0};
 const EXP_STRIP = {s: 170, m: 230, l: 310};   // the margin-strip legend's width, pt
-function expPref(){ let o = null; try { o = JSON.parse(pref("zdTakeoffExp") || "null"); } catch (e) { o = null; } return Object.assign({}, EXP_DEF, o && typeof o === "object" ? o : {}); }
+function expPref(){ let o = null; try { o = JSON.parse(pref("zdTakeoffExp") || "null"); } catch (e) { o = null; } if (o && !o.v2 && o.legend === "tl") delete o.legend;   // (top left was the only way it opened before "where there is room")
+  return Object.assign({}, EXP_DEF, o && typeof o === "object" ? o : {}); }
 async function exportPagesDialog(pre){
   if (!P.proj || !P.proj.files.length) return toast("Add a PDF first");
   pre = pre || {}; const B0 = pre.back || null;   // back from the preview: the settings as they were
@@ -10829,7 +10906,7 @@ async function exportPagesDialog(pre){
       <div id="xPick"${scope === "pick" ? "" : ' style="display:none"'}><div class="xrow"><textarea id="xRange" rows="1" placeholder="e.g. 1-3, 7" title="Page numbers of the PDF chosen next to it; Enter ticks them"></textarea><select id="xRangeF">${P.proj.files.map(f => `<option value="${esc(f.id)}"${f.id === S.fileId ? " selected" : ""}>${esc(f.name.replace(/\.pdf$/i, ""))}</option>`).join("")}</select><button class="btn sm" type="button" id="xRangeGo">Tick these</button><button class="btn sm" type="button" data-xq="tk">With takeoff</button><button class="btn sm" type="button" data-xq="all">All</button><button class="btn sm" type="button" data-xq="none">None</button></div><div class="xlist">${lists}</div></div></div>
     <div class="fg"><label>Format</label>${sel1("xFmt", [["pdf", "PDF — one file (drawings stay vector)"], ["pdfs", "PDF — a file per page (.zip)"], ["png", "PNG images (.zip)"], ["jpg", "JPEG images (.zip)"]], o.fmt)}</div>
     <div class="fg"><label id="xDpiL">Resolution</label>${sel1("xDpi", [[150, "150 DPI — screen"], [200, "200 DPI"], [300, "300 DPI — print (high)"], [400, "400 DPI"], [600, "600 DPI — maximum"]], o.dpi)}<span class="small" id="xPx"></span></div>
-    <div class="fg"><label>Legend</label>${sel1("xLeg", [["none", "No legend"], ["tl", "On the drawing — top left"], ["tr", "On the drawing — top right"], ["bl", "On the drawing — bottom left"], ["br", "On the drawing — bottom right"], ["margin", "In a margin strip on the left (Forma)"]], o.legend)}</div>
+    <div class="fg"><label>Legend</label>${sel1("xLeg", [["auto", "On the drawing — where there is room"], ["none", "No legend"], ["tl", "On the drawing — top left"], ["tr", "On the drawing — top right"], ["bl", "On the drawing — bottom left"], ["br", "On the drawing — bottom right"], ["margin", "In a margin strip on the left (Forma)"]], o.legend)}</div>
     <div class="fg"><label>Legend size</label>${sel1("xLsz", [["s", "Small"], ["m", "Medium"], ["l", "Large"]], o.lsz)}
       <label style="margin-top:6px">Legend width (pt)</label><input type="number" id="xLw" min="0" max="1200" step="10" value="${+o.lw || 0}" title="0 = as wide as its text; in a margin strip, the strip's width (0 = by size)"></div>
     <div class="fg"><label>Legend order</label>${sel1("xLord", LEG_ORDERS, o.lord || "list")}
@@ -10872,7 +10949,7 @@ async function exportPagesDialog(pre){
   B.querySelectorAll("[data-xq]").forEach(b => b.onclick = () => { const q = b.dataset.xq; tickIf(k => q === "all" || (q === "tk" && tkSet.has(k))); upd(); });
   upd();
   const v = await p; if (!v) return;
-  pref("zdTakeoffExp", JSON.stringify({fmt: v.fmt, dpi: v.dpi, legend: v.legend, lsz: v.lsz, lcols: v.lcols, lord: v.lord, lw: v.lw, meas: v.meas, lbl: v.lbl, mk: v.mk, stamp: v.stamp, fade: v.fade}));
+  pref("zdTakeoffExp", JSON.stringify({v2: 1, fmt: v.fmt, dpi: v.dpi, legend: v.legend, lsz: v.lsz, lcols: v.lcols, lord: v.lord, lw: v.lw, meas: v.meas, lbl: v.lbl, mk: v.mk, stamp: v.stamp, fade: v.fade}));
   return runExport(v);
 }
 function parseRange(s, max){   // "1-3, 7" -> Set {1, 2, 3, 7} (within 1..max)
@@ -10924,8 +11001,9 @@ function expNote(o, sc, key){ const d = Math.round(sc * 72); if (o.notes && d < 
 const blobBuf = (cv, type, q) => new Promise((ok, bad) => cv.toBlob(b => b ? b.arrayBuffer().then(ok, bad) : bad(new Error("the browser could not encode the picture — choose a lower resolution")), type, q));
 function expName(key, n){ const [f, p] = key.split(":"), sh = (P.proj.sheets || {})[key] || {}, fl = P.proj.files.find(x => x.id === f);
   return (String(n + 1).padStart(2, "0") + "_" + (sh.no ? sh.no + "_" : "") + (fl ? fl.name.replace(/\.pdf$/i, "") : "page") + "_p" + p).replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120); }
+const expSc = (b, o) => Math.min(o.dpi / 72, 16384 / Math.max(b.width, b.height), Math.sqrt(80e6 / (b.width * b.height)));
 async function expPageImage(key, o){   // the page and its takeoff as one picture at o.dpi, on white: {cv, sc, W, H}
-  const [f, p0] = key.split(":"), p = +p0, pg = await (await doc(f)).getPage(p), base = pg.getViewport({scale: 1}), strip = o.legend === "margin" ? (+o.lw > 0 ? +o.lw : EXP_STRIP[o.lsz] || EXP_STRIP.m) : 0;
+  const [f, p0] = key.split(":"), p = +p0, pg = await (await doc(f)).getPage(p), base = pg.getViewport({scale: 1}); o = await legFor(f, p, pg, o, expSc(base, o)); const strip = legStrip(o);
   const {cv, sc, W, H} = expCanvas(base.width + strip, base.height, o.dpi / 72); expNote(o, sc, key);
   const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
   await loadLayers(f);
@@ -10934,13 +11012,13 @@ async function expPageImage(key, o){   // the page and its takeoff as one pictur
   await mkAssetsFor(f, p); await svgOnto(ctx, pageOverlaySvg(f, p, sc, W, H, Object.assign({}, o, {ox: strip * sc})));
   return {cv, sc, W, H};
 }
-async function expPdf(o, pr){   // the drawing stays the original vector page; the takeoff goes on top as a transparent picture
-  const L = await loadPdfLib(), src = {}, per = o.fmt === "pdfs", files = [], strip = o.legend === "margin" ? (+o.lw > 0 ? +o.lw : EXP_STRIP[o.lsz] || EXP_STRIP.m) : 0;
+async function expPdf(o0, pr){   // the drawing stays the original vector page; the takeoff goes on top as a transparent picture
+  let o = o0; const L = await loadPdfLib(), src = {}, per = o.fmt === "pdfs", files = [];
   let out = per ? null : await L.PDFDocument.create(), linkQ = [], byKey = {};
   for (const [n, key] of o.keys.entries()) {
     if (pr.stop) return;
     pr.set(n, o.keys.length, keyName(key));
-    const [f, p0] = key.split(":"), p = +p0, pg = await (await doc(f)).getPage(p), base = pg.getViewport({scale: 1});
+    const [f, p0] = key.split(":"), p = +p0, pg = await (await doc(f)).getPage(p), base = pg.getViewport({scale: 1}); o = await legFor(f, p, pg, o0, expSc(base, o0)); const strip = legStrip(o);   // (this page's legend)
     if (per) { out = await L.PDFDocument.create(); linkQ = []; byKey = {}; }
     if (!(f in src)) src[f] = await libDoc(L, f);
     if (pgRot(pg) !== 0 || !src[f] || src[f].isEncrypted || mkRedacted(f, p)) {   // a turned, password-locked or redacted page (or one of a PDF too big for pdf-lib): flattened to one picture
@@ -13993,7 +14071,7 @@ async function floorsDialog(pk, found){
     return `<div class="cand"><input type="text" data-flname="${i}" value="${esc(f.name)}" style="flex:1;min-width:120px" aria-label="Floor name" title="Type to rename"><span class="small">${n} measurement${n === 1 ? "" : "s"} · ${f.r ? "boundary drawn" : f.adhoc ? "set on its measurements" : "no boundary"}</span><label class="small" title="Repeats: a typical floor measured once counts this many times (1 = once)${f.adhoc ? " — setting it makes the floor a folder of this page" + (floorList(pk).length && !flShared(pk) ? ", with its own conditions" : "") : ""}" style="white-space:nowrap">× <input type="number" data-flrep="${i}" value="${flRep(floorNamed(pk, f.name))}" min="1" max="${FL_REP_MAX}" step="1" style="width:52px" aria-label="Repeats (floors)"></label><button class="btn sm" data-fla="lv" data-i="${i}" title="The levels this typical floor stands for, with exceptions — e.g. 5-12 except 9">${flLvSay(floorNamed(pk, f.name)) ? "Levels " + esc(flLvSay(floorNamed(pk, f.name))) : "Levels…"}</button>
       <button class="btn sm" data-fla="zoom" data-i="${i}" title="Show it on the drawing"${f.r || n ? "" : " disabled"}>Zoom</button><button class="btn sm" data-fla="box" data-i="${i}" title="Click two corners round this floor's plan">${f.r ? "Redraw" : "Draw"} boundary</button>${f.r ? `<button class="btn sm" data-fla="unbox" data-i="${i}" title="Remove the boundary (the floor stays)">No boundary</button>` : ""}
       ${f.adhoc ? "" : `<button class="btn sm" data-fla="up" data-i="${i}" title="Earlier in the list"${i ? "" : " disabled"}>&#9650;</button><button class="btn sm" data-fla="down" data-i="${i}" title="Later in the list"${i < floorList(pk).length - 1 ? "" : " disabled"}>&#9660;</button>`}<button class="btn sm dng" data-fla="del" data-i="${i}" title="Delete the floor — its measurements are kept, out of any floor">Delete</button></div>`; }).join("");
-  const body = `<p><b>${esc(keyName(pk))}</b> — one sheet with several floor plans split by floor: every measurement inside a floor's boundary is in that floor. The By page tree lists each floor with its own conditions and quantities, and the bill, the report and Excel split by floor.</p>
+  const body = `<div class="wide flw"></div><p><b>${esc(keyName(pk))}</b> — one sheet with several floor plans split by floor: every measurement inside a floor's boundary is in that floor. The By page tree lists each floor with its own conditions and quantities, and the bill, the report and Excel split by floor.</p>
     ${F.length ? `<p style="margin-top:10px"><b>${nT || F.length} floor plan${(nT || F.length) > 1 ? "s" : ""} found on this sheet</b> <span class="small">— named from their titles; untick any that is not a floor and rename as you like</span></p>${prop}`
       : found && !L.length ? '<p class="small" style="margin-top:10px">No floor plan was found on this sheet by itself (a scanned page, a drawing with no wall lines, or no scale yet) — draw a box round each floor plan with <b>+ Draw a floor boundary</b>.</p>' : ""}
     <p style="margin-top:10px"><b>Floors on this page</b></p>${rows || '<p class="small">None yet.</p>'}
@@ -14646,8 +14724,8 @@ async function newIssueDialog(){
 }
 async function newIssueRun(v){   // v: {W: [[old, new], …], drop, cloud}
   const pr = progress("Comparing the issues"), R = []; try { for (const [i, w] of v.W.entries()) { if (pr.stop) break; pr.set(i, v.W.length, keyName(w[0])); R.push(await issueCompare(w[0], w[1], pr)); } } finally { pr.done(); } if (!R.length || R.some(r => r.err === "stopped")) return toast("Stopped: nothing was copied", 3000);
-  const ch = R.flatMap(r => r.changed.map(x => ({r, x}))), nS = R.reduce((a, r) => a + r.same.length, 0), many = 400, nm = x => `${esc(x.it.label || kindName(x.it, cond(x.it.cond)))} <span class="small">${esc(cond(x.it.cond).name)}</span>`;
-  const w = await ask("New issue: what changed", `${R.map(r => `<p style="margin-top:4px"><b>${esc(keyName(r.oldKey))}</b> → <b>${esc(keyName(r.newKey))}</b><br>${r.err ? `<span style="color:var(--red)">Not compared: ${esc(r.err)}.</span>` : `${esc(issueBy(r.T)[0].toUpperCase() + issueBy(r.T).slice(1))}${r.T.k !== 1 ? ", drawn × " + r3(r.T.k) : ""}${r.T.rot ? ", turned " + 90 * r.T.rot + "°" : ""}. <b>${r.same.length}</b> unchanged, <b>${r.changed.length}</b> changed${r.had ? `, ${r.had} already on it` : ""}.${r.T.moved.length ? ` <span style="color:#8a5a00">Moved: ${esc(issueMoved(r.T, r.kB))}.</span>` : ""}`}</p>`).join("")}
+  const ch = R.flatMap(r => r.changed.map(x => ({r, x}))), nIt = L => new Set(L.map(x => x.it)).size, nS = R.reduce((a, r) => a + nIt(r.same), 0), nMk = L => { const n = L.filter(x => cond(x.it.cond).type === "count").length; return n ? ` <span class="small">(with ${n} count mark${n === 1 ? "" : "s"})</span>` : ""; }, many = 400, nm = x => `${esc(x.it.label || kindName(x.it, cond(x.it.cond)))} <span class="small">${esc(cond(x.it.cond).name)}</span>`;
+  const w = await ask("New issue: what changed", `${R.map(r => `<p style="margin-top:4px"><b>${esc(keyName(r.oldKey))}</b> → <b>${esc(keyName(r.newKey))}</b><br>${r.err ? `<span style="color:var(--red)">Not compared: ${esc(r.err)}.</span>` : `${esc(issueBy(r.T)[0].toUpperCase() + issueBy(r.T).slice(1))}${r.T.k !== 1 ? ", drawn × " + r3(r.T.k) : ""}${r.T.rot ? ", turned " + 90 * r.T.rot + "°" : ""}. <b>${nIt(r.same)}</b> unchanged${nMk(r.same)}, <b>${r.changed.length}</b> changed${r.had ? `, ${r.had} already on it` : ""}.${r.T.moved.length ? ` <span style="color:#8a5a00">Moved: ${esc(issueMoved(r.T, r.kB))}.</span>` : ""}`}</p>`).join("")}
     ${ch.length ? `<p style="margin-top:10px"><b>To measure again</b> <span class="small">(tick one to copy it as it was all the same)</span></p><div style="max-height:40vh;overflow:auto;margin-top:4px">${ch.slice(0, many).map((c, i) => `<label class="pk" style="display:block"><input type="checkbox" data-nix="${i}"> ${nm(c.x)}: ${esc(c.x.why)}</label>`).join("")}${ch.length > many ? `<p class="small">and ${ch.length - many} more, clouded on the drawing</p>` : ""}</div>` : ""}
     <p class="small" style="margin-top:8px">The copies are marked copied, not checked. ${v.drop ? "The old issue goes out of the totals." : "Both issues stay in the totals."} Ctrl+Z takes the whole step back.</p>`, R.some(r => !r.err) ? (nS ? `Copy the ${nS} unchanged` : "Finish") : "", () => ({extra: new Set([...document.querySelectorAll("[data-nix]")].filter(x => x.checked).map(x => ch[+x.dataset.nix].x))}));
   if (!w) return null; const good = R.filter(r => !r.err), r = issueCopy(good, {drop: v.drop, cloud: v.cloud, extra: w.extra}); if (good.length && S.key !== good[0].newKey) await gotoPage(...pgOf(good[0].newKey));
@@ -15249,7 +15327,8 @@ function dxfBuild(opts){
   const ftU = cp ? cp.ptPerFt / cp.k : 1;   // drawing units in a foot
   const xy = (p, k) => cp ? [cp.x0 + (p[0] - cp.ox) / cp.k, cp.y1 - (p[1] - cp.oy) / cp.k] : [p[0] / k, (H - p[1]) / k];
   const layers = new Map(), used = new Set(), lname = c => { if (layers.has(c.id)) return layers.get(c.id).name; const u = dxfLayer(c.name || "TAKEOFF", used, 28); layers.set(c.id, {name: u, aci: dxfAci(c.color)}); return u; };
-  const E = [], put = (...pairs) => E.push(pairs), txt = (L, p, h, s) => put([0, "TEXT"], [8, L], [10, n4(p[0])], [20, n4(p[1])], [30, 0], [40, n4(h)], [1, dxfTxt(s)]);
+  const E = [], put = (...pairs) => E.push(pairs), txt = (L, p, h, s) => put([0, "TEXT"], [8, L], [10, n4(p[0])], [20, n4(p[1])], [30, 0], [40, n4(h)], [1, dxfTxt(s)]), PL = dxfPlacer(ftU);
+  const lab1 = (L, q, s) => { const w = q.mid ? 0.475 * q.h * dxfTxt(s).length : 0, A = (q.rot || 0) * Math.PI / 180; put([0, "TEXT"], [8, L], [10, n4(q.p[0] - w * Math.cos(A) + (q.mid ? q.h / 2 * Math.sin(A) : 0))], [20, n4(q.p[1] - w * Math.sin(A) - (q.mid ? q.h / 2 * Math.cos(A) : 0))], [30, 0], [40, n4(q.h)], [1, dxfTxt(s)], ...(q.rot ? [[50, n4(q.rot)]] : []), ...(q.mid ? [[72, 1], [11, n4(q.p[0])], [21, n4(q.p[1])], [31, 0], [73, 2]] : [])); };
   let skipped = 0, count = 0;
   P.proj.items.filter(it => it.file === S.fileId && it.page === S.pageNo).forEach(it => {
     const c = cond(it.cond), k = itemScale(it); if (!c || !it.pts || !it.pts.length || it.kind === "open") return;
@@ -15258,15 +15337,15 @@ function dxfBuild(opts){
     count++;
     if (c.type === "count") {
       it.pts.forEach(p => { const a = xy(p, k); put([0, "POINT"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0]); put([0, "CIRCLE"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0], [40, n4(0.5 * ftU)]); });
-      if (opts.labels) { const a = xy(it.pts[0], k); txt(L, [a[0] + 0.8 * ftU, a[1]], 0.8 * ftU, c.name + ": " + it.pts.length + " " + c.unit); }
+      if (opts.labels) { const s = c.name + ": " + it.pts.length + " " + c.unit; lab1(L, PL.mark(xy(it.pts[0], k), 0.8 * ftU, s), s); }
       return;
     }
-    if (it.shape === "circle") { const a = xy(it.pts[0], k); put([0, "CIRCLE"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0], [40, n4(dist(it.pts[0], it.pts[1]) / (cp ? cp.k : k))]); if (opts.labels) txt(L, [a[0], a[1]], 0.8 * ftU, lab); return; }
+    if (it.shape === "circle") { const a = xy(it.pts[0], k); put([0, "CIRCLE"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0], [40, n4(dist(it.pts[0], it.pts[1]) / (cp ? cp.k : k))]); if (opts.labels) lab1(L, PL.room(dxfRing(a, dist(it.pts[0], it.pts[1]) / (cp ? cp.k : k)), 0.8 * ftU, lab), lab); return; }
     const closed = closedOf(it), pts = it.pts.map(p => xy(p, k));
     put([0, "POLYLINE"], [8, L], [66, 1], [10, 0], [20, 0], [30, 0], [70, closed ? 1 : 0]);
     pts.forEach(a => put([0, "VERTEX"], [8, L], [10, n4(a[0])], [20, n4(a[1])], [30, 0]));
     put([0, "SEQEND"], [8, L]);
-    if (opts.labels) { const m = closed ? [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length] : pts[Math.floor(pts.length / 2)]; txt(L, m, 0.8 * ftU, lab); }
+    if (opts.labels) { const g = closed ? null : dxfLeg(pts); if (closed || g) lab1(L, closed ? PL.room(pts, 0.8 * ftU, lab) : PL.leg(g[0], g[1], 0.8 * ftU, lab), lab); }
   });
   (P.proj.marks || []).filter(m => onPage(m) && m.type === "note" && m.text && m.pts && m.pts[0]).forEach(m => { const k = hereScale(m.pts[0]), a = xy(m.pts[0], k || 1); layers.set("_notes", layers.get("_notes") || {name: "NOTES", aci: 7}); txt("NOTES", a, 0.8 * ftU, m.text); });
   E.forEach(ps => ps.forEach(([c, v]) => g(c, v)));
@@ -15294,13 +15373,33 @@ function dxfOwn(){   // the one AutoCAD drawing everything is measured on: its p
   const F = new Set(P.proj.items.filter(i => repOf(i) && i.pts && i.pts.length).map(i => i.file)); if (F.size !== 1) return null;
   const m = cadMeta([...F][0]), a = m && m.map; if (!a || !(a.den > 0) || !(a.uIn > 0) || !(m.ptPerFt > 0)) return null; const k = 72 * a.uIn / a.den; return {to: p => [a.x0 + (p[0] - a.ox) / k, a.y1 - (p[1] - a.oy) / k], ft: m.ptPerFt / k};
 }
+/* the words on a DXF's marks, each centred in its room (along its run), no wider than it and clear of those already written: 0.7 ft high
+   where there is room, 0.25 ft at the least. ft: the drawing's units in a foot, B: the sheet's frame, which no word leaves -> room / leg / mark: {p, h, rot, mid: written from its middle} */
+function dxfPlacer(ft, B){
+  const G = 6 * ft, grid = new Map(), CW = 0.95, len = s => Math.max(1, dxfTxt(s).length), cells = (b, f) => { for (let x = Math.floor(b[0] / G), x1 = Math.floor(b[2] / G); x <= x1; x++) for (let y = Math.floor(b[1] / G), y1 = Math.floor(b[3] / G); y <= y1; y++) f(x + "," + y); };
+  const free = q => { let ok = true; cells(q.bb, k => { if (ok && (grid.get(k) || []).some(r => lblHit(q, r))) ok = false; }); return ok; }, inB = x => { if (!B) return x; const A = x.ang || 0, hx = Math.abs(x.w / 2 * Math.cos(A)) + Math.abs(x.h / 2 * Math.sin(A)), hy = Math.abs(x.w / 2 * Math.sin(A)) + Math.abs(x.h / 2 * Math.cos(A)), mid = (v, a, b, h) => b - a < 2 * h ? (a + b) / 2 : Math.min(b - h, Math.max(a + h, v)); return Object.assign({}, x, {p: [mid(x.p[0], B[0], B[2], hx), mid(x.p[1], B[1], B[3], hy)]}); };
+  const take = C0 => { const C = C0.map(inB); let c = C[0], q = null; for (const x of C) { const b = lblObb(x, 0.04 * ft); if (free(b)) { c = x; q = b; break; } } q = q || lblObb(c, 0.04 * ft); cells(q.bb, k => { const A = grid.get(k); if (A) A.push(q); else grid.set(k, [q]); }); return c; };
+  const fit = (room, H, s) => Math.max(0.25 * ft, Math.min(H, room / (CW * len(s)))), step = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6, -7, 7, -8, 8];
+  const span = (Q, y) => { const X = []; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const a = Q[i], b = Q[j]; if ((a[1] > y) !== (b[1] > y)) X.push((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]); } X.sort((a, b) => a - b); let w = 0, x = null; for (let i = 0; i + 1 < X.length; i += 2) if (X[i + 1] - X[i] > w) { w = X[i + 1] - X[i]; x = (X[i] + X[i + 1]) / 2; } return x == null ? null : {x, w}; };
+  return {
+    room(Q, H, s){ const m = inside1(Q), at = span(Q, m[1]), h = fit(0.94 * (at ? at.w : 0), H, s), w = CW * h * len(s), C = [], out = [];
+      step.forEach(i => { const y = m[1] + i * 1.45 * h, q = [y - h * 0.6, y, y + h * 0.6].map(v => span(Q, v)); if (q.every(Boolean) && Math.min(...q.map(v => v.x + v.w / 2)) - Math.max(...q.map(v => v.x - v.w / 2)) >= w) C.push({p: [(Math.min(...q.map(v => v.x + v.w / 2)) + Math.max(...q.map(v => v.x - v.w / 2))) / 2, y], ang: 0, w, h}); else out.push({p: [m[0], y], ang: 0, w, h}); });
+      return {p: take(C.concat(out)).p, h, rot: 0, mid: true}; },
+    leg(u, v, H, s){ const L = dist(u, v), A = Math.atan2(v[1] - u[1], v[0] - u[0]), h = fit(0.96 * L, H, s), w = CW * h * len(s), C = [];
+      for (let i = 0; i < 6; i++) for (const sd of [1, -1]) for (const f of [0.5, 0.3, 0.7]) { const o = sd * (0.25 * ft + h / 2 + i * 1.4 * h), x = f === 0.5 ? 0.5 : w < 0.55 * L ? f : 0; if (x) C.push({p: [u[0] + (v[0] - u[0]) * x - Math.sin(A) * o, u[1] + (v[1] - u[1]) * x + Math.cos(A) * o], ang: A, w, h}); }
+      return {p: take(C).p, h, rot: A * 180 / Math.PI, mid: true}; },
+    mark(a, H0, s){ const H = B ? fit(B[2] - B[0], H0, s) : H0, w = CW * H * len(s), c = take(step.map(i => ({p: [a[0] + 0.7 * ft + w / 2, a[1] + H / 2 + i * 1.4 * H], ang: 0, w, h: H}))); return {p: [c.p[0] - w / 2, c.p[1] - H / 2], h: H, rot: 0}; }};
+}
+const dxfLeg = Q => { let b = 0, bl = -1; for (let q = 1; q < Q.length; q++) { const d = dist(Q[q - 1], Q[q]); if (d > bl) { bl = d; b = q; } } if (!b) return null; const u = Q[b - 1], v = Q[b]; return v[0] < u[0] - 1e-6 || (Math.abs(v[0] - u[0]) <= 1e-6 && v[1] < u[1]) ? [v, u] : [u, v]; };   // the longest leg, read left to right
+const dxfRing = (c, r) => Array.from({length: 24}, (_, i) => [c[0] + r * Math.cos(Math.PI * i / 12), c[1] + r * Math.sin(Math.PI * i / 12)]);
 const inside1 = Q => {   // a point well inside an outline: the middle of its widest part at the height of its centre
   const m = [Q.reduce((a, p) => a + p[0], 0) / Q.length, Q.reduce((a, p) => a + p[1], 0) / Q.length], X = []; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const a = Q[i], b = Q[j]; if ((a[1] > m[1]) !== (b[1] > m[1])) X.push((b[0] - a[0]) * (m[1] - a[1]) / (b[1] - a[1]) + a[0]); }
   X.sort((a, b) => a - b); let w = 0, x = m[0]; for (let i = 0; i + 1 < X.length; i += 2) if (X[i + 1] - X[i] > w) { w = X[i + 1] - X[i]; x = (X[i] + X[i + 1]) / 2; } return [x, m[1]]; };
 async function dxfJob(o){
   const N = await dxfNums(o.nums), own = o.own ? dxfOwn() : null, layers = new Map(), used = new Set(["sheets", "drawing", "notes"]), body = [], left = [], zones = new Map(), n4 = v => (Math.round(v * 1e4) / 1e4).toFixed(4);
   const ent = (type, L, ...pr) => { let t = "0\r\n" + type + "\r\n8\r\n" + L + "\r\n"; for (let i = 0; i < pr.length; i += 2) t += pr[i] + "\r\n" + pr[i + 1] + "\r\n"; return t; };
-  const txt = (L, p, h, t, col, rot) => ent("TEXT", L, ...(col ? [62, col] : []), 10, n4(p[0]), 20, n4(p[1]), 30, 0, 40, n4(h), 1, dxfTxt(t), ...(rot ? [50, n4(rot)] : [])), circ = (L, p, r, col) => ent("CIRCLE", L, ...(col ? [62, col] : []), 10, n4(p[0]), 20, n4(p[1]), 30, 0, 40, n4(r));
+  const txt = (L, p, h, t, col, rot, mid) => { const w = mid ? 0.475 * h * dxfTxt(t).length : 0, A = (rot || 0) * Math.PI / 180, a = mid ? [p[0] - w * Math.cos(A) + h / 2 * Math.sin(A), p[1] - w * Math.sin(A) - h / 2 * Math.cos(A)] : p;   // (mid: written from its middle, group 11)
+    return ent("TEXT", L, ...(col ? [62, col] : []), 10, n4(a[0]), 20, n4(a[1]), 30, 0, 40, n4(h), 1, dxfTxt(t), ...(rot ? [50, n4(rot)] : []), ...(mid ? [72, 1, 11, n4(p[0]), 21, n4(p[1]), 31, 0, 73, 2] : [])); }, circ = (L, p, r, col) => ent("CIRCLE", L, ...(col ? [62, col] : []), 10, n4(p[0]), 20, n4(p[1]), 30, 0, 40, n4(r));
   const line = (L, a, b, col) => ent("LINE", L, ...(col ? [62, col] : []), 10, n4(a[0]), 20, n4(a[1]), 30, 0, 11, n4(b[0]), 21, n4(b[1]), 31, 0);
   const poly = (L, Q, closed, col) => ent("POLYLINE", L, ...(col ? [62, col] : []), 66, 1, 10, 0, 20, 0, 30, 0, 70, closed ? 1 : 0) + Q.map(a => ent("VERTEX", L, 10, n4(a[0]), 20, n4(a[1]), 30, 0)).join("") + ent("SEQEND", L);
   N.L.forEach((l, k) => layers.set(k, {name: dxfLayer(l.name, used, 31), aci: dxfAci(l.color)})); layers.set("_sheets", {name: "SHEETS", aci: 8});
@@ -15320,16 +15419,15 @@ async function dxfJob(o){
       else { const inR = (x, y) => x >= z.r[0] && x <= z.r[2] && y >= z.r[1] && y <= z.r[3] && (z.v || own || !viewportAt(z.f, z.p, [x, y])); layers.set("_drawing", {name: "DRAWING", aci: 8});
         s.segs.forEach(q => { if (/^hatch/.test(s.kd(q)) || !inR((q[0] + q[2]) / 2, (q[1] + q[3]) / 2)) return; part.push(line("DRAWING", to([q[0], q[1]]), to([q[2], q[3]]))); });
         s.texts.forEach(t => { if (inR(t.x, t.y) && String(t.s).trim()) part.push(txt("DRAWING", to([t.x, t.y]), 0.72 * (t.h || 6) / k * ft, t.s, 0, -(t.r || 0) * 180 / Math.PI)); }); body.push(part.join("")); } }
-    const part = [];
+    const part = [], PL = dxfPlacer(ft, own ? null : [xs, 0, xs + w, h]), lab = (L, q, s, col) => txt(L, q.p, q.h, s, col, q.rot, q.mid);
     z.its.forEach(it => { const c = cond(it.cond), ded = it.kind === "ded" || it.kind === "open"; marks++;
-      N.at.get(it.id).forEach((r, j) => { const l = layers.get(r.lay), L = l.name, own1 = dxfAci(c.color), col = ded ? 1 : own1 !== l.aci ? own1 : 0, H = (c.type === "count" ? 0.5 : 0.7) * ft, dn = p => [p[0], p[1] - 1.4 * j * H]; sns.add(r.sn);
+      N.at.get(it.id).forEach(r => { const l = layers.get(r.lay), L = l.name, own1 = dxfAci(c.color), col = ded ? 1 : own1 !== l.aci ? own1 : 0, H = (c.type === "count" ? 0.5 : 0.7) * ft; sns.add(r.sn);
         const say = r.sn + (o.labels ? (it.label ? " " + it.label : it.kind === "open" ? " opening" : it.kind === "ded" ? " less" : "") + (r.q ? " " + r.q : "") + (repOf(it) > 1 ? " (" + repOf(it) + " floors)" : "") : "");
-        if (c.type === "count") { it.pts.forEach((p, n) => { const a = to(p); part.push(circ(L, a, 0.5 * ft, col) + ent("POINT", L, ...(col ? [62, col] : []), 10, n4(a[0]), 20, n4(a[1]), 30, 0) + txt(L, dn([a[0] + 0.7 * ft, a[1]]), H, r.sn + (it.pts.length > 1 && /\d$/.test(r.sn) ? "." + (n + 1) : "") + (o.labels ? " " + (it.label || c.name) : ""), col)); }); return; }
-        if (it.shape === "circle") { const a = to(it.pts[0]); part.push(circ(L, a, dist(a, to(it.pts[1])), col) + txt(L, dn(a), H, say, col)); return; }
+        if (c.type === "count") { it.pts.forEach((p, n) => { const a = to(p), s = r.sn + (it.pts.length > 1 && /\d$/.test(r.sn) ? "." + (n + 1) : "") + (o.labels ? " " + (it.label || c.name) : ""); part.push(circ(L, a, 0.5 * ft, col) + ent("POINT", L, ...(col ? [62, col] : []), 10, n4(a[0]), 20, n4(a[1]), 30, 0) + lab(L, PL.mark(a, H, s), s, col)); }); return; }
+        if (it.shape === "circle") { const a = to(it.pts[0]), R = dist(a, to(it.pts[1])); part.push(circ(L, a, R, col) + lab(L, PL.room(dxfRing(a, R), H, say), say, col)); return; }
         const Q = it.pts.map(to), closed = closedOf(it) && it.kind !== "open"; part.push(Q.length === 2 && !closed ? line(L, Q[0], Q[1], col) : poly(L, Q, closed, col));
-        if (closed) { part.push(txt(L, dn(inside1(Q)), H, say, col)); return; }
-        let b = 0, bl = -1; for (let q = 1; q < Q.length; q++) { const d = dist(Q[q - 1], Q[q]); if (d > bl) { bl = d; b = q; } } if (!b) return; let u = Q[b - 1], v = Q[b]; if (v[0] < u[0] - 1e-6 || (Math.abs(v[0] - u[0]) <= 1e-6 && v[1] < u[1])) [u, v] = [v, u];   // written along the longest leg, never upside down
-        const A = Math.atan2(v[1] - u[1], v[0] - u[0]), off = (0.35 + 1.4 * j * 0.7) * ft; part.push(txt(L, [(u[0] + v[0]) / 2 - Math.sin(A) * off - Math.cos(A) * Math.min(bl / 2, 2 * ft), (u[1] + v[1]) / 2 + Math.cos(A) * off - Math.sin(A) * Math.min(bl / 2, 2 * ft)], H, say, col, A * 180 / Math.PI)); }); });
+        if (closed) { part.push(lab(L, PL.room(Q, H, say), say, col)); return; }
+        const g = dxfLeg(Q); if (g) part.push(lab(L, PL.leg(g[0], g[1], H, say), say, col)); }); });
     (P.proj.marks || []).filter(m => keyOf(m.file, m.page) === z.key && m.type === "note" && m.text && m.pts && m.pts[0] && (own || ((viewportAt(m.file, m.page, m.pts[0]) || {}).id || "") === (z.v ? z.v.id : ""))).forEach(m => { layers.set("_notes", {name: "NOTES", aci: 7}); part.push(txt("NOTES", to(m.pts[0]), 0.7 * ft, m.text)); });
     body.push(part.join("")); }
   } finally { busy(""); if (key0 && S.key !== key0) await gotoPage(...pgOf(key0)); }
@@ -17878,7 +17976,7 @@ async function autoAreaWindow0(win, o){   // the barrier raster's pockets are th
     const a = (polyArea(res.pts) - (res.holes || []).reduce((s2, h) => s2 + polyArea(h.pts), 0)) / kk / kk;
     if (over && a < 12) { sk.small++; tried.push(seed); return true; }   // (a pocket is smaller than its room by the lines' width: judged on the outline)
     const big = r.sft > 20 && a > 1.6 * r.sft ? "much bigger than its enclosed space (" + uArea(r.sft) + ") — leaked through an opening?" : "";   // (no room names on a DWG: the leak judge cannot run, the pocket size can)
-    cand.push({name: nm(roomKind({file: S.fileId, page: S.pageNo, pts: res.pts})), pts: res.pts, holes: res.holes || [], thr: res.thr, flag: [open ? "open-ended — check (closed at the scan window's edge)" : "", res.leak ? "leaks — " + res.leak : "", big, res.short || "", res.warn || ""].filter(Boolean).join("; "),
+    cand.push({name: roomNameAt(res.pts) || nm(roomKind({file: S.fileId, page: S.pageNo, pts: res.pts})), pts: res.pts, holes: res.holes || [], thr: res.thr, flag: [open ? "open-ended — check (closed at the scan window's edge)" : "", res.leak ? "leaks — " + res.leak : "", big, res.short || "", res.warn || ""].filter(Boolean).join("; "),
       gap: over ? over.gap : o.gap, note: res.note || (over ? "narrower than the door gap: openings closed up to " + uLenT(over.gap) : ""), sft: a, pass2: !!over, open: !!open});
     return true; };
   for (let n = 0; n < todo.length; n++) if (!await trace(todo[n], "Auto area: " + (n + 1) + " of " + todo.length + " rooms…", skipped)) return LEFT;
@@ -19303,7 +19401,8 @@ function reqAsk(R, s, text){   // the one question: what was read, the word with
     s.ask = ""; s.why = ""; return reqRun(R, text); });
   return {asked: s.ask, why: s.why, action: s.action};
 }
-async function reqRun(R, text){
+async function reqRun(R, text){ return reqOnce(() => reqRun0(R, text)); }
+async function reqRun0(R, text){
   const bad = R.steps.find(s => s.ask && !["thickness", "levels"].includes(s.ask)); if (bad) return reqAsk(R, bad, text);
   aiLog("bot", `<span class="small">Read as: ${R.steps.map((s, i) => (R.steps.length > 1 ? (i + 1) + ". " : "") + "<b>" + esc(s.action === "other" ? s.text : RQ.sayRequest(s)) + "</b>").join(" · ")}</span>`); let out; const home = REQ_AT;
   const go = async () => { for (const [n, s] of R.steps.entries()) { if (agStopped()) { aiLog("bot", esc(agStopErr().message) + (n ? ` — ${n} of ${R.steps.length} steps done.` : ".")); break; }
@@ -19374,7 +19473,8 @@ async function reqSlab(s){   // the slab, or the one its mark stands in; net of 
   if (at.length) { const others = [...new Set(seenTexts(S.key).filter(x => /^\s*S\s?-?\s?\d{1,2}[A-Z]?\s*(?:$|[(=\s])/i.test(x.s || "")).map(x => ({m: markKey(/^\s*(S\s?-?\s?\d{1,2}[A-Z]?)/i.exec(x.s)[1]), p: tagAt(x, (x.w || 0) / 2, (x.h || 6) / 2)})).filter(x => !s.marks.map(markKey).includes(x.m) && P.proj.items.some(i => r.ids.includes(i.id) && i.kind === "shape" && pointInPoly(x.p, itemPoly(i)))).map(x => x.m))]; if (others.length) aiLog("bot", `The outline ${esc(s.marks.join(", "))} stands in also holds <b>${others.map(esc).join(", ")}</b>: no beam or edge parts them, so they are measured together. Split it with ✂ if ${esc(s.marks.join(", "))} is to be alone.`); }
   return r;
 }
-async function agentCmd(text, echoed){   // echoed: the message is already in the panel (the paid route failed and handed it on)
+async function agentCmd(text, echoed){ return reqOnce(() => agentCmd0(text, echoed)); }   // echoed: the message is already in the panel (the paid route failed and handed it on)
+async function agentCmd0(text, echoed){
   if (!P.proj || !S.page) return aiLog("err", "Open a PDF page first.");
   if (!echoed) aiLog("user", esc(text));
   if (/^\s*(?:(?:show|open|set|give|edit|change)\s+(?:me\s+)?(?:the\s+)?)?(?:floors?\s*(?:heights?|table)|heights?\s+of\s+(?:the\s+)?floors?)\s*[.!?]?\s*$/i.test(text)) { const r = await floorTable({ask: true}); return r ? floorSay() : {error: "cancelled"}; }
@@ -21500,7 +21600,7 @@ function blockMasonryAgent(o){
   });
   refresh();
   const parapets = TY.filter(b => b.par && sum[b.key] > 0).map(b => ({type: conds[b.key].name, t_in: Math.round(b.t * 12), run_ft: +sum[b.key].toFixed(1)}));
-  const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, bx ? i => onPage(i) && boxHas(i, bx) : null); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null, brick: !!b.brick}; });
+  const rows = TY.filter(b => !b.par).map(b => { const c = conds[b.key], T = condTotals(c, i => onPage(i) && (!bx || boxHas(i, bx))); return {type: b.name, run_ft: +(sum[b.key] || 0).toFixed(1), gross_cft: +T.gross.toFixed(2), ded_cft: +T.ded.toFixed(2), net_cft: +T.net.toFixed(2), blocks: b.vol ? Math.round(T.net * 0.9 / b.vol) : null, brick: !!b.brick}; });
   const asB = new Map(); pieces.forEach(p => { if (!conds[p.type]) return; const b = BLOCK_TYPES.find(x => x.key === p.type); if (Math.abs(p.t - b.t) <= 0.06) return; const kk = Math.round(p.t * 24) / 2 + "|" + b.key; asB.set(kk, (asB.get(kk) || 0) + dist(p.a, p.b) / k); });
   if (over) { over.ft = +over.ft.toFixed(2); over.cft = +over.cft.toFixed(3); }
   return {over, beam_plans: plans.length, height_ft: H, mat: matN, said: said && said.why === "said" ? said.s : "", part: +part.toFixed(2), rows, scope: rect ? "view" : bx ? "box" : "page", kept: nKept, parapets, missed: miss, trellis: pieces.trellis || 0, other: pieces.other, left: pieces.left, open: pieces.open, lost, ops: Object.assign(ops, {ft: +ops.ft.toFixed(1), dh: +o.dh || 0, wh: +o.wh || 0}), drawn: [...asB.entries()].map(([kk, ft]) => ({t_in: +kk.split("|")[0], as: BLOCK_TYPES.find(x => x.key === kk.split("|")[1]).name, ft: +ft.toFixed(2)}))};
@@ -21968,8 +22068,8 @@ function fullReport(o, rep, ms, read, beside){
   const blk = R => `<div style="margin-top:7px"><b>${esc(R.page)}</b>${R.beams ? "<br>🏗 " + beamsL(R) : ""}${R.slab ? "<br>▦ " + slabL(R) : ""}${R.rooms ? "<br>🏠 " + roomsL(R) : ""}${R.mason ? "<br>🧱 " + masonL(R) : ""}${R.walls ? "<br>🧱 " + wallsL(R) : ""}${R.tags ? "<br>🚪 " + tagsL(R) : ""}${R.fin ? "<br>🎨 " + finL(R) : ""}${R.stop ? `<br><span class="small">■ Stopped by you part-way through this page</span>` : ""}</div>`;
   let tot = "";
   if (done.length > 1) {   // the run's totals, and the counts against the schedule's quantities
-    const W = {}, G = {}; done.forEach(R => { (R.walls || []).forEach(w => { if (!w.err) W[w.t] = (W[w.t] || 0) + w.ft; }); Object.entries(R.tags || {}).forEach(([m, n]) => { G[m] = (G[m] || 0) + n; }); });
-    tot = `<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px"><b>All ${done.length} pages</b>${o.rooms ? `<br>🏠 <b>${uArea(sum(done, R => R.rooms && R.rooms.sft))}</b> of rooms measured` : ""}${Object.keys(W).length ? "<br>🧱 " + Object.keys(W).sort((a, b) => a - b).map(t => inchOf(+t) + " <b>" + uLenT(W[t]) + "</b>").join(" · ") : ""}${Object.keys(G).length ? "<br>🚪 " + Object.keys(G).sort(natSort).map(m => esc(m) + " <b>×" + G[m] + "</b>").join(" · ") : ""}</div>`;
+    const W = {}, G = {}, MS = {}; done.forEach(R => { if (R.mason && R.mason.r) R.mason.r.rows.forEach(x => { if (!(x.run_ft > 0)) return; const q = MS[x.type] = MS[x.type] || {ft: 0, cft: 0}; q.ft += x.run_ft; q.cft += x.net_cft; }); (R.walls || []).forEach(w => { if (!w.err) W[w.t] = (W[w.t] || 0) + w.ft; }); Object.entries(R.tags || {}).forEach(([m, n]) => { G[m] = (G[m] || 0) + n; }); });
+    tot = `<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px"><b>All ${done.length} pages</b>${o.rooms ? `<br>🏠 <b>${uArea(sum(done, R => R.rooms && R.rooms.sft))}</b> of rooms measured` : ""}${Object.keys(MS).length ? "<br>🧱 " + Object.entries(MS).map(([n, q]) => `${esc(n)}: ${uLenT(q.ft)}, <b>${uVol(q.cft)}</b> net`).join(" · ") : ""}${Object.keys(W).length ? "<br>🧱 " + Object.keys(W).sort((a, b) => a - b).map(t => inchOf(+t) + " <b>" + uLenT(W[t]) + "</b>").join(" · ") : ""}${Object.keys(G).length ? "<br>🚪 " + Object.keys(G).sort(natSort).map(m => esc(m) + " <b>×" + G[m] + "</b>").join(" · ") : ""}</div>`;
   }
   const sch = {}; (read || []).forEach(q => Object.assign(sch, q.sch)); rep.forEach(R => Object.assign(sch, R.sch || {}));
   const off = Object.entries(sch).map(([m, q]) => { const c = P.proj.conds.find(x => x.type === "count" && x.name.toUpperCase() === m), n = c ? condTotals(c).net : 0; return n && n !== q ? `${esc(m)}: schedule ${q}, counted ${n}` : ""; }).filter(Boolean);
@@ -22290,11 +22390,11 @@ async function cutFillDialog(){
   const pr = ask("⛰ Cut / fill from spot levels", body, "Add to the takeoff", () => { calc(); if (!last || last.value === null) return "Needs: " + (last ? last.missing.join(", ") : "an outline"); return {it: outs.find(i => i.id === $("cfO").value), F: lvParse($("cfF").value, false), r: last, cutC: $("cfC").value, fillC: $("cfL").value}; }, "cfF");
   ["cfO", "cfF"].forEach(id => $(id).addEventListener("input", calc)); $("cfO").addEventListener("change", calc); calc();
   const v = await pr; if (!v) return null;
-  const r = v.r, lab = (w, d) => w + " — " + L.length + " spot levels, formation " + lvFmt(v.F) + " " + u + " (average depth " + uLenT(d) + ")";
+  const r = v.r, CF = {from: v.it.id, F: v.F, u, n: L.length};
   mutate(() => {
     P.proj.cfF = v.F; P.proj.items = P.proj.items.filter(i => !(i.cf && i.cf.from === v.it.id));
     const pick = (id, name) => { let c = id ? cond(id) : P.proj.conds.find(q => q.type === "area" && q.unit === "cft" && q.name === name); if (!c) { c = qkMake({name, type: "area", unit: "cft"}, {}, []); P.proj.conds.push(c); } c.cfCond = true; return c; };
-    const add = (c, d, w) => { const y = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: v.it.pts.map(p => p.slice()), nos: 1, label: lab(w, d), dep: d, cf: {from: v.it.id, F: v.F, u, n: L.length}};
+    const add = (c, d, w) => { const y = {id: uid("I"), cond: c.id, file: S.fileId, page: S.pageNo, kind: "shape", pts: v.it.pts.map(p => p.slice()), nos: 1, label: cfLabel(w, CF, d), dep: d, cf: Object.assign({}, CF)};
       if (v.it.shape === "circle") y.shape = "circle"; if (v.it.arcs) y.arcs = JSON.parse(JSON.stringify(v.it.arcs)); P.proj.items.push(y); };
     if (r.cut > 1e-6) add(pick(v.cutC, CUT), r.depthCut, "Cut"); if (r.fill > 1e-6) add(pick(v.fillC, FILL), r.depthFill, "Fill");
   }, "Cut / fill");
@@ -22718,6 +22818,7 @@ async function agentCheck(scope){
     validation().L.filter(x => x.ov !== 1 && !/AI-generated|typical-floor cop/.test(x.msg)).forEach(x => { if (x.lvl === "ERROR") F("err", esc(x.msg), null); else exp.push(esc(x.msg)); });   // the export check: its errors here, its notes (BOQ codes, rates, floors) folded below
   } finally { busy(""); }
   const cnt = l => out.filter(x => x.lvl === l).length, ic = {err: "❌", warn: "⚠️", info: "ℹ️"};
+  if (!$("aiPanel").classList.contains("on")) $("bClaude").click();   // (pressed on the ribbon: what it found is written there)
   const d = aiLog("bot", `<b>✅ Takeoff check</b> — ${scope === "page" ? esc(keyName(S.key)) : `the project (${keys.length} page${keys.length === 1 ? "" : "s"} with measurements)`}: <b style="color:var(--red)">${cnt("err")}</b> to fix · <b style="color:#8a5a00">${cnt("warn")}</b> to look at · ${cnt("info")} note${cnt("info") === 1 ? "" : "s"} · <span style="color:var(--green)">${passed.length} passed</span>
     ${["err", "warn", "info"].map(l => out.filter(x => x.lvl === l).map(x => `<div style="margin-top:5px">${ic[l]} ${x.msg}${x.a >= 0 ? ` <button class="btn sm" data-ca="${x.a}">${esc(acts[x.a].lbl)}</button>` : ""}</div>`).join("")).join("")}
     ${!out.length ? '<div style="margin-top:6px;color:var(--green)"><b>Nothing to fix.</b></div>' : ""}

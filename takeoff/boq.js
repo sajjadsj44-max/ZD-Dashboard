@@ -170,10 +170,11 @@ const clipRaw = (s, n) => { s = String(s == null ? "" : s).replace(/\s+/g, " ").
 const short = (s, n) => { s = plain(s).replace(/\s+/g, " ").trim(); const i = s.search(/[.;:]\s/); if (i > 20 && i < n) s = s.slice(0, i); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 /* a quantity as the Main BOQ shows it: × the quantity factor, rounded as set (Nos to whole numbers, ton to 3 dp) */
 function bq(v, unit){ const h = ZB().head, d = isTon(unit) ? 3 : h.dec < 0 ? null : h.dec; const x = v * h.factor; return d == null ? x : Math.round(x * 10 ** d) / 10 ** d; }
-function rateOfRow(r){   // {rate, src, date, ok, na}: a Rate Analysis code's built-up rate, or a rate typed with its source and date
-  if (String(r.ra || "").trim()) { const x = A.rateOf({ra: r.ra}, r.unit || ""); return x.na ? {rate: 0, na: x.na, src: "RA " + r.ra} : {rate: +x.rate || 0, src: (x.src || "RA " + r.ra), date: x.date || "", ok: true}; }
+const r2c = v => Math.round((+v || 0) * 100 + 1e-7) / 100;
+function rateOfRow(r){   // {rate, src, date, ok, na}: a Rate Analysis code's built-up rate, or a rate typed with its source and date — to the paisa, as it is shown and as the workbook has it, so qty x rate is the amount in both
+  if (String(r.ra || "").trim()) { const x = A.rateOf({ra: r.ra}, r.unit || ""); return x.na ? {rate: 0, na: x.na, src: "RA " + r.ra} : {rate: r2c(x.rate), src: (x.src || "RA " + r.ra), date: x.date || "", ok: true}; }
   const v = num(r.rate); if (!(v > 0)) return {rate: 0};
-  return {rate: v, src: r.rsrc || "", date: r.rdate || "", ok: !!(r.rsrc && r.rdate)};
+  return {rate: r2c(v), src: r.rsrc || "", date: r.rdate || "", ok: !!(r.rsrc && r.rdate)};
 }
 /* the Main BOQ as rows: parts, sections, headings, items — an item measured on several floors as a heading and its floor rows i- ii- …;
    a typical floor (× N) a row for each real floor, its quantity ÷ N (Askari-11) — or one row "(N floors)" when the settings say so */
